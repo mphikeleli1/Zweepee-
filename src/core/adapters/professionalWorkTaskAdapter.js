@@ -1261,7 +1261,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           !types.includes(activityType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
           !validText(clientReference, 100) || !validText(engagementId, 100) ||
           !validText(deliverableReference, 180) || !validText(notes, 2000) ||
-          (workDate != null && (typeof workDate !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(workDate))) ||
+          (workDate != null && (typeof workDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(workDate))) ||
           (minutes != null && (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440)) ||
           (rate != null && (!Number.isFinite(rate) || rate < 0)) ||
           !['UNCLASSIFIED', 'BILLABLE', 'NON_BILLABLE'].includes(billing) ||
@@ -1304,7 +1304,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           !validText(notes, 2000) || !validText(currency, 3) ||
           (currency != null && !/^[A-Za-z]{3}$/.test(currency)) ||
           (fee != null && (!Number.isFinite(fee) || fee < 0)) ||
-          (dueDate != null && (typeof dueDate !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)))) {
+          (dueDate != null && (typeof dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)))) {
         return fail('PROFESSIONAL_ENGAGEMENT_RECORD_INVALID');
       }
       const defaults = { MANDATE: 'DRAFT', SCOPE: 'DRAFT', DELIVERABLE: 'PLANNED',
