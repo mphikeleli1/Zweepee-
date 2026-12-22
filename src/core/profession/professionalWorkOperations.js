@@ -27,6 +27,28 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const openActions = actions.filter((x) => !['DONE', 'CANCELLED'].includes(x.status));
   const overdue = openActions.filter((x) => Number.isFinite(x.dueAt) && x.dueAt < Date.now());
   const unresolvedDecisions = decisions.filter((x) => !['DECIDED', 'WITHDRAWN'].includes(x.status));
+  const actionById = new Map(actions.map((item) => [item.actionId, item]));
+  const scheduledActions = openActions.map((item) => {
+    const dependencies = Array.isArray(item.dependencyIds) ? item.dependencyIds : [];
+    const missingDependencies = dependencies.filter((id) => !actionById.has(id));
+    const unfinishedDependencies = dependencies.filter((id) => {
+      const dependency = actionById.get(id);
+      return dependency && !['DONE', 'CANCELLED'].includes(dependency.status);
+    });
+    return {
+      ...item, dependencyCount: dependencies.length,
+      missingDependencies, unfinishedDependencies,
+      dependencyBlocked: missingDependencies.length > 0 || unfinishedDependencies.length > 0
+    };
+  });
+  const ownerWorkload = Object.values(scheduledActions.reduce((groups, item) => {
+    const owner = cleanText(item.owner, 120) || 'UNASSIGNED';
+    groups[owner] = groups[owner] || { owner, open: 0, overdue: 0, urgent: 0 };
+    groups[owner].open += 1;
+    if (Number.isFinite(item.dueAt) && item.dueAt < Date.now()) groups[owner].overdue += 1;
+    if (['HIGH', 'URGENT'].includes(item.priority)) groups[owner].urgent += 1;
+    return groups;
+  }, {}));
   const latestReview = list(record.qualityReviews, 1)[0] || null;
   const latestMeeting = list(record.meetings, 1)[0] || null;
   return {
@@ -65,7 +87,17 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         createdAt: x.createdAt
       };
     }),
-    actions: { open: openActions.length, overdue: overdue.length, items: openActions.slice(0, 30) },
+    actions: { open: openActions.length, overdue: overdue.length, items: scheduledActions.slice(0, 30) },
+    schedule: {
+      dueNextSevenDays: scheduledActions.filter((item) =>
+        Number.isFinite(item.dueAt) && item.dueAt >= Date.now() && item.dueAt <= Date.now() + 7 * 86400000).length,
+      dependencyBlocked: scheduledActions.filter((item) => item.dependencyBlocked).length,
+      missingDependencyReferences: scheduledActions.reduce((sum, item) => sum + item.missingDependencies.length, 0),
+      ownerWorkload,
+      capacityStatus: 'NOT_ASSESSED_NO_CONFIRMED_CAPACITY_DATA',
+      items: scheduledActions.slice().sort((left, right) =>
+        (left.dueAt || Number.MAX_SAFE_INTEGER) - (right.dueAt || Number.MAX_SAFE_INTEGER)).slice(0, 30)
+    },
     decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
     research: {
       sourceCount: sources.length,
@@ -146,6 +178,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
+      'Dependency readiness is derived only from recorded action IDs and statuses.',
+      'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'A source is not verified merely because it is recorded.',
       'A draft is not approved, signed or delivered.',
       'A meeting note or handover does not create commitments for other people.',
