@@ -395,3 +395,15 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests/builds run. Source-only; no deployment.
 
 **Status: ORCHESTRATOR NOW RECEIVES LIVE CORE CAPABILITY READINESS — DOMAIN COVERAGE STILL INCOMPLETE.**
+
+
+## Implementation slice: explicit client-visible sharing action
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Natural-language client sharing action | `SHARE_CLIENT_ITEM` added to the validated professional action allowlist, intent entities, interpreter instructions and `professionalWorkTaskAdapter.js` | Not added or run in this slice | Source wired through the existing WORK_ASSISTANT action path; not WhatsApp-verified. |
+| Client and engagement isolation | Resolves exactly one consented client and one matching engagement from the actor-owned professional work record before calling existing `shareClientItem()` | Not added or run in this slice | Reuses existing actor-scoped validation and consent check. |
+| Explicit content boundary | Requires user-stated title and content; allows only the existing shared-item types | Not added or run in this slice | Records `CLIENT_VISIBLE`; no private records are copied. |
+| Delivery boundary | No automatic WhatsApp send or room invitation is triggered | Not added or run in this slice | Explicitly NOT DELIVERED; room grant issuance and delivery remain separate work. |
+
+**Status:** source implementation only. No tests/builds run, no migrations applied, no merge or deployment.
