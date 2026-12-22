@@ -1,6 +1,7 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 import { getDestination, listDestinations, resolveDestination } from './lib/destinationRegistry.js';
+import { USER_FACING_LANGUAGE_INSTRUCTIONS } from './core/communication/userFacingLanguagePolicy.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -94,6 +95,7 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
 export function buildMessages(userText, context = null) {
   const system = [
     'You read WhatsApp messages from South African users and turn them into structured intent data.',
+    'Communication standard for any clarifying_question you generate: ' + USER_FACING_LANGUAGE_INSTRUCTIONS,
     'Users may write in any South African language (English, isiZulu, isiXhosa, Afrikaans, Sesotho, Setswana...), slang, or mixed languages.',
     'One message can contain several separate requests: output one task per request.',
     'You NEVER answer the user, never invent facts, stores, prices or people. You only classify what the message actually says.',
