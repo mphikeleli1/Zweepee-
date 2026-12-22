@@ -1308,7 +1308,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       const authorization = await authorizeProfessionalVaultAccess({
         actorId, action: 'UPLOAD', taskId, purpose: 'PROFESSIONAL_DOCUMENT_UPLOAD'
       });
-      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+      if (!authorization?.ok || authorization.actorId !== actorId ||
+          authorization.pinVerified !== true || authorization.consentGranted !== true ||
+          authorization.actionApproved !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
       const stored = await professionalVaultStore.put(actorId, {
@@ -1321,14 +1323,14 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           recordId: 'vault-' + stored.item.itemId,
           documentId: stored.item.itemId,
           documentAction: 'VAULT_UPLOAD',
-          title: stored.item.fileName,
-          documentType: stored.item.category,
+          title: 'Encrypted Vault document',
+          documentType: 'VAULT_FILE',
           version: 1,
           clientReference: clientReference || null,
           engagementId: engagementId || null,
           storageReference: 'MRAI_ENCRYPTED_VAULT',
           vaultItemId: stored.item.itemId,
-          classification,
+          classification: ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'].includes(classification) ? classification : 'INTERNAL',
           status: 'STORED_ENCRYPTED_IN_OWNER_VAULT',
           provenance: 'ENCRYPTED_VAULT_STORE',
           verificationStatus: 'FILE_TYPE_AND_STORAGE_VALIDATED_NOT_CONTENT_VERIFIED',
@@ -1354,7 +1356,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       const authorization = await authorizeProfessionalVaultAccess({
         actorId, action: 'LIST', taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
       });
-      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+      if (!authorization?.ok || authorization.actorId !== actorId ||
+          authorization.pinVerified !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
       const items = await professionalVaultStore.list(actorId, limit);
@@ -1367,7 +1370,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       const authorization = await authorizeProfessionalVaultAccess({
         actorId, action: 'READ', itemId, taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
       });
-      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+      if (!authorization?.ok || authorization.actorId !== actorId ||
+          authorization.pinVerified !== true) {
         return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
       }
       const result = await professionalVaultStore.get(actorId, itemId);
