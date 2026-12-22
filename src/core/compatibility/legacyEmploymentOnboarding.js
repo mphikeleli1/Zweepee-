@@ -38,6 +38,8 @@ export async function inspectLegacyEmploymentOnboardingState({
   if (!snapshot?.ok || snapshot.source !== 'job_onboard_kv' ||
       typeof snapshot.rawValue !== 'string' || !snapshot.rawValue ||
       snapshot.rawValue.length > 256_000 ||
+      typeof identity.senderAddress !== 'string' ||
+      snapshot.key !== 'job_onboard:' + identity.senderAddress ||
       typeof identity?.actorId !== 'string' || !ID.test(identity.actorId) ||
       identity.verified !== true || identity.channel !== 'WHATSAPP' ||
       !PROVIDERS.has(identity.provider) ||
