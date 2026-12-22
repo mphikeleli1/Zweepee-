@@ -339,18 +339,18 @@ export function createWorkerCoreBridge({
         }
       };
     },
-    async listProfessionalClientTeamMembers({ taskId, clientRef, engagementId } = {}) {
-      try { await assertWriteOwnership(); }
-      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+    async listProfessionalClientTeamMembers({ taskId, clientRef, engagementId, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
       return runtime.listProfessionalClientTeamMembers({
-        actorId, taskId, clientRef, engagementId
+        actorId: identity.actorId, taskId, clientRef, engagementId
       });
     },
-    async revokeProfessionalClientTeamMember({ taskId, clientRef, engagementId, memberId, now = Date.now() } = {}) {
-      try { await assertWriteOwnership(); }
-      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+    async revokeProfessionalClientTeamMember({ taskId, clientRef, engagementId, memberId, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
       return runtime.revokeProfessionalClientTeamMember({
-        actorId, taskId, clientRef, engagementId, memberId, now
+        actorId: identity.actorId, taskId, clientRef, engagementId, memberId, now
       });
     },
     async respondToProfessionalClientWhatsAppInvitation({ token, decision, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
