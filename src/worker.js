@@ -2219,6 +2219,7 @@ const worker = {
             coreResult = await coreBridge.handleFrontDoor({
               frontDoorInterpretation,
               messageText: incomingForIntent,
+              inputModality: voiceHeard ? 'VOICE_TRANSCRIPT' : 'TEXT',
               provider: providerType,
               eventId: inboundMessageId,
               senderAddress: sender,
@@ -2292,6 +2293,7 @@ const worker = {
             });
             coreResult = await coreBridge.handleFrontDoor({
               frontDoorInterpretation, messageText: incomingForIntent,
+              inputModality: voiceHeard ? 'VOICE_TRANSCRIPT' : 'TEXT',
               provider: providerType, eventId: inboundMessageId,
               senderAddress: sender, workerClaimToken: inboundEventClaim.token,
               receivedAt: Date.now(), now: () => Date.now()
