@@ -160,6 +160,7 @@ export function createPublicClickCollectTaskAdapter({
         businessName: result.businessName,
         category: result.category,
         branch: result.branch,
+        collectionAddress: result.collectionAddress || null,
         area: result.area,
         channelUrl: result.channelUrl,
         verifiedHost: result.verifiedHost,
@@ -219,6 +220,11 @@ export function createPublicClickCollectTaskAdapter({
         }
         return checked;
       }
+      if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
+      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: address, items: [{ category: checked.discovery.category || 'General Retail', name: 'Merchant collection' }], totalWeightKg: 2 });
+      const quote = quoteResult?.cheapestQuote;
+      if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
+      checked.discovery.delivery = { deliveryAddress: address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
         patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
@@ -286,6 +292,7 @@ export function createPublicClickCollectTaskAdapter({
           businessName: verified.businessName,
           category: verified.category,
           branch: verified.branch,
+          collectionAddress: verified.collectionAddress || null,
           area: verified.area,
           channelUrl: verified.channelUrl,
           verifiedHost: verified.verifiedHost,
