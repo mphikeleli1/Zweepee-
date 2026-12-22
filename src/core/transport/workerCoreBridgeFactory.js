@@ -266,7 +266,9 @@ export function createWorkerCoreBridge({
         if (!authorised?.ok) {
           await assertWriteOwnership();
           const denied = await sendResponseMessage(senderPhoneNumber,{
-            text:'Your current engagement role does not allow sending messages to the professional. Please contact the client lead or professional.'
+            text:clientMessageTasks[0].intent === 'CLIENT_APPOINTMENT_REQUEST'
+              ? 'Your current engagement role does not allow coordinating appointments. Please contact the client lead or professional.'
+              : 'Your current engagement role does not allow sending messages to the professional. Please contact the client lead or professional.'
           });
           return denied?.success === true
             ? { ok:true,outcome:'CLIENT_MESSAGE_PERMISSION_DENIED' } : authorised;
@@ -279,6 +281,9 @@ export function createWorkerCoreBridge({
           provider:input.provider,inboundMessageId:input.eventId,
           messageText:input.messageText,
           interactionType:clientMessageTasks[0].intent === 'CLIENT_APPOINTMENT_REQUEST' ? 'APPOINTMENT_REQUEST' : 'CLIENT_MESSAGE',
+          requestedDate:clientMessageTasks[0].entities.find((item)=>item.type==='date')?.value || null,
+          requestedTime:clientMessageTasks[0].entities.find((item)=>item.type==='time')?.value || null,
+          availability:clientMessageTasks[0].entities.find((item)=>item.type==='availability')?.value || null,
           now:typeof input.now === 'function' ? input.now() : Date.now()
         });
         if (!saved?.ok) return saved;
