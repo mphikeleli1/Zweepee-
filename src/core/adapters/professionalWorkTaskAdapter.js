@@ -2863,13 +2863,14 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         },now});
     },
 
-    async recordClientDocumentSubmission({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, vaultItemId, fileName, contentType, size, now = Date.now() } = {}) {
+    async recordClientDocumentSubmission({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, vaultOwnerId, vaultItemId, fileName, contentType, size, now = Date.now() } = {}) {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
           !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
           !/^[a-f0-9]{64}$/.test(memberId || '') ||
           !['CLIENT_LEAD','CONTRIBUTOR','CLIENT_DECISION_MAKER'].includes(memberRole) ||
           !['GREEN_API','META_WEBHOOK'].includes(provider) ||
           typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
+          typeof vaultOwnerId !== 'string' || !/^[0-9]{7,15}$/.test(vaultOwnerId) ||
           typeof vaultItemId !== 'string' || !/^[A-Za-z0-9_-]{1,180}$/.test(vaultItemId) ||
           typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 ||
           !['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','image/jpeg','image/png'].includes(contentType) ||
@@ -2878,7 +2879,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       }
       if (!professionalVaultStore || typeof professionalVaultStore.getMetadata !== 'function') return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_NOT_CONFIGURED');
       let metadata;
-      try { metadata = await professionalVaultStore.getMetadata(actorId,vaultItemId); }
+      try { metadata = await professionalVaultStore.getMetadata(vaultOwnerId,vaultItemId); }
       catch (_) { return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_LOOKUP_UNAVAILABLE', { retrySafe:true }); }
       if (!metadata || metadata.fileName !== fileName || metadata.contentType !== contentType || metadata.size !== size) {
         return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_ITEM_MISMATCH');
@@ -2901,7 +2902,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         register:'clientDocuments',
         entry:{
           submissionId:'clientdoc-' + stableId,clientReference:clientRef,engagementId,
-          vaultItemId,vaultOwnerId:actorId,fileName:fileName.trim(),contentType,size,
+          vaultItemId,vaultOwnerId,fileName:fileName.trim(),contentType,size,
           senderMemberId:memberId,senderRole:memberRole,provider,inboundMessageId,
           status:'RECEIVED',provenance:'CLIENT_WHATSAPP_UPLOAD',
           verificationStatus:'NOT_INDEPENDENTLY_VERIFIED',
