@@ -249,3 +249,15 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Source integration was re-fetched and inspected after the commits. No tests/builds/migrations/merges/deployments were run. Migration 0087 remains unapplied.
 
 **Status: TOKEN STORE CONNECTED TO GUARDED CORE SERVICE API — NOT A COMPLETE CLIENT INTAKE FLOW; NOT RUNTIME OR PRODUCTION VERIFIED.**
+
+
+## Two-sided professional/client WhatsApp foundation (2026-12-22)
+
+- Added `migrations/0088_mrai_professional_client_whatsapp_identity.sql` for separate professional-client WhatsApp invitations and relationship links. This is distinct from professional actor linking and from the client web-intake bearer-token store.
+- Added `src/core/profession/professionalClientWhatsAppIdentityStore.js`.
+- Invitation records persist only a SHA-256 invitation-token digest and keyed HMAC phone digest; raw phone numbers and raw invitation tokens are not persisted.
+- Client relationship activation requires a provider-authenticated inbound event, matching sender phone digest, the one-time invitation token, and an explicit ACCEPT decision. DECLINE is recorded without creating a relationship. Revocation is scoped to professional + client + engagement + phone.
+- Multiple active professional relationships for one client are returned as separate contexts; caller must require explicit context selection rather than merging or cross-sharing records.
+- The HMAC secret is a required constructor input (minimum 32 characters); runtime/Worker binding, natural-language invitation delivery, inbound client-mode routing, client consent UX, and context isolation are NOT YET integrated.
+- The earlier intake bearer-token service remains separate and currently supports internal issue/claim/revoke only. Public intake pages, document submission, retry-safe submission receipts, and secure Vault handoff are NOT YET implemented.
+- No tests/builds run. Migration 0088 is source-only and unapplied. No merge/deployment/production activation.
