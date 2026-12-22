@@ -1485,10 +1485,6 @@ const worker = {
         }
 
         if (greenMessage?.media?.kind === 'document') {
-          if (employmentOwnerState.owner !== 'LEGACY') {
-            await transportAdapter.sendMessage(sender, { text: 'I can’t safely accept this document into the employment journey right now because its saved-state owner is unavailable or being transferred. Nothing has been added to your employment profile. Please try again shortly.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-owner-not-legacy', status: employmentOwnerState.owner }), { headers: { 'Content-Type': 'application/json' } });
-          }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
@@ -1518,7 +1514,7 @@ const worker = {
               await transportAdapter.sendMessage(sender, { text: (purpose === 'SETUP'
                 ? 'Before I can save your private document, set a six-digit Vault PIN on this secure page.'
                 : 'Before I can save your private document, unlock your Vault on this secure page.') +
-                '\\n' + link.toString() + '\\nThen send the document again.' });
+                '\n' + link.toString() + '\\nThen send the document again.' });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
             }
             const vaultStore = createEncryptedVaultStore({
@@ -1561,6 +1557,10 @@ const worker = {
               'Do not share, submit, or send it anywhere without a separate explicit approval.'
             ].join(' ');
           } else {
+          if (employmentOwnerState.owner !== 'LEGACY') {
+            await transportAdapter.sendMessage(sender, { text: 'I can’t safely accept this document into the existing CV workflow while its saved-state owner is unavailable or being transferred. The file has not been saved to that workflow.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-owner-not-legacy', status: employmentOwnerState.owner }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
