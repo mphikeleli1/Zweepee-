@@ -73,12 +73,14 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!candidates.some((candidate) => candidate.providerId === providerActorId)) {
           return fail('TRADES_PROVIDER_NOT_IN_CUSTOMER_DISCOVERY_RESULTS');
         }
+        const selectedCandidate = candidates.find((candidate) => candidate.providerId === providerActorId);
+        if (!selectedCandidate || !Number.isSafeInteger(selectedCandidate.profileVersion)) return fail('TRADES_PROVIDER_DISCOVERY_SNAPSHOT_INVALID');
         const provider = await db.prepare(`
-          SELECT actor_id,trade,specialisations_json,service_areas_json,availability_status,
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
             public_listing_consent,verification_status,verification_valid_until
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
-        if (!eligible(provider, job.request, timestamp)) return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
+        if (!eligible(provider, job.request, timestamp) || provider.profile_version !== selectedCandidate.profileVersion) return fail('TRADES_PROVIDER_NO_LONGER_ELIGIBLE');
         const eventId = 'trades-job-provider-selected:' + crypto.randomUUID();
         const results = await db.batch([
           db.prepare(`
