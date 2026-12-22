@@ -11,10 +11,11 @@ import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.j
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
-import { getTask } from './tasks/taskManager.js';
+import { getTask, transitionTask } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
+import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -429,6 +430,133 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     executeAction(input = {}) {
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
+    },
+    async prepareTaskAction(input = {}) {
+      const { actorId, taskId, approvalId, expiresAt, provider, domain, action, actionInput, accountId, now = Date.now() } = input;
+      if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.status !== 'PREPARED' || found.task.executionId || found.task.approvalId) {
+        return { ok: false, code: 'TASK_NOT_READY_FOR_ACTION_PREPARATION' };
+      }
+      const prepared = await prepareCoreAction({
+        executionService, approvalStore, actorId, taskId, approvalId, expiresAt,
+        provider, domain, action, input: actionInput, accountId, assertWriteOwnership, now
+      });
+      if (!prepared.ok) return prepared;
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId, expectedVersion: found.task.version, nextStatus: 'AWAITING_APPROVAL',
+        patch: {
+          preparedActionRef: [provider, domain, action].join(':'),
+          approvalId,
+          executionId: prepared.execution.id
+        }
+      }, now);
+      if (!saved.ok) return { ok: false, code: 'TASK_ACTION_PREPARED_BUT_TASK_LINK_PENDING', retrySafe: true, executionId: prepared.execution.id };
+      return { ...prepared, task: saved.task };
+    },
+    async executeTaskAction(input = {}) {
+      const { actorId, taskId, approvalId, now = Date.now() } = input;
+      if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const task = found.task;
+      if (task.status !== 'AWAITING_APPROVAL' || task.approvalId !== approvalId ||
+          typeof task.executionId !== 'string' || !task.executionId) {
+        return { ok: false, code: 'TASK_APPROVAL_BINDING_MISMATCH' };
+      }
+      const result = await executeCoreAction({
+        executionService, approvalStore, actorId, taskId,
+        executionId: task.executionId, approvalId, assertWriteOwnership, now,
+        onExecutionClaim: async () => {
+          const latest = await getTask(taskStore, actorId, taskId);
+          if (!latest.ok || latest.task.status !== 'AWAITING_APPROVAL' ||
+              latest.task.approvalId !== approvalId || latest.task.executionId !== task.executionId) {
+            return { ok: false, code: 'TASK_EXECUTION_CLAIM_CONFLICT' };
+          }
+          return transitionTask(taskStore, {
+            actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'EXECUTING',
+            patch: { executionId: task.executionId, approvalId }
+          }, now);
+        }
+      });
+      const latest = await getTask(taskStore, actorId, taskId);
+      if (!latest.ok || latest.task.status !== 'EXECUTING') return { ...result, taskPersistence: 'PENDING' };
+      const execution = result.execution || null;
+      if (result.outcome === 'VERIFIED_SUCCESS' && result.completionEvidence) {
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'COMPLETED',
+          patch: {
+            providerReceipt: execution?.evidence || null,
+            completionEvidence: result.completionEvidence
+          }
+        }, now);
+        return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
+      }
+      if (execution?.state === 'FAILED' || result.outcome === 'FAILED') {
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'FAILED',
+          patch: { failureCode: execution?.errorCode || result.code || 'PROVIDER_EXECUTION_FAILED' }
+        }, now);
+        return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
+      }
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'UNCERTAIN',
+        patch: {
+          providerReceipt: execution?.evidence || null,
+          failureCode: result.code || 'PROVIDER_OUTCOME_REQUIRES_RECONCILIATION'
+        }
+      }, now);
+      return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
+    },
+    async recoverTaskAction(input = {}) {
+      const { actorId, taskId, now = Date.now() } = input;
+      if (previewOnly || !executionService || typeof executionService.recoverUnknown !== 'function') {
+        return { ok: false, code: 'TASK_EXECUTION_RECOVERY_UNAVAILABLE' };
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const task = found.task;
+      if (!['EXECUTING', 'UNCERTAIN'].includes(task.status) ||
+          typeof task.executionId !== 'string' || !task.executionId) {
+        return { ok: false, code: 'TASK_NOT_RECOVERABLE' };
+      }
+      const recovered = await executionService.recoverUnknown({ executionId: task.executionId, userId: actorId });
+      if (!recovered || !['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(recovered.state)) {
+        return { ok: false, code: 'EXECUTION_RECOVERY_RESULT_INVALID', retrySafe: true };
+      }
+      const latest = await getTask(taskStore, actorId, taskId);
+      if (!latest.ok) return latest;
+      const source = latest.task.status === 'UNCERTAIN' ? 'RECONCILIATION' : 'USER_OR_SYSTEM';
+      if (recovered.state === 'SUCCEEDED') {
+        const reference = recovered.evidence?.reference || recovered.evidence?.receiptId;
+        if (typeof reference !== 'string' || !reference) return { ok: false, code: 'VERIFIED_PROVIDER_RECEIPT_REQUIRED', retrySafe: true };
+        const completionEvidence = issueVerifiedCompletionEvidence({
+          kind: 'provider_receipt', reference, taskId, executionId: task.executionId
+        });
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'COMPLETED',
+          patch: { providerReceipt: recovered.evidence, completionEvidence },
+          source
+        }, now);
+        return saved.ok ? { ok: true, outcome: 'TASK_EXECUTION_RECOVERED', task: saved.task } : saved;
+      }
+      if (recovered.state === 'FAILED') {
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'FAILED',
+          patch: { failureCode: recovered.errorCode || 'PROVIDER_EXECUTION_FAILED' },
+          source
+        }, now);
+        return saved.ok ? { ok: true, outcome: 'TASK_EXECUTION_CONFIRMED_FAILED', task: saved.task } : saved;
+      }
+      if (latest.task.status === 'EXECUTING') {
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'UNCERTAIN',
+          patch: { failureCode: recovered.errorCode || 'PROVIDER_OUTCOME_STILL_UNKNOWN' }
+        }, now);
+        if (!saved.ok) return saved;
+      }
+      return { ok: false, code: 'TASK_EXECUTION_STILL_UNCERTAIN', retrySafe: true, execution: recovered };
     },
     legacyStateReader,
     legacyFoodStateStore,
