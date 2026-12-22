@@ -203,3 +203,17 @@ message hash. If that write changes anything other than exactly one row, Core re
 a successful inbound result. The next owner recovers from the durable Core task or
 journey state and the prepared answer/event identity. This is a cross-database
 reconciliation case, not permission to repeat the original mutation blindly.
+
+
+### Confirmed-answer recovery replay fence
+
+When the durable Core journey already contains the inbound event ID in
+`confirmedAnswers`, that is proof the answer mutation was applied. Recovery
+must not call the journey adapter's `advance()` again, even if the Worker-side
+result persistence was lost. It returns an already-applied outcome instead.
+The only permitted follow-on mutation is the adapter's explicit
+`reconcile()` for a completed employment journey whose candidate-profile save
+is still pending; completed journeys with a saved profile may resume their
+separately idempotent follow-on task dispatch. A runtime regression test covers
+an active journey with a matching confirmed answer and asserts zero calls to
+`advance()`. This test has not been run.
