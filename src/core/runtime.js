@@ -461,6 +461,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
           typeof deliveryContext.inboundEventId !== 'string' ||
           !/^\d{7,15}$/.test(deliveryContext.recipient || '')) return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
+      if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
+          typeof deliveryContext.inboundEventId !== 'string' ||
+          !/^\d{7,15}$/.test(deliveryContext.recipient || '')) return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
       if (found.task.status !== 'PREPARED' || found.task.executionId || found.task.approvalId) {
