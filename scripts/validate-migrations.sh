@@ -125,7 +125,7 @@ for name in "${core_migrations[@]}"; do
   } | sqlite3 -batch -bail "$CORE_DB_FILE"
 done
 
-for table in core_v2_journeys core_v2_approvals core_v2_tasks core_v2_inbound_events core_trades_providers core_trades_jobs; do
+for table in core_v2_journeys core_v2_approvals core_v2_tasks core_v2_inbound_events core_trades_providers core_trades_jobs core_v2_legacy_handover_receipts; do
   assert_equal "$(sqlite3 "$CORE_DB_FILE" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='$table';")" "1" "Core table $table exists"
 done
 
