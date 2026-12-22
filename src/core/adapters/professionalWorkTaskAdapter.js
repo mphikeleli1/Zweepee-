@@ -21,12 +21,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -521,6 +521,23 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               constraints: entity('constraints'),
               risks: entity('risk_notes'),
               successCriteria: entity('success_criteria')
+            });
+            break;
+          case 'RECORD_SERVICE_ACTIVITY':
+            commandResult = await this.recordServiceActivity({
+              ...input, activityId: makeId('service'),
+              activityType: (entity('activity_type') || '').toUpperCase(),
+              title: entity('title') || entity('description'),
+              clientReference: entity('client_reference') || null,
+              engagementId: entity('engagement_id') || null,
+              workDate: entity('work_date') || entity('date') || null,
+              durationMinutes: entity('duration_minutes'),
+              billingStatus: (entity('billing_status') || '').toUpperCase() || null,
+              hourlyRate: entity('hourly_rate'),
+              currency: entity('currency') || null,
+              deliverableReference: entity('deliverable_reference') || null,
+              progressStatus: (entity('progress_status') || '').toUpperCase() || null,
+              notes: entity('notes') || null
             });
             break;
           case 'RECORD_ENGAGEMENT':
@@ -1226,6 +1243,47 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordServiceActivity({ actorId, taskId, expectedVersion, activityId,
+      activityType, title, clientReference = null, engagementId = null, workDate = null,
+      durationMinutes = null, billingStatus = null, hourlyRate = null, currency = null,
+      deliverableReference = null, progressStatus = null, notes = null, now = Date.now() } = {}) {
+      const types = ['TIME_ENTRY', 'SERVICE_NOTE', 'DELIVERABLE_PROGRESS'];
+      const validText = (v, max) => v == null || (typeof v === 'string' && v.trim().length > 0 && v.length <= max);
+      const minutes = durationMinutes == null || durationMinutes === '' ? null :
+        (typeof durationMinutes === 'number' ? durationMinutes : Number(durationMinutes));
+      const rate = hourlyRate == null || hourlyRate === '' ? null :
+        (typeof hourlyRate === 'number' ? hourlyRate : Number(hourlyRate));
+      const billing = billingStatus == null ? 'UNCLASSIFIED' : billingStatus;
+      const progress = progressStatus || (activityType === 'DELIVERABLE_PROGRESS' ? 'IN_PROGRESS' : null);
+      if (typeof activityId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(activityId) ||
+          !types.includes(activityType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
+          !validText(clientReference, 100) || !validText(engagementId, 100) ||
+          !validText(deliverableReference, 180) || !validText(notes, 2000) ||
+          (workDate != null && (typeof workDate !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(workDate))) ||
+          (minutes != null && (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440)) ||
+          (rate != null && (!Number.isFinite(rate) || rate < 0)) ||
+          !['UNCLASSIFIED', 'BILLABLE', 'NON_BILLABLE'].includes(billing) ||
+          !['PLANNED', 'IN_PROGRESS', 'READY_FOR_REVIEW', 'COMPLETED_REPORTED', 'BLOCKED'].includes(progress) ||
+          (currency != null && !/^[A-Za-z]{3}$/.test(currency)) ||
+          (rate != null && !currency)) return fail('PROFESSIONAL_SERVICE_ACTIVITY_INVALID');
+      if (activityType === 'TIME_ENTRY' && minutes == null) return fail('PROFESSIONAL_TIME_DURATION_REQUIRED');
+      if (activityType !== 'TIME_ENTRY' && minutes != null && activityType === 'SERVICE_NOTE') {
+        return fail('PROFESSIONAL_SERVICE_NOTE_CANNOT_CARRY_TIME');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'serviceActivities',
+        entry: { activityId, activityType, title: title.trim(),
+          clientReference: clientReference?.trim() || null,
+          engagementId: engagementId?.trim() || null, workDate,
+          durationMinutes: minutes, billingStatus: billing,
+          hourlyRate: rate, currency: currency?.toUpperCase() || null,
+          deliverableReference: deliverableReference?.trim() || null,
+          progressStatus: progress, notes: notes?.trim() || null,
+          status: 'USER_RECORDED', recordedAt: now,
+          provenance: 'USER_RECORDED_SERVICE_ACTIVITY',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          invoiceCreated: false, clientApproved: false, paymentReceived: false }, now });
     },
 
     async recordEngagement({ actorId, taskId, expectedVersion, recordId,
