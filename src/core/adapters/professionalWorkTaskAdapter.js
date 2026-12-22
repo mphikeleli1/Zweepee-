@@ -10,6 +10,7 @@ import { buildUniversalProfessionalWorkSystem } from '../profession/universalPro
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
 import { buildProfessionalDailyBriefing, buildProfessionalOpportunitySignals } from '../profession/professionalGrowthIntelligence.js';
 import { setProfessionalReminderPreference, planProfessionalWorkReminders } from '../profession/professionalReminderPolicy.js';
+import { validateProfessionalVoiceNote } from '../profession/professionalVoiceNotePolicy.js';
 import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 import { buildProfessionalResearchKnowledgeBrief } from '../profession/professionalResearchKnowledge.js';
@@ -639,6 +640,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             const projectReference = entity('project_name');
             commandResult = await this.recordVoiceNote({
               ...input, noteId: makeId('voice-note'),
+              inputModality: context.inputModality,
               transcript: entity('content') || task.evidence?.map((item) => item.text).join(' '),
               clientReference, projectReference
             });
@@ -1710,46 +1712,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     },
 
     async recordVoiceNote({ actorId, taskId, expectedVersion, noteId, transcript,
-      clientReference = null, projectReference = null, now = Date.now() } = {}) {
-      if (typeof noteId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(noteId) ||
-          typeof transcript !== 'string' || !transcript.trim() || transcript.length > 12000 ||
-          [clientReference, projectReference].some((value) =>
-            value != null && (typeof value !== 'string' || !value.trim() || value.length > 240))) {
+      inputModality, clientReference = null, projectReference = null, now = Date.now() } = {}) {
+      if (typeof noteId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(noteId)) {
         return fail('PROFESSIONAL_VOICE_NOTE_INVALID');
       }
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
-      const record = found.task.preparedActionRef;
-      if (found.task.capabilityId !== 'productivity.work_assistant' ||
-          record?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' || record.actorId !== actorId) {
+      if (found.task.capabilityId !== 'productivity.work_assistant') {
         return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
       }
-      if (clientReference) {
-        const clients = Array.isArray(record.clientRecords) ? record.clientRecords : [];
-        const matched = clients.some((item) =>
-          item?.clientRef === clientReference ||
-          String(item?.name || item?.clientName || '').trim().toLocaleLowerCase() === clientReference.trim().toLocaleLowerCase());
-        if (!matched) return fail('PROFESSIONAL_VOICE_NOTE_CLIENT_REFERENCE_NOT_FOUND');
-      }
-      if (projectReference) {
-        const projects = Array.isArray(record.projects) ? record.projects : [];
-        const matched = projects.some((item) =>
-          item?.projectId === projectReference ||
-          String(item?.name || '').trim().toLocaleLowerCase() === projectReference.trim().toLocaleLowerCase());
-        if (!matched) return fail('PROFESSIONAL_VOICE_NOTE_PROJECT_REFERENCE_NOT_FOUND');
-      }
+      const validated = validateProfessionalVoiceNote(found.task.preparedActionRef, {
+        actorId, inputModality, transcript, clientReference, projectReference
+      });
+      if (!validated.ok) return validated;
       return appendRegister({ actorId, taskId, expectedVersion, register: 'voiceNotes',
-        entry: {
-          noteId, transcript: transcript.trim(),
-          clientReference: clientReference || null,
-          projectReference: projectReference || null,
-          sourceModality: 'VOICE_TRANSCRIPT',
-          sourceChannel: 'WHATSAPP',
-          provenance: 'USER_DICTATED_VOICE_NOTE',
-          transcriptionStatus: 'NOT_HUMAN_VERIFIED',
-          storedAudio: false,
-          externalMessageSent: false
-        }, now });
+        entry: { noteId, ...validated.note }, now });
     },
 
     async recordClientInteraction({ actorId, taskId, expectedVersion, interactionId,
