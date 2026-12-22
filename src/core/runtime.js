@@ -880,6 +880,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     recordProfessionalWorkProgress(input) {
       return professionalWork.advance(input);
     },
+    recordProfessionalLifecycleStage(input) {
+      return professionalWork.recordLifecycleStage(input);
+    },
     getProfessionalOperatingDashboard(input) {
       return professionalWork.getOperatingDashboard(input);
     },
