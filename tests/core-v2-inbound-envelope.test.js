@@ -22,6 +22,20 @@ test('normalizes text while retaining stable provider identity', () => {
   assert.equal(result.value.authenticatedRecipientPhone, null);
 });
 
+test('preserves whether a message was typed or transcribed from a voice note', () => {
+  const typed = createWhatsAppCoreInboundEnvelope({ ...base, messageText: 'Review this report' });
+  const voice = createWhatsAppCoreInboundEnvelope({
+    ...base, messageText: 'Review this report', inputModality: 'VOICE_TRANSCRIPT'
+  });
+  assert.equal(typed.value.inputModality, 'TEXT');
+  assert.equal(voice.value.inputModality, 'VOICE_TRANSCRIPT');
+  assert.equal(voice.value.content.text, 'Review this report');
+  const invalid = createWhatsAppCoreInboundEnvelope({
+    ...base, messageText: 'Review this report', inputModality: 'UNTRUSTED'
+  });
+  assert.equal(invalid.code, 'INBOUND_INPUT_MODALITY_INVALID');
+});
+
 test('preserves button and location events as typed content rather than flattening them to text', () => {
   const button = createWhatsAppCoreInboundEnvelope({ ...base, buttonPayload: 'confirm-order' });
   assert.deepEqual(button.value.content, { type: 'BUTTON', buttonId: 'confirm-order', title: null });
