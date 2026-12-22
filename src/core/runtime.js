@@ -44,8 +44,9 @@ import { createD1EducationStore } from '../education/d1EducationStore.js';
 import { validateProfessionalProfile, resolveProfessionalContext, buildProfessionalTaskContext, proposeProfessionalAdaptation } from './profession/professionalContext.js';
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
 import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTaskAdapter.js';
+import { createProfessionalProfileService } from './profession/professionalProfileService.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -84,6 +85,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
 
   const journeyStore = createD1JourneyStore(db);
   const taskStore = createD1TaskStore(db);
+  const professionalProfiles = professionalProfileStore
+    ? createProfessionalProfileService({ store: professionalProfileStore })
+    : null;
+  const resolveProfessionalContextForActor = resolveProfessionalWorkContext || (professionalProfiles
+    ? ({ actorId, message }) => professionalProfiles.resolve({ actorId, task: { purpose: message } })
+    : null);
   if (inboundEventStore !== null && (!inboundEventStore ||
       typeof inboundEventStore.claim !== 'function' ||
       typeof inboundEventStore.recordPreparedResult !== 'function' ||
@@ -848,6 +855,19 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     capabilityRegistry,
 
+    professionalProfiles,
+    saveProfessionalProfile(input) {
+      if (!professionalProfiles) return { ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' };
+      return professionalProfiles.save(input);
+    },
+    listProfessionalProfiles(input) {
+      if (!professionalProfiles) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' });
+      return professionalProfiles.list(input);
+    },
+    activateProfessionalProfile(input) {
+      if (!professionalProfiles) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' });
+      return professionalProfiles.activate(input);
+    },
     validateProfessionalProfile(profile, expected = {}) {
       return validateProfessionalProfile(profile, expected);
     },
@@ -891,7 +911,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveProfessionalWorkContext,
+        resolveProfessionalWorkContext: resolveProfessionalContextForActor,
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
