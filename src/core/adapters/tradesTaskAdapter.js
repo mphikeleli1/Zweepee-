@@ -161,7 +161,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_WITHDRAW_LISTING']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -257,6 +257,46 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
         return synced.ok
           ? { ok: true, outcome: 'TRADES_PROVIDER_WITHDRAW_CONFIRMATION_REQUIRED',
+              task: synced.task, journey: created.journey }
+          : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+      }
+      if (task.intent === 'TRADES_PROVIDER_UPDATE_AVAILABILITY') {
+        if (!providerStore || typeof providerStore.getOwned !== 'function' ||
+            typeof providerStore.setAvailability !== 'function') {
+          return fail('TRADES_PROVIDER_AVAILABILITY_CONTROLS_NOT_CONFIGURED');
+        }
+        const owned = await providerStore.getOwned(actorId);
+        if (!owned.ok) return owned;
+        if (!owned.provider) return fail('TRADES_PROVIDER_PROFILE_NOT_FOUND');
+        const journeyId = 'trades-provider-availability-' + task.taskId;
+        const existing = await getJourney(journeyStore, actorId, journeyId);
+        if (existing.ok) {
+          const journey = existing.journey;
+          if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+              journey.data?.adapter !== ADAPTER || journey.data?.mode !== 'PROVIDER_AVAILABILITY') {
+            return fail('TRADES_PROVIDER_AVAILABILITY_JOURNEY_IDENTITY_CONFLICT');
+          }
+          if (journey.status !== 'ACTIVE') return fail('TRADES_PROVIDER_AVAILABILITY_JOURNEY_NOT_ACTIVE');
+          const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_AVAILABILITY_INPUT_REQUIRED',
+                task: synced.task, journey, replay: true }
+            : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        const currentQuestion = {
+          questionId: 'trades-provider:availability',
+          text: 'What is your current work availability? Reply available, limited, or unavailable.',
+          answerContract: { type: 'free_text', maxLength: 24 }
+        };
+        const created = await createJourney(journeyStore, {
+          actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+          currentQuestion,
+          data: { adapter: ADAPTER, mode: 'PROVIDER_AVAILABILITY', stepIndex: 0 }
+        }, now);
+        if (!created.ok) return created;
+        const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_AVAILABILITY_INPUT_REQUIRED',
               task: synced.task, journey: created.journey }
           : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
@@ -478,6 +518,45 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           message: decision === 'yes'
             ? 'Your business has been removed from public tradesperson search. Your private provider record and verification history remain.'
             : 'Your public listing consent remains unchanged. Nothing was removed.'
+        };
+      }
+      if (journey.data.mode === 'PROVIDER_AVAILABILITY') {
+        if (journey.currentQuestion.questionId !== 'trades-provider:availability') {
+          return fail('TRADES_PROVIDER_AVAILABILITY_QUESTION_STATE_MISMATCH');
+        }
+        const selected = clean(answer, 24).toLowerCase();
+        const availabilityStatus = selected === 'available' ? 'AVAILABLE'
+          : selected === 'limited' ? 'LIMITED'
+            : selected === 'unavailable' ? 'UNAVAILABLE' : null;
+        if (!availabilityStatus) {
+          return { ok: false, code: 'TRADES_PROVIDER_AVAILABILITY_ANSWER_INVALID',
+            message: 'Please reply available, limited, or unavailable. Your current setting has not changed.' };
+        }
+        const updated = await providerStore.setAvailability(actorId, availabilityStatus);
+        if (!updated.ok) return { ...updated, retrySafe: true };
+        const advanced = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: selected,
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion: null,
+          nextData: { ...journey.data, availabilityStatus, stepIndex: 1 }
+        }, now);
+        if (!advanced.ok) return { ...advanced, retrySafe: true };
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_AVAILABILITY_UPDATE',
+            availabilityStatus,
+            externalActionsPerformed: false
+          } }
+        }, now);
+        if (!prepared.ok) return fail('TRADES_PROVIDER_AVAILABILITY_TASK_PERSISTENCE_PENDING',
+          { retrySafe: true, reason: prepared.code });
+        return {
+          ok: true, outcome: 'TRADES_PROVIDER_AVAILABILITY_UPDATED',
+          task: prepared.task, journey: advanced.journey,
+          message: 'Your availability is updated. This is your declared availability, not a live appointment confirmation.'
         };
       }
       if (journey.data.mode === 'PROVIDER_REGISTER') {
