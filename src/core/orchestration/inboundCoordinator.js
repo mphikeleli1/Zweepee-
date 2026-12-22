@@ -68,7 +68,19 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
     if (!saved || saved.status === 'PLANNED') {
       return fail('TASK_ADAPTER_DID_NOT_ADVANCE', { retrySafe: true, taskId: task.taskId, startedTasks: started });
     }
-    started.push({ taskId: task.taskId, outcome: result.outcome || null, status: saved.status, result });
+    let notification = null;
+    if (task.capabilityId === 'commerce.trades' &&
+        typeof adapterContext.queueTradesNotification === 'function') {
+      try {
+        notification = await adapterContext.queueTradesNotification({
+          actorId, task, result, now: now()
+        });
+      } catch (_) {
+        notification = { ok: false, code: 'TRADES_NOTIFICATION_QUEUE_FAILED' };
+      }
+    }
+    started.push({ taskId: task.taskId, outcome: result.outcome || null,
+      status: saved.status, result, ...(notification ? { notification } : {}) });
     if (saved.status === 'WAITING_FOR_USER_INPUT') {
       return { ok: true, startedTasks: started, waitingForUser: true, queuedTaskIds: latest.filter((item) => item.status === 'PLANNED').map((item) => item.taskId) };
     }
