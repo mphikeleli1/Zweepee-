@@ -196,6 +196,18 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_CLIENT_INTERACTION' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const item = (record.clientInteractions || []).slice(-1)[0];
+      return {
+        text: 'Client interaction recorded: ' + text(item?.interactionType, 40).toLowerCase().replace(/_/g, ' ') +
+          ' via ' + text(item?.channel, 30).toLowerCase() +
+          (item?.clientReference ? ' for client ' + text(item.clientReference, 100) : '') +
+          (item?.followUpDate ? '. Follow-up noted for ' + text(item.followUpDate, 20) : '') +
+          '. This is a record only; no message was sent and no follow-up was scheduled.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_BILLING' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const item = (record.billingRecords || []).slice(-1)[0];
