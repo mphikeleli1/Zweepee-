@@ -161,6 +161,26 @@ const TOOL_DESCRIPTORS = Object.freeze([
     input: Object.freeze(['value', 'fromUnit', 'toUnit']),
     sideEffects: false,
     professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.percentage',
+    name: 'Percentage calculator',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Calculate a percentage of a value or apply a percentage increase or decrease.',
+    input: Object.freeze(['value', 'rate', 'operation']),
+    sideEffects: false,
+    professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.statistics',
+    name: 'Descriptive statistics',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Calculate count, sum, mean, median, minimum, maximum, range and population standard deviation for supplied numeric values.',
+    input: Object.freeze(['values']),
+    sideEffects: false,
+    professionalSignOff: false
   })
 ]);
 
@@ -194,6 +214,51 @@ export function createProfessionalNativeTools() {
           fromUnit: from.canonical, toUnit: to.canonical, result,
           dimension: from.dimension,
           provenance: 'DETERMINISTIC_IN_HOUSE_UNIT_CONVERSION',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.percentage') {
+        if (!finite(input.value) || !finite(input.rate) ||
+            !['of', 'increase', 'decrease'].includes(input.operation)) {
+          return fail('PERCENTAGE_INPUT_INVALID');
+        }
+        const result = input.operation === 'of'
+          ? input.value * input.rate / 100
+          : input.operation === 'increase'
+            ? input.value * (1 + input.rate / 100)
+            : input.value * (1 - input.rate / 100);
+        if (!finite(result)) return fail('PERCENTAGE_RESULT_OUT_OF_RANGE');
+        return {
+          ok: true, toolId, toolVersion: 1, value: input.value,
+          rate: input.rate, operation: input.operation, result,
+          provenance: 'DETERMINISTIC_IN_HOUSE_PERCENTAGE_CALCULATION',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.statistics') {
+        const values = Array.isArray(input.values) ? input.values : null;
+        if (!values || values.length < 1 || values.length > 500 ||
+            values.some((value) => !finite(value))) {
+          return fail('STATISTICS_VALUES_INVALID');
+        }
+        const sorted = [...values].sort((a, b) => a - b);
+        const sum = values.reduce((total, value) => total + value, 0);
+        const mean = sum / values.length;
+        const middle = Math.floor(sorted.length / 2);
+        const median = sorted.length % 2
+          ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+        const variance = values.reduce((total, value) => total + ((value - mean) ** 2), 0) / values.length;
+        const standardDeviation = Math.sqrt(variance);
+        if (![sum, mean, median, standardDeviation].every(finite)) {
+          return fail('STATISTICS_RESULT_OUT_OF_RANGE');
+        }
+        return {
+          ok: true, toolId, toolVersion: 1,
+          count: values.length, sum, mean, median,
+          minimum: sorted[0], maximum: sorted[sorted.length - 1],
+          range: sorted[sorted.length - 1] - sorted[0],
+          populationStandardDeviation: standardDeviation,
+          provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
           professionalSignOff: false
         };
       }
