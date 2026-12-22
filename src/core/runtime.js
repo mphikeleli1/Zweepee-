@@ -1,9 +1,10 @@
 /**
  * Core 2.0 runtime composition root.
  *
- * This creates isolated D1 stores and registers the first candidate-facing
- * employment task/journey adapter. It is not imported by the production Worker;
- * deployment and webhook cutover remain separate, owner-approved steps.
+ * This composes the shared Core 2.0 employment, professional and Trades
+ * task/journey adapters over isolated D1 stores. It is not imported by the
+ * production Worker; deployment and webhook cutover remain separate,
+ * owner-approved steps.
  */
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
