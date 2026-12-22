@@ -22,9 +22,8 @@ export function buildProfessionalDailyBriefing(record = {}, options = {}) {
     return { ok: false, code: 'PROFESSIONAL_WORK_RECORD_INVALID' };
   }
   const now = Number.isFinite(options.now) ? options.now : Date.now();
-  const dayEnd = new Date(now);
-  dayEnd.setHours(23, 59, 59, 999);
-  const sevenDays = now + 7 * 86400000;
+  const within24Hours = now + 24 * 60 * 60 * 1000;
+  const sevenDays = now + 7 * 24 * 60 * 60 * 1000;
   const items = [];
   const add = (priority, type, id, description, dueAt = null, evidenceRef = null) => {
     if (!description) return;
