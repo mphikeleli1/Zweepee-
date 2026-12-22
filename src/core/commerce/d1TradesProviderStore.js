@@ -145,11 +145,11 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             p.verification_authority_checked_at,p.verification_scopes_json,
             p.public_listing_consent,p.availability_status,
             (SELECT a.decision FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
             (SELECT a.decided_at FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decided_at,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_decided_at,
             (SELECT a.reason FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason
           FROM core_trades_providers p WHERE p.actor_id=? LIMIT 1
         `).bind(actorId).first();
         if (!row) return { ok: true, provider: null };
@@ -194,15 +194,15 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         const row = await db.prepare(`
           SELECT p.profile_version,
             (SELECT a.decision_id FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS decision_id,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS decision_id,
             (SELECT a.reason FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS reason,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS reason,
             (SELECT a.decision FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS decision,
+              WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1) AS decision,
             (SELECT r.response_id FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
-                WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1
+                WHERE a.actor_id=p.actor_id AND a.profile_version=p.profile_version ORDER BY a.decided_at DESC LIMIT 1
               ) LIMIT 1) AS response_id
           FROM core_trades_providers p WHERE p.actor_id=? LIMIT 1
         `).bind(actorId).first();
@@ -234,11 +234,11 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             (response_id,review_decision_id,actor_id,profile_version,response_text,evidence_reference,submitted_at)
           SELECT ?,a.decision_id,p.actor_id,p.profile_version,?,?,?
           FROM core_trades_providers p
-          JOIN core_trades_provider_verification_audit a ON a.actor_id=p.actor_id
+          JOIN core_trades_provider_verification_audit a ON a.actor_id=p.actor_id AND a.profile_version=p.profile_version
           WHERE p.actor_id=? AND p.profile_version=? AND a.decision_id=?
             AND a.decision='MORE_EVIDENCE_REQUIRED'
             AND a.decision_id=(SELECT latest.decision_id FROM core_trades_provider_verification_audit latest
-              WHERE latest.actor_id=p.actor_id ORDER BY latest.decided_at DESC LIMIT 1)
+              WHERE latest.actor_id=p.actor_id AND latest.profile_version=p.profile_version ORDER BY latest.decided_at DESC LIMIT 1)
         `).bind(responseId, response.trim(), evidenceReference?.trim() || null,
           timestamp, actorId, profileVersion, reviewDecisionId).run();
         if (Number(result?.meta?.changes || 0) !== 1) {
