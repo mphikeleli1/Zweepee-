@@ -54,11 +54,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       // professional operating system. Commands update one actor-owned work
       // record; ambiguous or missing targets fail closed.
       const action = task.workAction || 'START_WORK';
-      if (action !== 'START_WORK') {
-        const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
-          ? professionalWorkContext.context : (professionalWorkContext || {});
-        const active = Array.isArray(context.activeProfessionalWork)
-          ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
+      const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
+        ? professionalWorkContext.context : (professionalWorkContext || {});
+      const active = Array.isArray(context.activeProfessionalWork)
+        ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
+      if (action !== 'START_WORK' && active.length > 0) {
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
         const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
         const matching = workReference
@@ -223,6 +223,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           : fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING', { retrySafe: true, reason: receipt.code });
       }
 
+      if (action !== 'START_WORK' && action !== 'SAVE_WORK_PRODUCT') {
+        return fail('PROFESSIONAL_WORKSTREAM_REQUIRED', { clarificationRequired: true,
+          question: 'Let us first set up the professional workstream. What is the project or assignment about?' });
+      }
+
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: 'PROFESSIONAL_WORK_RECORD_ALREADY_PREPARED', task: found.task, replay: true };
       }
@@ -273,16 +278,29 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           }))
         }
       }, now);
-      return saved.ok
-        ? {
-            ok: true,
-            outcome: workRecord.state === 'DISCOVERY_REQUIRED'
-              ? 'PROFESSIONAL_WORK_DISCOVERY_REQUIRED'
-              : 'PROFESSIONAL_WORK_PLAN_PREPARED',
-            task: saved.task,
-            workRecord
-          }
-        : fail('PROFESSIONAL_WORK_RECORD_PERSISTENCE_PENDING', { reason: saved.code, retrySafe: true });
+      if (!saved.ok) return fail('PROFESSIONAL_WORK_RECORD_PERSISTENCE_PENDING', { reason: saved.code, retrySafe: true });
+      if (action === 'SAVE_WORK_PRODUCT') {
+        if (!task.workProductDraft) return fail('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
+        const product = await this.saveWorkProduct({
+          actorId, taskId: task.taskId, expectedVersion: saved.task.version,
+          productId: 'product-' + task.taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64),
+          title: task.workProductDraft.title, type: task.workProductDraft.type,
+          content: task.workProductDraft.content,
+          evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+        });
+        if (!product.ok) return product;
+        return { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED',
+          task: product.task, workRecord: product.task.preparedActionRef,
+          workProducts: product.workProducts };
+      }
+      return {
+        ok: true,
+        outcome: workRecord.state === 'DISCOVERY_REQUIRED'
+          ? 'PROFESSIONAL_WORK_DISCOVERY_REQUIRED'
+          : 'PROFESSIONAL_WORK_PLAN_PREPARED',
+        task: saved.task,
+        workRecord
+      };
     },
 
     async list({ actorId, includeClosed = false } = {}) {
