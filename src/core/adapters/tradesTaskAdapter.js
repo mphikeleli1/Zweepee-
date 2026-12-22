@@ -415,7 +415,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const durationMinutes = minutesText ? Number(minutesText) : hoursText ? Number(hoursText) * 60 : NaN;
             const rateText = readEntity(task, ['hourly_rate', 'rate']);
             const hourlyRate = rateText ? Number(rateText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim()) : NaN;
-            const currency = readEntity(task, ['currency']).toUpperCase();
+            const currencyText = readEntity(task, ['currency']);
+            const currency = /^(?:R|ZAR)$/i.test(currencyText) ? 'ZAR' : currencyText.toUpperCase();
             const title = readEntity(task, ['title', 'description']) || 'Labour on Trades job ' + jobId;
             if (!workDate || !/^\d{4}-\d{2}-\d{2}$/.test(workDate) ||
                 !Number.isFinite(durationMinutes) || durationMinutes <= 0 || durationMinutes > 1440 ||
@@ -445,7 +446,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             if (!professionalWork || typeof professionalWork.recordFinancialEntry !== 'function') return fail('TRADES_PROFESSIONAL_FINANCIAL_RECORDS_NOT_CONFIGURED');
             const amountText = readEntity(task, ['amount']);
             const amount = amountText ? Number(amountText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim()) : NaN;
-            const currency = readEntity(task, ['currency']).toUpperCase();
+            const currencyText = readEntity(task, ['currency']);
+            const currency = /^(?:R|ZAR)$/i.test(currencyText) ? 'ZAR' : currencyText.toUpperCase();
             const title = readEntity(task, ['title', 'description']);
             const category = readEntity(task, ['category']) || 'TRADES_JOB_EXPENSE';
             if (!title || !Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
@@ -493,10 +495,10 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             };
             const labourMinutes = labourEntries.reduce((sum, item) => sum + (Number(item.durationMinutes) || 0), 0);
             const labourCostByCurrency = sumByCurrency(labourEntries.filter((item) =>
-              Number.isFinite(Number(item.hourlyRate)) && item.currency),
+              item.hourlyRate != null && Number.isFinite(Number(item.hourlyRate)) && item.currency),
               (item) => Number(item.durationMinutes) / 60 * Number(item.hourlyRate));
             const labourUncostedMinutes = labourEntries.filter((item) =>
-              !Number.isFinite(Number(item.hourlyRate)) || !item.currency)
+              item.hourlyRate == null || !Number.isFinite(Number(item.hourlyRate)) || !item.currency)
               .reduce((sum, item) => sum + (Number(item.durationMinutes) || 0), 0);
             const invoices = scopedProcurement.filter((item) => item.procurementType === 'INVOICE_RECORD');
             const purchaseOrders = scopedProcurement.filter((item) => item.procurementType === 'PURCHASE_ORDER_DRAFT');
