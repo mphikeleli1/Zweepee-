@@ -106,12 +106,30 @@ export function renderWhatsAppCoreOutcome(result) {
   if (result.ok === true) {
     if (result.command === 'RUN_PROFESSIONAL_TOOL' && result.result?.toolResult) {
       const tool = result.result.toolResult;
-      const value = Number.isFinite(tool.result) ? String(Number(tool.result.toPrecision(12))) : 'unavailable';
-      const summary = tool.dimension
-        ? 'Converted ' + tool.inputValue + ' ' + text(tool.fromUnit, 30) + ' to ' + value + ' ' + text(tool.toUnit, 30) + '.'
-        : 'Calculation: ' + text(tool.expression, 160) + ' = ' + value + '.';
+      const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
+      let summary;
+      if (tool.toolId === 'professional.dataset_profile') {
+        const columns = Array.isArray(tool.columns) ? tool.columns : [];
+        summary = 'Dataset profile: ' + tool.rowCount + ' rows, ' + tool.columnCount +
+          ' columns and ' + tool.duplicateRowCount + ' duplicate rows. ' +
+          columns.map((column) => text(column.column, 80) + ': ' + column.missingCount +
+            ' missing, ' + column.distinctCount + ' distinct' +
+            (column.numericSummary ? ', numeric mean ' + number(column.numericSummary.mean) : '')).join('; ') + '.';
+      } else if (tool.toolId === 'professional.statistics') {
+        summary = 'Statistics for ' + tool.count + ' values: mean ' + number(tool.mean) +
+          ', median ' + number(tool.median) + ', minimum ' + number(tool.minimum) +
+          ', maximum ' + number(tool.maximum) + ', range ' + number(tool.range) + '.';
+      } else if (tool.toolId === 'professional.percentage') {
+        summary = 'Percentage result: ' + number(tool.result) + ' (' + number(tool.rate) +
+          '% ' + text(tool.operation, 20) + ' ' + number(tool.value) + ').';
+      } else if (tool.dimension) {
+        summary = 'Converted ' + tool.inputValue + ' ' + text(tool.fromUnit, 30) +
+          ' to ' + number(tool.result) + ' ' + text(tool.toUnit, 30) + '.';
+      } else {
+        summary = 'Calculation: ' + text(tool.expression, 160) + ' = ' + number(tool.result) + '.';
+      }
       return {
-        text: summary + ' The result is saved in your professional work record. Check units, inputs and professional assumptions before relying on it.',
+        text: summary + ' The result is saved in your professional work record. This is a descriptive or mathematical result, not a professional conclusion; check inputs and context before relying on it.',
         handled: true, outcome, retrySafe: false
       };
     }
