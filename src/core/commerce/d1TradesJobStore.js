@@ -56,7 +56,8 @@ export function createD1TradesJobStore(db, { now = () => Date.now() } = {}) {
         if (existing) {
           const decoded = decodeJob(existing);
           if (!decoded || decoded.customerActorId !== customerActorId ||
-              JSON.stringify(decoded.request) !== requestJson) {
+              ['service','trade','specialisation','location','urgency'].some((key) =>
+                (decoded.request[key] || null) !== (request[key] || null))) {
             return fail('TRADES_JOB_IDENTITY_CONFLICT');
           }
           return { ok: true, outcome: 'TRADES_JOB_REQUEST_ALREADY_RECORDED', job: decoded, replay: true };
