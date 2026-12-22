@@ -432,3 +432,11 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - The authenticated professional room-access bridge now resolves the active member's contact server-side, creates a single-use room grant, and sends the link via the existing WhatsApp transport. It requires `MRAI_PUBLIC_BASE_URL` to be a valid HTTPS origin and a configured live send transport. Failed delivery revokes the unused grant.
 - This closes room-link delivery for already-consented, already-linked members. It does not yet implement client document uploads, client conversation routing, or client invitation sending/consent capture.
 - Source only: migration 0092 unapplied; no tests/builds, merge or deployment performed.
+
+## Implementation slice: AI-gated client invitation consent response
+
+- Added `CLIENT_WHATSAPP_INVITATION_RESPONSE` to the existing Core interpretation contract. Client replies still pass through the same front-door AI interpretation and exact-message validation; no regex or command bypass was added.
+- The bridge handles only a single validated invitation-response task with an exact one-time token and explicit ACCEPT/DECLINE operation. The identity store independently verifies the authenticated sender phone against the exact Worker inbound event and pending invitation's phone hash.
+- Acceptance creates the active member relationship and synchronises the consent receipt into the exact actor-owned professional client record. If the Core consent write fails, the newly created member link is revoked. Decline creates no member link. Both outcomes send a confirmation only when the provider confirms delivery.
+- No generic YES is accepted. No professional actor account is created for the client. No professional-private workspace data is exposed by this response.
+- Source only: no invitation-send natural-language action, tests/builds, migrations applied, merge or deployment. Migration 0092 remains unapplied.
