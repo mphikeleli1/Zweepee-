@@ -17,7 +17,14 @@ const value = (task, type, max = 160) => {
   const item = Array.isArray(task?.entities) ? task.entities.find((entity) => String(entity?.type || '').toLowerCase() === String(type).toLowerCase()) : null;
   return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
 };
+const normaliseFulfilment = (raw) => {
+  const value = String(raw || '').trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  if (['CLICK_AND_COLLECT','COLLECT','PICKUP','PICK_UP','I_WILL_COLLECT','SELF_COLLECTION'].includes(value)) return 'CLICK_AND_COLLECT';
+  if (['DELIVERY','HOME_DELIVERY','DELIVER','COURIER'].includes(value)) return 'DELIVERY';
+  return null;
+};
 const questionFor = (field, candidates = []) => {
+  if (field === 'fulfilment') return { questionId: 'merchant-fulfilment-method', text: 'Would you like to collect it yourself, or have it delivered? Reply “collect” or “delivery”.', answerContract: { type: 'choice', values: ['CLICK_AND_COLLECT', 'DELIVERY'] } };
   if (field === 'candidate') return {
     questionId: 'merchant-channel-choice',
     text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
@@ -62,13 +69,14 @@ export function resolvePublicClickCollectOperation(task) {
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate', 'basket'].includes(journey.data?.awaiting)) return null;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate', 'basket', 'fulfilment'].includes(journey.data?.awaiting)) return null;
   const max = journey.data.awaiting === 'merchant' || journey.data.awaiting === 'item' ? 160 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
       if (typeof answer !== 'string' || !answer.trim()) return false;
       if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
+      if (journey.data.awaiting === 'fulfilment') return Boolean(normaliseFulfilment(answer));
       if (journey.data.awaiting === 'basket') return answer.trim().length <= 500;
       return answer.trim().length <= max;
     }
@@ -133,14 +141,14 @@ export function createPublicClickCollectTaskAdapter({
     return { ok: true, basket: [{ itemId, quantity, name, unitPriceCents: item.priceCents, lineTotalCents }] };
   }
 
-  async function askForMissingInput({ actorId, task, merchant, area, address, now }) {
+  async function askForMissingInput({ actorId, task, merchant, area, address, fulfilment, now }) {
     const hasItem = Boolean(value(task, 'item') || value(task, 'product') || value(task, 'food_item'));
-    const awaiting = task.intent === 'FOOD_GROCERY_ORDER' && !hasItem ? 'item' : !merchant ? 'merchant' : (task.intent !== 'FOOD_GROCERY_ORDER' && !area) ? 'area' : !address ? 'address' : 'merchant';
+    const awaiting = !fulfilment ? 'fulfilment' : task.intent === 'FOOD_GROCERY_ORDER' && !hasItem ? 'item' : !merchant ? 'merchant' : (task.intent !== 'FOOD_GROCERY_ORDER' && !area) ? 'area' : fulfilment === 'DELIVERY' && !address ? 'address' : 'merchant';
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
       currentQuestion: questionFor(awaiting),
-      data: { adapter: ADAPTER, merchant, area, address, item: value(task, 'item') || value(task, 'product') || value(task, 'food_item'), awaiting }
+      data: { adapter: ADAPTER, merchant, area, address, fulfilment, item: value(task, 'item') || value(task, 'product') || value(task, 'food_item'), awaiting }
     }, now);
     if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
       journey = await getJourney(journeyStore, actorId, journeyId);
@@ -379,9 +387,10 @@ export function createPublicClickCollectTaskAdapter({
       const merchant = value(task, 'store') || value(task, 'merchant') || value(task, 'restaurant');
       const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'suburb');
       const address = value(task, 'delivery_address') || value(task, 'delivery_location', 240);
+      const fulfilment = normaliseFulfilment(value(task, 'fulfilment_method') || value(task, 'fulfilment') || value(task, 'collection_or_delivery'));
       const item = value(task, 'item') || value(task, 'product') || value(task, 'food_item');
-      if (!merchant || (task.intent !== 'FOOD_GROCERY_ORDER' && !area) || !address || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
-        const asked = await askForMissingInput({ actorId, task, merchant, area, address, now });
+      if (!fulfilment || !merchant || (task.intent !== 'FOOD_GROCERY_ORDER' && !area) || (fulfilment === 'DELIVERY' && !address) || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
+        const asked = await askForMissingInput({ actorId, task, merchant, area, address, fulfilment, now });
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
       const checked = await findVerifiedChannel(merchant, area, task.intent, item);
@@ -397,10 +406,15 @@ export function createPublicClickCollectTaskAdapter({
         return checked;
       }
       if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
-      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
-      const quote = quoteResult?.cheapestQuote;
-      if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
-      checked.discovery.delivery = { deliveryAddress: address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      checked.discovery.orderFulfilmentMethod = fulfilment;
+      if (fulfilment === 'DELIVERY') {
+        const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
+        const quote = quoteResult?.cheapestQuote;
+        if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
+        checked.discovery.delivery = { deliveryAddress: address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      } else {
+        checked.discovery.delivery = { orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_REQUIRED' };
+      }
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
         patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
@@ -445,9 +459,9 @@ export function createPublicClickCollectTaskAdapter({
       }
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
-      const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
+      const data = { ...journey.data, [journey.data.awaiting]: journey.data.awaiting === 'fulfilment' ? normaliseFulfilment(answer) : String(answer).trim() };
       const isFood = journey.capability === 'commerce.food';
-      const nextAwaiting = isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : (!isFood && !data.area) ? 'area' : !data.address ? 'address' : null;
+      const nextAwaiting = !data.fulfilment ? 'fulfilment' : isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : (!isFood && !data.area) ? 'area' : data.fulfilment === 'DELIVERY' && !data.address ? 'address' : null;
       if (nextAwaiting) {
         const nextQuestion = questionFor(nextAwaiting);
         const advanced = await advanceJourney(journeyStore, {
@@ -511,10 +525,15 @@ export function createPublicClickCollectTaskAdapter({
       }
       if (!checked.ok) return checked;
       if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
-      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: data.address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
-      const quote = quoteResult?.cheapestQuote;
-      if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
-      checked.discovery.delivery = { deliveryAddress: data.address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      checked.discovery.orderFulfilmentMethod = data.fulfilment;
+      if (data.fulfilment === 'DELIVERY') {
+        const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: data.address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
+        const quote = quoteResult?.cheapestQuote;
+        if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
+        checked.discovery.delivery = { deliveryAddress: data.address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      } else {
+        checked.discovery.delivery = { orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_REQUIRED' };
+      }
       const completed = await advanceJourney(journeyStore, {
         actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
         questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
