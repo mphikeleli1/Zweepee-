@@ -248,12 +248,16 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         title: item.title, documentType: item.documentType, version: item.version,
         supersedesVersion: item.supersedesVersion, clientReference: item.clientReference,
         engagementId: item.engagementId, storageReference: item.storageReference,
+        vaultItemId: item.vaultItemId || null,
         workProductId: item.workProductId, retentionPolicy: item.retentionPolicy,
         retentionUntil: item.retentionUntil, classification: item.classification,
         status: item.status, verificationStatus: item.verificationStatus, recordedAt: item.recordedAt
       })),
-      controls: { records: documentRecords.length, fileContentsStoredByRegister: 0,
-        accessPoliciesEnforcedByRegister: 0, recordsDeletedByRegister: 0 }
+      controls: {
+        records: documentRecords.length,
+        encryptedVaultLinkedRecords: documentRecords.filter((item) => item.storageReference === 'MRAI_ENCRYPTED_VAULT' && item.vaultItemId).length,
+        fileContentsStoredByRegister: 0, accessPoliciesEnforcedByRegister: 0, recordsDeletedByRegister: 0
+      }
     },
     billing: {
       records: billingRecords.slice(-150).map((item) => ({
