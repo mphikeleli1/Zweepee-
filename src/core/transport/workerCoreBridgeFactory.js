@@ -14,6 +14,7 @@ import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabas
 import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
 import { createProfessionalClientIntakeTokenStore } from '../profession/professionalClientIntakeTokenStore.js';
+import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -81,6 +82,13 @@ export function createWorkerCoreBridge({
   // Intake bearer-token records belong to Worker DB, protected by the same
   // sender-ownership fence as other Worker-owned identity/event writes.
   const professionalClientIntakeTokenStore = createProfessionalClientIntakeTokenStore({ db: guardedWorkerDb });
+  // Client identity remains unavailable unless a dedicated keyed phone-hash secret is configured.
+  const professionalClientWhatsAppIdentityStore =
+    typeof env.MRAI_CLIENT_PHONE_HASH_SECRET === 'string' && env.MRAI_CLIENT_PHONE_HASH_SECRET.length >= 32
+      ? createProfessionalClientWhatsAppIdentityStore({
+          db: guardedWorkerDb, phoneHashSecret: env.MRAI_CLIENT_PHONE_HASH_SECRET
+        })
+      : null;
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -95,6 +103,7 @@ export function createWorkerCoreBridge({
     merchantOrderAdapter,
     merchantCourierAdapter,
     professionalClientIntakeTokenStore,
+    professionalClientWhatsAppIdentityStore,
     resolveProfessionalVaultOwner: async ({ actorId }) => {
       if (typeof actorId !== 'string' || !actorId.trim()) return null;
       return senderPhoneNumber;
@@ -275,6 +284,28 @@ export function createWorkerCoreBridge({
   return Object.freeze({
     runtime,
     legacyHandover,
+    async resolveProfessionalClientWhatsAppRelationships({ provider, eventId, workerClaimToken, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore) {
+        return { ok: false, code: 'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      return professionalClientWhatsAppIdentityStore.resolveClientRelationships({
+        senderPhone: senderPhoneNumber, provider, messageId: eventId,
+        processingToken: workerClaimToken, now
+      });
+    },
+    async respondToProfessionalClientWhatsAppInvitation({ token, decision, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore) {
+        return { ok: false, code: 'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      return professionalClientWhatsAppIdentityStore.respond({
+        token, senderPhone: senderPhoneNumber, decision, provider,
+        messageId: eventId, processingToken: workerClaimToken, now
+      });
+    },
     deliverPendingResponses(actorId, options) {
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
