@@ -18,6 +18,7 @@ import { prepareCoreAction, executeCoreAction } from './execution/executionGatew
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
+import { createFoodDeliveryPreparationTaskAdapter, resolveFoodDeliveryPreparationAnswerSchema } from './adapters/foodDeliveryPreparationTaskAdapter.js';
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -89,8 +90,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // This preserves legacy checkout state without taking over order/payment execution.
   const legacyFoodStateStore = createLegacyFoodStateStore(db);
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
-  const publicFoodDiscovery = createPublicClickCollectTaskAdapter({
-    taskStore, journeyStore, env, capabilityId: 'commerce.food', supportedIntents: ['FOOD_GROCERY_ORDER']
+  // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
+  // Core task/journey/approval state remains exclusively in CORE_DB.
+  const publicFoodDiscovery = createFoodDeliveryPreparationTaskAdapter({
+    taskStore, journeyStore, commerceDb: env?.DB, env
   });
   const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
     taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
@@ -690,7 +693,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveFoodDeliveryPreparationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
