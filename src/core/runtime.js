@@ -23,6 +23,7 @@ import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSch
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
 import { createTradesTaskAdapter, resolveTradesIntakeAnswerSchema } from './adapters/tradesTaskAdapter.js';
 import { createD1TradesProviderStore } from './commerce/d1TradesProviderStore.js';
+import { createTradesProviderVerificationService } from './commerce/tradesProviderVerificationService.js';
 
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
 import { createLegalNavigationTaskAdapter, resolveLegalNavigationAnswerSchema } from './adapters/legalNavigationTaskAdapter.js';
@@ -58,7 +59,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -188,6 +189,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
   const tradesProviderStore = createD1TradesProviderStore(db);
+  const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesProviderVerificationProvider });
   const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
@@ -607,6 +609,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const runtime = {
     executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
+    listPendingTradesProviderReviews(input) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesProviderVerification.listPending(input);
+    },
+    reviewTradesProvider(input) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesProviderVerification.review(input);
+    },
     taskStore,
     eventStore,
     approvalStore,
