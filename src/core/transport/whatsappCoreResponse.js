@@ -196,6 +196,16 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_WORK_PLAN' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const plan = (record.plans || []).slice(-1)[0];
+      return {
+        text: 'Work plan draft recorded: ' + text(plan?.title, 140) +
+          '. ' + (plan?.targetDate ? 'Target date: ' + text(plan.targetDate, 20) + '. ' : '') +
+          'Budget, effort, people, tools, dependencies and risks are recorded only where supplied. Estimates and availability have not been verified; no resources have been booked and the plan is not approved.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_LESSON' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const lesson = (record.lessons || []).slice(-1)[0];
