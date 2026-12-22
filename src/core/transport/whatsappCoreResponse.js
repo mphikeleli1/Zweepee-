@@ -201,8 +201,9 @@ export function renderWhatsAppCoreOutcome(result) {
       const item = (record.procurementRecords || []).slice(-1)[0];
       return {
         text: 'Procurement ' + text(item?.procurementType, 40).toLowerCase().replace(/_/g, ' ') +
-          ' recorded: ' + text(item?.title, 160) + '. Status: ' + text(item?.status, 60) +
-          '. This record is unverified. No approval, purchase order, delivery verification or payment has occurred.',
+          ' recorded: ' + text(item?.title, 160) + '. Workflow reference: ' + text(item?.procurementId, 100) +
+          '. Status: ' + text(item?.status, 60) +
+          '. Reuse this reference for related quotations, approvals, orders, deliveries and invoices. This record is unverified. No approval, purchase order, delivery verification or payment has occurred.',
         handled: true, outcome, retrySafe: false
       };
     }
