@@ -1508,18 +1508,22 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const appointmentId = readEntity(task, ['appointment_id', 'appointmentid']);
           const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
           const decision = /^(confirm|confirmed|accept|accepted)$/i.test(decisionValue) ? 'CONFIRM'
-            : /^(decline|declined|reject|rejected)$/i.test(decisionValue) ? 'DECLINE' : null;
+            : /^(decline|declined|reject|rejected)$/i.test(decisionValue) ? 'DECLINE'
+              : /^(cancel|cancelled|canceled)$/i.test(decisionValue) ? 'CANCEL' : null;
           if (!requested || !appointmentId || !decision) return { ok: false, code: 'TRADES_APPOINTMENT_DECISION_DETAILS_REQUIRED',
-            message: 'Please say confirm or decline and identify the exact job and appointment reference. A plain yes or no is not enough. Nothing has been booked.' };
+            message: 'Please say confirm, decline or cancel and identify the exact job and appointment reference. A plain yes or no is not enough.' };
           const owned = await jobStore.getOwned(actorId, requested);
           if (!owned.ok) return owned;
           if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
           result = await jobLifecycleStore.respondToAppointment({ customerActorId: actorId,
-            jobId: requested, appointmentId, decision, expectedVersion: owned.job.version });
+            jobId: requested, appointmentId, decision, expectedVersion: owned.job.version,
+            reason: readEntity(task, ['reason', 'cancellation_reason']) || null });
           if (!result.ok) return result;
           message = decision === 'CONFIRM'
             ? 'You confirmed appointment ' + appointmentId + '. Job ' + requested + ' is now booked in mrAI. No external calendar event, WhatsApp message or payment was created.'
-            : 'You declined appointment ' + appointmentId + '. The accepted quote remains in place; the provider may propose another time.';
+            : decision === 'CANCEL'
+              ? 'You cancelled confirmed appointment ' + appointmentId + '. The accepted quote remains active and the provider may propose a new time. No external calendar event or message was changed or sent.'
+              : 'You declined appointment ' + appointmentId + '. The accepted quote remains in place; the provider may propose another time.';
           preparedActionRef = { kind: 'TRADES_APPOINTMENT_DECISION', jobId: requested,
             appointmentId, decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_APPROVE_QUOTE') {
