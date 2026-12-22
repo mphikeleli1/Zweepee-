@@ -4,6 +4,7 @@ import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.j
 import { resolveProfessionalSpecialistProfile } from './professionalSpecialistProfiles.js';
 import { buildProfessionalWorkLifecycle } from './professionalWorkLifecycle.js';
 import { resolveIndustrialPsychologyWorkSystem, buildIndustrialPsychologyWorkPlan } from './industrialPsychologyWorkSystem.js';
+import { buildUniversalProfessionalWorkSystem } from './universalProfessionalWorkSystem.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -261,6 +262,15 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     industrialPsychologyPracticeArea: industrialPsychology.selectedPracticeArea || null,
     industrialPsychologySystemStatus: industrialPsychology.matched ? 'SPECIALIST_WORK_SYSTEM_AVAILABLE' : 'NOT_APPLICABLE',
     industrialPsychologySpecialisationRecognised: industrialPsychology.matched ? industrialPsychology.specialisationRecognised : null,
+    universalProfessionalWorkSystem: buildUniversalProfessionalWorkSystem({
+      professionalSpecialistProfile: specialist.profile,
+      disciplineBlueprint: discipline.blueprint,
+      professionalWorkspacePack: workspace.pack,
+      industrialPsychologyWorkSystem: industrialPsychology.matched ? industrialPsychology.system : null,
+      profession: current.profession,
+      requestedSpecialisation,
+      jurisdiction: current.jurisdiction
+    }, task),
     professionalWorkLifecycle: buildProfessionalWorkLifecycle(task, {
       professionalSpecialistProfile: specialist.profile,
       specialistReviewRequirements: {
