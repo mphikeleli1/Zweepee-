@@ -1054,9 +1054,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               query: query.trim(), results: search.results.slice(0, 10), now
             });
             if (commandResult.ok) {
-              commandResult.providerId = search.providerId;
-              commandResult.toolId = search.toolId;
-              commandResult.externalSearchPerformed = true;
+              commandResult.sourceStatuses = search.sourceStatuses || [];
+              commandResult.searchedSourceCount = search.searchedSourceCount || 0;
+              commandResult.failedSourceCount = search.failedSourceCount || 0;
+              commandResult.externalSearchPerformed = search.externalSearchPerformed === true;
             }
             break;
           }
