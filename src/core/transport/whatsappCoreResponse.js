@@ -196,6 +196,16 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'LINK_VAULT_DOCUMENT' && result.result?.task) {
+      const records = result.result.task.preparedActionRef?.documentRecords || [];
+      const item = records.slice(-1)[0] || {};
+      return {
+        text: result.outcome === 'PROFESSIONAL_VAULT_DOCUMENT_ALREADY_LINKED'
+          ? 'That encrypted Vault document is already linked to this professional work record.'
+          : 'Your encrypted Vault document has been linked to this professional work record. The file remains in your private Vault; linking does not share, submit or approve it.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_DOCUMENT' && result.result?.task) {
       const records = result.result.task.preparedActionRef?.documentRecords || [];
       const item = records.slice(-1)[0] || {};
