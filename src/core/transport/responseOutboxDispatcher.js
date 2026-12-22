@@ -11,6 +11,7 @@ export function createResponseOutboxDispatcher({
   if (!responseOutbox || typeof responseOutbox.listPending !== 'function' ||
       typeof responseOutbox.claim !== 'function' ||
       typeof responseOutbox.markSent !== 'function' ||
+      typeof responseOutbox.release !== 'function' ||
       typeof responseOutbox.markUncertain !== 'function' ||
       typeof sendMessage !== 'function' ||
       (assertWriteOwnership !== null && typeof assertWriteOwnership !== 'function')) {
@@ -44,9 +45,14 @@ export function createResponseOutboxDispatcher({
           outcomes.push({ ok: false, outboxId: item.outbox_id, code: claimed?.code || 'RESPONSE_OUTBOX_CLAIM_FAILED' });
           continue;
         }
+        try { await assertWriteOwnership?.(); }
+        catch (_) {
+          try { await responseOutbox.release(item.outbox_id, claimed.token, now); } catch (_) {}
+          outcomes.push({ ok: false, outboxId: item.outbox_id, code: 'SENDER_OWNERSHIP_LOST', retrySafe: true });
+          break;
+        }
         let receipt;
         try {
-          await assertWriteOwnership?.();
           receipt = await sendMessage(claimed.entry.recipient, { text: claimed.entry.response_text });
           if (receipt?.success !== true) throw new Error('PROVIDER_SEND_NOT_CONFIRMED');
         } catch (_) {
