@@ -362,7 +362,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
               ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_CREW_TASK_ALLOCATED', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_CUSTOMER_INVOICE_DRAFTED', 'TRADES_JOB_CUSTOMER_PAYMENT_RECORDED', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
-            return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
+            return { ok: true, outcome: 'TRADES_JOB_ACTION_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
           if (!jobId) return { ok: false, code: 'TRADES_JOB_PROCUREMENT_JOB_REFERENCE_REQUIRED',
@@ -370,9 +370,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const owned = await jobStore.getOwned(actorId, jobId);
           if (!owned.ok) return owned;
           if (!owned.job || owned.job.providerActorId !== actorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
-          if (!['BOOKED', 'IN_PROGRESS', 'COMPLETION_SUBMITTED'].includes(owned.job.status)) {
+          if (!['BOOKED', 'IN_PROGRESS', 'COMPLETION_SUBMITTED', 'COMPLETED'].includes(owned.job.status)) {
             return { ok: false, code: 'TRADES_JOB_NOT_READY_FOR_PROCUREMENT',
-              message: 'Materials and supplier records can only be linked after the job is booked. No record has been changed.' };
+              message: 'This job-linked operation requires a booked, active or completed job. No record has been changed.' };
           }
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId });
           if (!quoteResult.ok) return quoteResult;
