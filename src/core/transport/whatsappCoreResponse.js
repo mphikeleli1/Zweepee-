@@ -196,6 +196,18 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_RESOURCE' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const resource = (record.resources || []).slice(-1)[0];
+      return {
+        text: 'Resource record saved: ' + text(resource?.name, 140) +
+          '. Capacity: ' + (resource?.capacity == null ? 'not supplied' : resource.capacity + ' ' + text(resource.unit, 40)) +
+          '; allocated: ' + (resource?.allocated == null ? 'not supplied' : resource.allocated + ' ' + text(resource.unit, 40)) +
+          '. Status: ' + text(resource?.capacityStatus, 60).toLowerCase().replace(/_/g, ' ') +
+          '. Figures are user-supplied and unverified; no resource or budget has been booked.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_WORK_PLAN' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const plan = (record.plans || []).slice(-1)[0];
