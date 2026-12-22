@@ -14,6 +14,7 @@ import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
+import { createApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
@@ -30,6 +31,7 @@ import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.j
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
+import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -67,6 +69,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
   const universalMerchantOrders = createUniversalMerchantOrderStore(db);
+  const merchantOrderApprovalAdapter = createUniversalMerchantOrderApprovalAdapter({
+    approvalStore, orderStore: universalMerchantOrders, assertWriteOwnership
+  });
   async function completeTaskAndQueueResponse({ actorId, task, patch, source, deliveryContext, now }) {
     if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
         typeof deliveryContext.inboundEventId !== 'string' ||
@@ -463,9 +468,78 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     approvalStore,
     responseOutbox,
     universalMerchantOrders,
-    prepareUniversalMerchantOrder(input = {}) {
-      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
-      return publicMerchantDelivery.prepareOrder(input);
+    async prepareUniversalMerchantOrder(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (assertWriteOwnership) {
+        try { await assertWriteOwnership(); }
+        catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      }
+      const prepared = await publicMerchantDelivery.prepareOrder(input);
+      if (!prepared.ok) return prepared;
+      const order = prepared.order;
+      if (order.lifecycle_status === 'AWAITING_APPROVAL' && order.approval_id) {
+        const existing = await approvalStore.get(input.actorId, order.approval_id);
+        if (!existing || existing.status !== 'PENDING' || existing.payloadHash !== order.payload_hash) {
+          return { ok: false, code: 'MERCHANT_ORDER_APPROVAL_RECOVERY_REQUIRED', retrySafe: true };
+        }
+        return {
+          ...prepared, approvalRequired: true, approvalId: existing.approvalId,
+          buttonId: 'core:v1:merchant-approve:' + existing.approvalId,
+          approvalExpiresAt: existing.expiresAt
+        };
+      }
+      if (order.lifecycle_status !== 'PREPARED' || !Number.isSafeInteger(order.version) ||
+          !/^[a-f0-9]{64}$/i.test(order.payload_hash || '')) {
+        return { ok: false, code: 'MERCHANT_ORDER_NOT_PREPARED_FOR_APPROVAL' };
+      }
+      const approvalId = 'merchant-' + crypto.randomUUID();
+      const now = Number.isSafeInteger(input.now) ? input.now : Date.now();
+      const expiresAt = now + 15 * 60 * 1000;
+      const created = await createApproval(approvalStore, {
+        approvalId, actorId: input.actorId, taskId: input.taskId,
+        actionId: 'merchant.order.approve', targetRef: order.order_id,
+        payloadHash: order.payload_hash, previewHash: order.payload_hash,
+        stateVersion: 1, expiresAt
+      }, now);
+      if (!created.ok) return created;
+      const bound = await universalMerchantOrders.bindApproval({
+        actorId: input.actorId, orderId: order.order_id,
+        expectedVersion: order.version, approvalId,
+        payloadHash: order.payload_hash
+      }, now);
+      if (!bound.ok) {
+        await revokeApproval(approvalStore, { actorId: input.actorId, approvalId }, now);
+        return { ...bound, code: 'MERCHANT_ORDER_APPROVAL_BINDING_FAILED', retrySafe: true };
+      }
+      return {
+        ...prepared, order: bound.order, approvalRequired: true,
+        approvalId, buttonId: 'core:v1:merchant-approve:' + approvalId,
+        approvalExpiresAt: expiresAt, paymentStatus: 'NOT_STARTED',
+        merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
+      };
+    },
+    async getUniversalMerchantOrderApprovalPrompt({ actorId, orderId } = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const found = await universalMerchantOrders.getOwnedOrder(actorId, orderId);
+      if (!found.ok) return found;
+      const order = found.order;
+      if (order.lifecycle_status !== 'AWAITING_APPROVAL' || !order.approval_id) {
+        return { ok: false, code: 'MERCHANT_ORDER_NOT_AWAITING_APPROVAL' };
+      }
+      const approval = await approvalStore.get(actorId, order.approval_id);
+      if (!approval || approval.status !== 'PENDING' ||
+          approval.payloadHash !== order.payload_hash || approval.targetRef !== order.order_id) {
+        return { ok: false, code: 'MERCHANT_ORDER_APPROVAL_RECORD_MISMATCH' };
+      }
+      return {
+        ok: true, orderId: order.order_id, merchantName: order.merchant_name,
+        basket: JSON.parse(order.basket_json), customerTotalCents: order.customer_total_cents,
+        currency: order.currency, approvalExpiresAt: approval.expiresAt,
+        approvalId: approval.approvalId,
+        buttonId: 'core:v1:merchant-approve:' + approval.approvalId,
+        paymentStatus: order.payment_status, merchantSubmissionStatus: order.merchant_status,
+        courierBookingStatus: order.delivery_status
+      };
     },
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
@@ -731,15 +805,31 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       });
     }
   };
-  if (!previewOnly && executionService) {
+  if (!previewOnly) {
+    const taskButtonAdapter = executionService ? createTaskApprovalButtonAdapter({
+      approvalStore, taskStore,
+      executeTaskAction: (input) => runtime.executeTaskAction(input),
+      recoverTaskAction: (input) => runtime.recoverTaskAction(input),
+      assertWriteOwnership
+    }) : null;
+    const existingButtonAdapter = modalityAdapters.BUTTON || null;
+    const routeButton = async (input, method) => {
+      const buttonId = input?.envelope?.content?.buttonId;
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
+        return merchantOrderApprovalAdapter[method](input);
+      }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:approve:') && taskButtonAdapter) {
+        return taskButtonAdapter[method](input);
+      }
+      if (existingButtonAdapter) return existingButtonAdapter[method](input);
+      return { ok: false, code: 'INBOUND_BUTTON_ACTION_UNSUPPORTED' };
+    };
     modalityAdapters = {
       ...modalityAdapters,
-      BUTTON: createTaskApprovalButtonAdapter({
-        approvalStore, taskStore,
-        executeTaskAction: (input) => runtime.executeTaskAction(input),
-        recoverTaskAction: (input) => runtime.recoverTaskAction(input),
-        assertWriteOwnership
-      })
+      BUTTON: {
+        handle: (input) => routeButton(input, 'handle'),
+        reconcile: (input) => routeButton(input, 'reconcile')
+      }
     };
   }
   return Object.freeze(runtime);
