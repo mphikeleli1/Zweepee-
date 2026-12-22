@@ -69,6 +69,29 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       const action = task.workAction || 'START_WORK';
       const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
         ? professionalWorkContext.context : (professionalWorkContext || {});
+      const saveClarification = async (question) => {
+        const saved = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: {
+            pendingQuestion: question,
+            preparedActionRef: {
+              kind: 'PROFESSIONAL_WORK_COMMAND_RECEIPT',
+              actorId, taskId: task.taskId, targetTaskId: null,
+              action, resultOutcome: 'PROFESSIONAL_WORK_CLARIFICATION_REQUIRED',
+              clarificationRequired: true, question, recordedAt: now,
+              externalActionsPerformed: false,
+              professionalApprovalGranted: false,
+              professionalSignOffGranted: false
+            }
+          }
+        }, now);
+        return saved.ok
+          ? { ok: true, outcome: 'PROFESSIONAL_WORK_CLARIFICATION_REQUIRED',
+              message: question, clarificationRequired: true, task: saved.task }
+          : fail('PROFESSIONAL_WORK_CLARIFICATION_PERSISTENCE_PENDING',
+              { retrySafe: true, reason: saved.code });
+      };
       const active = Array.isArray(context.activeProfessionalWork)
         ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
       if (action === 'SHOW_DASHBOARD' && active.length !== 1) {
@@ -126,14 +149,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           ? active.find((item) => item.taskId === task.workTargetTaskId) || null
           : active.length === 1 ? active[0] : matching.length === 1 ? matching[0] : null;
         if (!selected) {
-          return fail(active.length > 1
-            ? 'PROFESSIONAL_WORK_SELECTION_REQUIRED'
-            : 'PROFESSIONAL_WORKSTREAM_REQUIRED', {
-              clarificationRequired: true,
-              question: active.length > 1
-                ? 'Which project or workstream should I use?'
-                : 'Which professional project or workstream should I add this to?'
-            });
+          return saveClarification(active.length > 1
+            ? 'Which project or workstream should I use?'
+            : 'Which professional project or workstream should I add this to?');
         }
         const target = await getTask(taskStore, actorId, selected.taskId);
         if (!target.ok || target.task.status !== 'PREPARED' ||
@@ -157,10 +175,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             const matchingPackages = reference
               ? packages.filter((part) => String(part.instruction || '').toLocaleLowerCase().includes(reference))
               : packages.filter((part) => part.status === 'IN_PROGRESS');
-            if (matchingPackages.length !== 1) return fail('PROFESSIONAL_WORK_PACKAGE_SELECTION_REQUIRED', {
-              clarificationRequired: true,
-              question: 'Which part of the work have you progressed?'
-            });
+            if (matchingPackages.length !== 1) {
+              return saveClarification('Which part of the work have you progressed?');
+            }
             commandResult = await this.advance({
               ...input, workPackageId: matchingPackages[0].id,
               note: entity('progress_note') || task.evidence?.map((item) => item.text).join(' ')
