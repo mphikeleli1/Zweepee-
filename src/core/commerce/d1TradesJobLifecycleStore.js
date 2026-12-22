@@ -30,7 +30,11 @@ const decodeQuote = (row) => {
       status: row.status, version: row.version, quote, createdAt: row.created_at, updatedAt: row.updated_at };
   } catch (_) { return null; }
 };
-const decodeVariation = (row) => {\n  if (!row || typeof row.variation_json !== 'string') return null;\n  try { const v=JSON.parse(row.variation_json); if(!v||v.variationId!==row.variation_id||v.jobId!==row.job_id||v.providerActorId!==row.provider_actor_id)return null; return {variationId:row.variation_id,jobId:row.job_id,providerActorId:row.provider_actor_id,status:row.status,version:row.version,variation:v,createdAt:row.created_at,updatedAt:row.updated_at}; } catch(_){return null;}\n};\nconst decodeAppointment = (row) => {
+const decodeVariation = (row) => {
+  if (!row || typeof row.variation_json !== 'string') return null;
+  try { const v=JSON.parse(row.variation_json); if(!v||v.variationId!==row.variation_id||v.jobId!==row.job_id||v.providerActorId!==row.provider_actor_id)return null; return {variationId:row.variation_id,jobId:row.job_id,providerActorId:row.provider_actor_id,status:row.status,version:row.version,variation:v,createdAt:row.created_at,updatedAt:row.updated_at}; } catch(_){return null;}
+};
+const decodeAppointment = (row) => {
   if (!row || typeof row.appointment_id !== 'string') return null;
   return { appointmentId: row.appointment_id, jobId: row.job_id,
     providerActorId: row.provider_actor_id, status: row.status,
@@ -606,7 +610,12 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const job=decode(await getJob(jobId));if(!job||job.providerActorId!==providerActorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
         if(job.version!==expectedVersion||!['QUOTE_ACCEPTED','BOOKED','IN_PROGRESS'].includes(job.status))return fail('TRADES_JOB_NOT_OPEN_FOR_VARIATION');
         const quote=decodeQuote(await getQuoteRow(jobId));if(!quote||quote.status!=='ACCEPTED')return fail('TRADES_JOB_ACCEPTED_QUOTE_REQUIRED');
-        const prior=await db.prepare(`SELECT variation_id,job_id,actor_id,event_type,details_json FROM core_trades_job_variation_events WHERE event_id=? LIMIT 1`).bind(id).first();\n        if(prior){let d;try{d=JSON.parse(prior.details_json);}catch(_){d=null;}\n          if(prior.job_id!==jobId||prior.actor_id!==providerActorId||prior.event_type!=='VARIATION_SUBMITTED'||d?.scopeChange!==scope||d?.reason!==why||d?.priceDeltaCents!==priceDeltaCents||d?.timeImpactDays!==timeImpactDays)return fail('TRADES_JOB_VARIATION_IDEMPOTENCY_CONFLICT');\n          const saved=decodeVariation(await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? LIMIT 1`).bind(prior.variation_id).first());\n          return saved?{ok:true,outcome:'TRADES_JOB_VARIATION_ALREADY_SUBMITTED',job:decode(await getJob(jobId)),variation:saved,replay:true}:fail('TRADES_JOB_VARIATION_REPLAY_MISSING');}\n        const pending=await db.prepare(`SELECT variation_id FROM core_trades_job_variations WHERE job_id=? AND status='SUBMITTED' LIMIT 1`).bind(jobId).first();
+        const prior=await db.prepare(`SELECT variation_id,job_id,actor_id,event_type,details_json FROM core_trades_job_variation_events WHERE event_id=? LIMIT 1`).bind(id).first();
+        if(prior){let d;try{d=JSON.parse(prior.details_json);}catch(_){d=null;}
+          if(prior.job_id!==jobId||prior.actor_id!==providerActorId||prior.event_type!=='VARIATION_SUBMITTED'||d?.scopeChange!==scope||d?.reason!==why||d?.priceDeltaCents!==priceDeltaCents||d?.timeImpactDays!==timeImpactDays)return fail('TRADES_JOB_VARIATION_IDEMPOTENCY_CONFLICT');
+          const saved=decodeVariation(await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? LIMIT 1`).bind(prior.variation_id).first());
+          return saved?{ok:true,outcome:'TRADES_JOB_VARIATION_ALREADY_SUBMITTED',job:decode(await getJob(jobId)),variation:saved,replay:true}:fail('TRADES_JOB_VARIATION_REPLAY_MISSING');}
+        const pending=await db.prepare(`SELECT variation_id FROM core_trades_job_variations WHERE job_id=? AND status='SUBMITTED' LIMIT 1`).bind(jobId).first();
         if(pending)return fail('TRADES_JOB_VARIATION_ALREADY_PENDING');
         const variationId='trades-variation-'+crypto.randomUUID();
         const variation={variationId,jobId,providerActorId,scopeChange:scope,reason:why,currency:'ZAR',priceDeltaCents,timeImpactDays,baselineQuoteId:quote.quoteId,source:'PROVIDER_PREPARED_CHANGE_ORDER',externalActionsPerformed:false};
