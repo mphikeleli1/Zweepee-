@@ -100,6 +100,10 @@ export function rankPublicMerchantCandidates(candidates, query, area, limit = 5)
     const title = String(candidate?.title || '').toLowerCase();
     const phrase = String(query || '').trim().toLowerCase();
     const exactPhrase = phrase.length > 2 && title.includes(phrase) ? 8 : 0;
+    // A search result must identify at least one meaningful part of the
+    // requested merchant. Area-only or unrelated HTTPS results are not
+    // useful candidates and must not occupy the customer's shortlist.
+    if (!queryWords.length || queryHits === 0) continue;
     const score = exactPhrase + queryHits * 3 + areaHits * 2;
     ranked.push({ candidate: { ...candidate, url: canonical }, score, index });
   }
