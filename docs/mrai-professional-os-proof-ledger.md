@@ -133,11 +133,11 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 ## Implementation slice: export real professional work-product files to encrypted Vault
 
 - Added explicit EXPORT_WORK_PRODUCT_TO_VAULT action through the shared professional-work interpretation contract.
-- The action requires an exact saved work-product ID and Markdown or plain-text format; it never exports implicitly when a draft is created.
+- The action requires an exact saved work-product ID and an explicit Markdown, plain-text, PDF or DOCX format; it never exports implicitly when a draft is created.
 - The adapter exports the exact saved content with an explicit DRAFT / not approved / not signed / not issued notice, then routes bytes through the existing owner-scoped encrypted Vault upload method.
 - Existing Vault PIN, consent and action-approval gates remain mandatory. If any gate or Vault dependency is unavailable, export fails closed.
 - The file is indexed in the professional document register and linked to the source work-product ID.
-- Supported output at this slice: .md and .txt. PDF/DOCX rendering and direct client delivery remain outstanding.
+- Supported output in source: .md, .txt, .pdf and .docx. PDF/DOCX use dependency-free renderers compatible with the existing Cloudflare Worker document-generation approach. Direct client delivery remains outstanding.
 - Automated tests have not been run; a dedicated export integration test is still required. No migrations, builds or deployments were performed.
 
 
@@ -181,3 +181,21 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Added test coverage for unbilled time and invoice-draft signals; tests authored, not run.
 
 - Natural-language dashboard routing now explicitly recognises billable work without invoice drafts, invoice drafts awaiting review and reported payments requiring reconciliation.
+
+
+## Implementation slice: PDF and DOCX work-product export
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Export saved draft as PDF | `professionalWorkTaskAdapter.js` → `professionalDocumentRenderers.js` → existing dependency-free PDF renderer → encrypted Vault upload | Dedicated format/round-trip integration test still required | Source wired; not run. |
+| Export saved draft as DOCX | Same adapter → dependency-free DOCX renderer → encrypted Vault upload | Dedicated format/round-trip integration test still required | Source wired; not run. |
+| Preserve draft status | Export content is wrapped with a visible DRAFT heading and explicit not-approved/not-signed/not-issued notice before rendering | Existing Vault export response test covers wording only | Source inspected; binary content not validated. |
+| Preserve Vault security | Existing owner-scoped upload method, PIN, consent and action-approval gates remain in force | Existing Vault tests authored; not run | No live Vault configuration or production export verified. |
+
+- PDF and DOCX are now accepted by the natural-language export contract and the deterministic adapter.
+- Corrected the shared DOCX renderer's newline and bullet parsing so multiline documents are represented as separate paragraphs.
+- The renderers format supplied draft text only. They do not add professional conclusions, approval, signature or issue status.
+- No client-facing link or direct external delivery is created.
+- No tests, builds, migrations or deployments were run for this slice.
+
+**Status: SOURCE IMPLEMENTED — NOT RUNTIME OR PRODUCTION VERIFIED.**
