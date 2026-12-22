@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_CREATE_HANDOVER', 'TRADES_JOB_RECORD_FOLLOWUP', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_CREATE_HANDOVER', 'TRADES_JOB_RECORD_FOLLOWUP', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_CREATE_HANDOVER', 'TRADES_JOB_RECORD_FOLLOWUP', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_CREW_TASK_ALLOCATED', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_CUSTOMER_INVOICE_DRAFTED', 'TRADES_JOB_CUSTOMER_PAYMENT_RECORDED', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_CREW_TASK_ALLOCATED', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_CUSTOMER_INVOICE_DRAFTED', 'TRADES_JOB_CUSTOMER_PAYMENT_RECORDED', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_HANDOVER_DRAFTED', 'TRADES_JOB_FOLLOWUP_RECORDED', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_ACTION_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -721,6 +721,73 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 '. These are draft and user-reported figures only; invoices have not been issued and payments are not reconciled.'
               : 'No customer invoice drafts are recorded for job ' + jobId + '.';
             preparedActionRef = { kind: 'TRADES_JOB_BILLING_SUMMARY', jobId,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_CREATE_HANDOVER') {
+            if (!professionalWork || typeof professionalWork.createHandover !== 'function' ||
+                typeof professionalWork.saveWorkProduct !== 'function') return fail('TRADES_PROFESSIONAL_HANDOVER_NOT_CONFIGURED');
+            if (owned.job.status !== 'COMPLETED') return {
+              ok: false, code: 'TRADES_JOB_COMPLETION_ACCEPTANCE_REQUIRED',
+              message: 'The customer must accept the submitted completion before a final handover is drafted. Nothing was changed.'
+            };
+            const recipient = readEntity(task, ['recipient', 'customer_name', 'client_name']);
+            const summary = readEntityValues(task, ['handover_summary', 'summary', 'description'], 5000);
+            const openItems = readEntityValues(task, ['open_items', 'outstanding_items'], 3000).split('\n').filter(Boolean);
+            const risks = readEntityValues(task, ['risks', 'warnings'], 2000).split('\n').filter(Boolean);
+            if (!recipient || !summary) return {
+              ok: false, code: 'TRADES_HANDOVER_DETAILS_REQUIRED',
+              message: 'Give the customer or recipient and the handover summary. Include any outstanding items or warnings if applicable. Nothing was drafted.'
+            };
+            const handoverId = 'trades-handover-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const productId = 'trades-handover-doc-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const handover = await professionalWork.createHandover({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              handoverId, recipient, summary, productId, productVersion: 1,
+              openItems, risks, references: [jobId, quoteResult.quote.quoteId]
+            });
+            if (!handover.ok) return handover;
+            const saved = await professionalWork.saveWorkProduct({
+              actorId, taskId: work.task.taskId, expectedVersion: handover.task.version,
+              productId, title: 'Trades job handover — ' + jobId, type: 'HANDOVER',
+              content: summary, lifecycleStageId: 'delivery',
+              requestContext: [{ description: 'Trades job ' + jobId + '; accepted quote ' + quoteResult.quote.quoteId }]
+            });
+            if (!saved.ok) return saved;
+            result = { ok: true, handover: handover.entry, workProduct: saved.entry,
+              jobId, delivered: false, externalActionsPerformed: false };
+            message = 'Saved the handover draft for job ' + jobId +
+              '. It has not been sent to the customer or marked delivered.';
+            preparedActionRef = { kind: 'TRADES_JOB_HANDOVER_DRAFTED', jobId, handoverId,
+              productId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_RECORD_FOLLOWUP') {
+            if (!professionalWork || typeof professionalWork.recordClientInteraction !== 'function') return fail('TRADES_PROFESSIONAL_CLIENT_RECORDS_NOT_CONFIGURED');
+            if (!['COMPLETED', 'DISPUTED'].includes(owned.job.status)) return {
+              ok: false, code: 'TRADES_JOB_COMPLETION_OR_DISPUTE_REQUIRED',
+              message: 'After-service follow-up can be recorded once the job is completed or disputed. Nothing was recorded.'
+            };
+            const followUpDate = readEntity(task, ['follow_up_date', 'due_date']);
+            const nextFollowUp = readEntityValues(task, ['next_follow_up', 'follow_up_action', 'description'], 1000);
+            const summary = readEntityValues(task, ['summary', 'notes', 'description'], 3000);
+            const channel = (readEntity(task, ['channel']) || 'WHATSAPP').toUpperCase();
+            if (!followUpDate || !/^\d{4}-\d{2}-\d{2}$/.test(followUpDate) || !nextFollowUp || !summary ||
+                !['PHONE', 'EMAIL', 'WHATSAPP', 'VIDEO', 'IN_PERSON', 'OTHER', 'NOT_STATED'].includes(channel)) {
+              return { ok: false, code: 'TRADES_FOLLOWUP_DETAILS_REQUIRED',
+                message: 'Give the follow-up date, what needs to happen, a short record of the follow-up context, and a valid contact channel. No reminder or message was sent.' };
+            }
+            const interactionId = 'trades-followup-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const recorded = await professionalWork.recordClientInteraction({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              interactionId, interactionType: 'SERVICE_NOTE', channel, direction: 'INTERNAL',
+              clientReference: jobId, interactionDate: new Date(now).toISOString().slice(0, 10),
+              summary, nextFollowUp, followUpDate, consentStatus: 'NOT_RECORDED',
+              status: 'USER_RECORDED', provenance: 'TRADES_AFTER_SERVICE_FOLLOWUP_USER_RECORDED',
+              verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED'
+            });
+            if (!recorded.ok) return recorded;
+            result = { ok: true, followUp: recorded.entry, jobId,
+              reminderScheduled: false, customerContacted: false, externalActionsPerformed: false };
+            message = 'Recorded the after-service follow-up for job ' + jobId +
+              ' for ' + followUpDate + '. No reminder was scheduled and the customer was not contacted.';
+            preparedActionRef = { kind: 'TRADES_JOB_FOLLOWUP_RECORDED', jobId, interactionId,
               workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
             if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
