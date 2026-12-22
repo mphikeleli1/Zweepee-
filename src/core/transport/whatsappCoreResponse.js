@@ -104,6 +104,32 @@ export function renderWhatsAppCoreOutcome(result) {
   const dashboard = dashboardText(result);
   const workList = professionalWorkListText(result);
   if (result.ok === true) {
+    if (result.command === 'SAVE_WORK_PRODUCT' || outcome === 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED') {
+      const products = result.result?.workProducts || result.workProducts || [];
+      const product = products.slice(-1)[0] || null;
+      if (product) {
+        const linked = product.expectedDeliverable
+          ? ' Linked deliverable: ' + text(product.expectedDeliverable, 180) + '.'
+          : '';
+        return {
+          text: 'Saved "' + text(product.title, 140) + '" as draft version ' + product.version + '.' +
+            linked + ' Supporting evidence still needs to be attached and checked where required. It has not been approved, signed or delivered.',
+          handled: true, outcome, retrySafe: false
+        };
+      }
+    }
+    if (result.command === 'QUALITY_REVIEW' && result.result?.review) {
+      const review = result.result.review;
+      const findings = Array.isArray(review.review?.findings) ? review.review.findings : [];
+      const blockers = findings.filter((item) => item.severity === 'BLOCKER').slice(0, 3);
+      const pending = findings.filter((item) => item.severity === 'REVIEW').slice(0, 3);
+      const lines = ['Draft check: ' + text(review.status, 60).replace(/_/g, ' ').toLowerCase() + '.'];
+      for (const item of [...blockers, ...pending]) {
+        lines.push((item.severity === 'BLOCKER' ? 'Missing: ' : 'Check: ') + text(item.detail, 180));
+      }
+      lines.push('This is a structural check only, not professional certification or sign-off.');
+      return { text: lines.join('\\n').slice(0, 1200), handled: true, outcome, retrySafe: false };
+    }
     if (result.command === 'RECORD_LIFECYCLE_STAGE' && result.result?.stage) {
       const stage = result.result.stage;
       const stageName = text(stage.name, 100) || 'Work stage';
