@@ -144,7 +144,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     if (!isText(rawTask.taskId, 128) || taskIds.has(rawTask.taskId)) return failure('INVALID_OR_DUPLICATE_TASK_ID');
     if (rawTask.workTargetTaskId != null) {
       const targets = Array.isArray(options.activeProfessionalWork) ? options.activeProfessionalWork : [];
-      if (rawTask.intent !== 'WORK_ASSISTANT' || typeof rawTask.workTargetTaskId !== 'string' ||
+      if (rawTask.intent !== 'WORK_ASSISTANT' || rawTask.workAction == null || typeof rawTask.workTargetTaskId !== 'string' ||
           !targets.some((item) => item?.taskId === rawTask.workTargetTaskId)) {
         return failure('PROFESSIONAL_WORK_TARGET_NOT_IN_CONTEXT');
       }
