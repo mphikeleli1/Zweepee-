@@ -94,8 +94,11 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           });
         } catch (_) { return fail('TRADES_CREDENTIAL_VERIFICATION_UNAVAILABLE'); }
         if (!record(credential) || credential.verified !== true ||
-            credential.identityVerified !== true || credential.businessVerified !== true ||
-            credential.credentialsCurrent !== true ||
+            credential.identityVerified !== true || credential.identityAccountBindingVerified !== true ||
+            credential.businessVerified !== true || credential.credentialsCurrent !== true ||
+            credential.issuerConfirmed !== true || credential.scopeMatch !== true ||
+            !clean(credential.authorityId, 160) || !clean(credential.authorityReference, 300) ||
+            !Number.isFinite(credential.authorityCheckedAt) || credential.authorityCheckedAt > timestamp ||
             !Number.isFinite(credential.validUntil) || credential.validUntil <= timestamp ||
             credential.providerActorId !== providerActorId ||
             credential.profileVersion !== expectedProfileVersion ||
