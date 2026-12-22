@@ -128,7 +128,7 @@ The job lifecycle store now supports a customer selecting one of the provider id
 
 A selection is recorded as awaiting provider response; it does not send a WhatsApp message or otherwise contact the provider. The assigned provider can read only their own incoming requests and accept or decline against the current job version. Both decisions are recorded in a separate append-only lifecycle event stream. A provider acceptance changes the job to `PROVIDER_ACCEPTED`; it is not a quote, agreed price, appointment or booking. A decline leaves the customer free to select another eligible provider.
 
-Runtime methods expose customer selection, provider-owned incoming requests and provider response for authenticated callers. The WhatsApp natural-language selection/response journeys and outbound delivery are not yet wired, so these methods are not a claim of a live customer/provider messaging flow. The provider-response schema gap was subsequently closed in source by migration `0015_core_trades_quotes_and_lifecycle.sql`; it remains unapplied.
+Runtime methods and Core adapter intents expose customer selection, provider-owned incoming requests and provider response through the shared natural-language task path. Outbound WhatsApp notifications are not wired: recording a selection or response does not itself send a message or create a live customer/provider conversation. The provider-response schema gap was subsequently closed in source by migration `0015_core_trades_quotes_and_lifecycle.sql`; it remains unapplied.
 
 
 ## Customer provider choice and provider response (source implementation)
