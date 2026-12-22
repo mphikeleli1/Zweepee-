@@ -91,7 +91,7 @@ export function resolveTradesIntakeAnswerSchema(journey) {
   };
 }
 
-export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null } = {}) {
+export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null, jobLifecycleStore = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
@@ -171,7 +171,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -180,6 +180,75 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB'].includes(task.intent)) {
+        if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
+        let result = null;
+        let message = '';
+        let preparedActionRef = null;
+        if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
+          const jobs = await jobStore.listOwned(actorId, { limit: 20 });
+          if (!jobs.ok) return jobs;
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const openJobs = jobs.jobs.filter((job) => ['REQUESTED', 'PROVIDER_ACCEPTED'].includes(job.status));
+          const job = requested ? openJobs.find((item) => item.jobId === requested)
+            : openJobs.length === 1 ? openJobs[0] : null;
+          if (!job) return { ok: false, code: openJobs.length > 1 ? 'TRADES_JOB_SELECTION_NEEDS_JOB_REFERENCE' : 'TRADES_NO_OPEN_CUSTOMER_JOB',
+            message: openJobs.length > 1 ? 'You have more than one open trades job. Please identify which job you mean.' : 'I cannot find an open trades job to attach this provider choice to.' };
+          const providerName = readEntity(task, ['business_name', 'provider_name', 'business']);
+          if (!providerName) return { ok: false, code: 'TRADES_PROVIDER_NAME_REQUIRED',
+            message: 'Please give me the exact business name from your verified provider shortlist. I will not guess which provider you mean.' };
+          const matches = (job.request.providerMatches || []).filter((candidate) =>
+            clean(candidate.businessName, 160).toLocaleLowerCase() === providerName.toLocaleLowerCase());
+          if (matches.length !== 1) return { ok: false, code: 'TRADES_PROVIDER_CHOICE_NOT_UNIQUE',
+            message: 'I cannot match that exact business name to one provider in this job’s saved verified shortlist. No provider was selected.' };
+          result = await jobLifecycleStore.selectProvider({ customerActorId: actorId, jobId: job.jobId,
+            providerActorId: matches[0].providerId, expectedVersion: job.version });
+          if (!result.ok) return result;
+          message = 'Your choice of ' + (matches[0].businessName || 'the selected provider') +
+            ' is recorded. The provider has not yet accepted, and no message has been sent. This is not a booking.';
+          preparedActionRef = { kind: 'TRADES_JOB_PROVIDER_SELECTION', jobId: job.jobId,
+            providerActorId: matches[0].providerId, lifecycleStatus: result.job.status,
+            externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_PROVIDER_INBOX') {
+          result = await jobLifecycleStore.listIncoming({ providerActorId: actorId, limit: 20 });
+          if (!result.ok) return result;
+          message = result.jobs.length
+            ? 'Requests awaiting your response:\n' + result.jobs.map((job) =>
+              '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
+              ' (' + (job.request?.trade || 'trade not specified') + ', ' + (job.request?.location || 'location not specified') + ')').join('\n') +
+              '\nReply accept or decline and identify the job reference.'
+            : 'You have no trades job requests awaiting your response.';
+          preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
+            externalActionsPerformed: false };
+        } else {
+          const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
+          const decision = /^(accept|accepted|yes)$/.test(decisionValue) ? 'ACCEPT'
+            : /^(decline|declined|no)$/.test(decisionValue) ? 'DECLINE' : null;
+          if (!decision) return { ok: false, code: 'TRADES_PROVIDER_DECISION_REQUIRED',
+            message: 'Please clearly say accept or decline. Nothing has changed.' };
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const inbox = await jobLifecycleStore.listIncoming({ providerActorId: actorId, limit: 20 });
+          if (!inbox.ok) return inbox;
+          const job = requested ? inbox.jobs.find((item) => item.jobId === requested)
+            : inbox.jobs.length === 1 ? inbox.jobs[0] : null;
+          if (!job) return { ok: false, code: inbox.jobs.length > 1 ? 'TRADES_PROVIDER_RESPONSE_NEEDS_JOB_REFERENCE' : 'TRADES_PROVIDER_REQUEST_NOT_FOUND',
+            message: inbox.jobs.length > 1 ? 'You have multiple incoming requests. Please give the job reference before accepting or declining.' : 'I cannot find a pending request assigned to your account.' };
+          result = await jobLifecycleStore.respondToRequest({ providerActorId: actorId,
+            jobId: job.jobId, decision, expectedVersion: job.version });
+          if (!result.ok) return result;
+          message = decision === 'ACCEPT'
+            ? 'You accepted this customer enquiry. The customer has not been notified by an external message, no quote has been agreed and no booking has been made.'
+            : 'You declined this customer enquiry. No external message has been sent.';
+          preparedActionRef = { kind: 'TRADES_PROVIDER_JOB_RESPONSE', jobId: job.jobId,
+            decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
+        }
+        const prepared = await transitionTask(taskStore, { actorId, taskId: task.taskId,
+          expectedVersion: found.task.version, nextStatus: 'PREPARED',
+          patch: { preparedActionRef, confirmedInputs: task.entities || [] } }, now);
+        return prepared.ok ? { ok: true, outcome: result?.outcome || 'TRADES_PROVIDER_INBOX_RETURNED',
+          task: prepared.task, result, message }
+          : fail('TRADES_JOB_LIFECYCLE_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: prepared.code });
+      }
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: task.intent === 'TRADES_PROVIDER_STATUS' ? 'TRADES_PROVIDER_STATUS_ALREADY_RETURNED'
           : task.intent === 'TRADES_QUOTE' ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
