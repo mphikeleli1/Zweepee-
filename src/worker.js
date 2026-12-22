@@ -1542,7 +1542,7 @@ const worker = {
             });
             await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
             const intakeSession = await sessionEngine.getSession(sender);
-            intakeSession.pendingDocumentIntake = { vaultItemId: uploaded.item.itemId };
+            intakeSession.pendingDocumentIntake = { vaultItemId: uploaded.item.itemId, recordedAt: Date.now() };
             await sessionEngine.saveSession(sender, intakeSession);
             messageText = [
               'The user uploaded a private document and it has been stored in their encrypted, owner-scoped mrAI Vault.',
@@ -1688,7 +1688,7 @@ const worker = {
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
         const activeJourneyContexts = [];
-        if (s.pendingDocumentIntake?.vaultItemId) {
+        if (s.pendingDocumentIntake?.vaultItemId && Number.isFinite(Number(s.pendingDocumentIntake.recordedAt)) && Date.now() - Number(s.pendingDocumentIntake.recordedAt) <= 24 * 60 * 60 * 1000) {
           activeJourneyContexts.push({
             type: 'private-encrypted-vault-document',
             journeyLabel: 'Recently uploaded private Vault document',
