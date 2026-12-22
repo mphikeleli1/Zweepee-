@@ -21,12 +21,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -521,6 +521,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               constraints: entity('constraints'),
               risks: entity('risk_notes'),
               successCriteria: entity('success_criteria')
+            });
+            break;
+          case 'RECORD_BILLING':
+            commandResult = await this.recordBilling({
+              ...input, recordId: makeId('billing'),
+              billingType: (entity('billing_type') || '').toUpperCase(),
+              title: entity('title') || entity('description'),
+              clientReference: entity('client_reference') || null,
+              engagementId: entity('engagement_id') || null,
+              invoiceReference: entity('invoice_reference') || null,
+              amount: entity('amount'),
+              taxAmount: entity('tax_amount'),
+              currency: entity('currency') || null,
+              dueDate: entity('due_date') || entity('date') || null,
+              paymentReference: entity('payment_reference') || entity('transaction_reference') || null,
+              notes: entity('notes') || null
             });
             break;
           case 'RECORD_SERVICE_ACTIVITY':
@@ -1243,6 +1259,53 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordBilling({ actorId, taskId, expectedVersion, recordId, billingType,
+      title, clientReference = null, engagementId = null, invoiceReference = null,
+      amount, taxAmount = null, currency = null, dueDate = null,
+      paymentReference = null, notes = null, now = Date.now() } = {}) {
+      const types = ['INVOICE_DRAFT', 'EXPENSE_RECORD', 'PAYMENT_RECEIPT',
+        'CREDIT_NOTE_DRAFT', 'STATEMENT_NOTE'];
+      const money = (value) => value == null || value === '' ? null :
+        (typeof value === 'number' ? value : Number(value));
+      const value = money(amount), tax = money(taxAmount);
+      const validText = (v, max) => v == null || (typeof v === 'string' && v.trim().length > 0 && v.length <= max);
+      if (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(recordId) ||
+          !types.includes(billingType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
+          !validText(clientReference, 100) || !validText(engagementId, 100) ||
+          !validText(invoiceReference, 100) || !validText(paymentReference, 180) ||
+          !validText(notes, 2000) || !Number.isFinite(value) || value < 0 ||
+          (tax != null && (!Number.isFinite(tax) || tax < 0 || tax > value)) ||
+          typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency) ||
+          (dueDate != null && (typeof dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)))) {
+        return fail('PROFESSIONAL_BILLING_RECORD_INVALID');
+      }
+      const defaults = {
+        INVOICE_DRAFT: 'DRAFT_NOT_ISSUED',
+        EXPENSE_RECORD: 'USER_REPORTED_UNVERIFIED',
+        PAYMENT_RECEIPT: 'USER_REPORTED_NOT_RECONCILED',
+        CREDIT_NOTE_DRAFT: 'DRAFT_NOT_ISSUED',
+        STATEMENT_NOTE: 'USER_RECORDED_NOT_RECONCILED'
+      };
+      if (billingType === 'PAYMENT_RECEIPT' && !invoiceReference) {
+        // Payment may be recorded without an invoice link; it remains unallocated.
+      }
+      if (billingType !== 'INVOICE_DRAFT' && billingType !== 'CREDIT_NOTE_DRAFT' && dueDate) {
+        return fail('PROFESSIONAL_BILLING_DUE_DATE_ONLY_FOR_DOCUMENT_DRAFT');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'billingRecords',
+        entry: { recordId, billingType, title: title.trim(),
+          clientReference: clientReference?.trim() || null,
+          engagementId: engagementId?.trim() || null,
+          invoiceReference: invoiceReference?.trim() || null,
+          amount: value, taxAmount: tax, currency: currency.toUpperCase(),
+          dueDate: dueDate || null, paymentReference: paymentReference?.trim() || null,
+          notes: notes?.trim() || null, status: defaults[billingType],
+          recordedAt: now, provenance: 'USER_RECORDED_BILLING_INPUT',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          invoiceIssued: false, expenseVerified: false, paymentReconciled: false,
+          balanceConfirmed: false, taxFiled: false }, now });
     },
 
     async recordServiceActivity({ actorId, taskId, expectedVersion, activityId,
