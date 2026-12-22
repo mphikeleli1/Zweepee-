@@ -190,6 +190,7 @@ export function createWorkerCoreBridge({
   async function handleFrontDoor({
     frontDoorInterpretation,
     messageText,
+    inputModality = 'TEXT',
     ...transport
   } = {}) {
     // This is the sole handoff contract for the Worker's existing AI gate.
@@ -203,6 +204,7 @@ export function createWorkerCoreBridge({
     return handle({
       ...transport,
       messageText,
+      inputModality,
       validatedInterpretation: envelope
     });
   }
