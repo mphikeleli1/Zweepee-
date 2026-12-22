@@ -92,30 +92,43 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           .bind(provider,messageId,processingToken,phone,phone+'@c.us',phone+'@s.whatsapp.net').first();
         if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const status = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
-        const changed = await db.prepare(`UPDATE mrai_professional_client_whatsapp_invitations
-          SET status=?,responded_at=?,provider=?,inbound_message_id=?
-          WHERE invitation_hash=? AND phone_hash=? AND status='PENDING' AND expires_at>?`)
-          .bind(status,at,provider,messageId,invitationHash,phoneHash,at).run();
-        if (Number(changed?.meta?.changes || 0) !== 1) {
-          return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_INVALID_EXPIRED_OR_USED' };
+        if (decision === 'DECLINE') {
+          const declined = await db.prepare(`UPDATE mrai_professional_client_whatsapp_invitations
+            SET status='DECLINED',responded_at=?,provider=?,inbound_message_id=?
+            WHERE invitation_hash=? AND phone_hash=? AND status='PENDING' AND expires_at>?`)
+            .bind(at,provider,messageId,invitationHash,phoneHash,at).run();
+          return Number(declined?.meta?.changes || 0) === 1
+            ? { ok:true,status:'DECLINED',linked:false }
+            : { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_INVALID_EXPIRED_OR_USED' };
         }
-        if (decision === 'DECLINE') return { ok:true, status:'DECLINED', linked:false };
+        const results = await db.batch([
+          db.prepare(`UPDATE mrai_professional_client_whatsapp_invitations
+            SET status='ACCEPTED',responded_at=?,provider=?,inbound_message_id=?
+            WHERE invitation_hash=? AND phone_hash=? AND status='PENDING' AND expires_at>?`)
+            .bind(at,provider,messageId,invitationHash,phoneHash,at),
+          db.prepare(`INSERT INTO mrai_professional_client_whatsapp_links
+            (actor_id,client_ref,engagement_id,phone_hash,consent_version,consented_at,
+             provider,inbound_message_id,status,revoked_at)
+            SELECT actor_id,client_ref,engagement_id,phone_hash,consent_version,?,
+              ?,?,'ACTIVE',NULL
+            FROM mrai_professional_client_whatsapp_invitations
+            WHERE invitation_hash=? AND status='ACCEPTED'
+              AND provider=? AND inbound_message_id=?
+            ON CONFLICT(actor_id,client_ref,engagement_id,phone_hash)
+            DO UPDATE SET consent_version=excluded.consent_version,consented_at=excluded.consented_at,
+              provider=excluded.provider,inbound_message_id=excluded.inbound_message_id,
+              status='ACTIVE',revoked_at=NULL`)
+            .bind(at,provider,messageId,invitationHash,provider,messageId)
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[1]?.meta?.changes || 0) !== 1) {
+          return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
+        }
         const row = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version
           FROM mrai_professional_client_whatsapp_invitations
           WHERE invitation_hash=? AND status='ACCEPTED' AND provider=? AND inbound_message_id=? LIMIT 1`)
           .bind(invitationHash,provider,messageId).first();
-        if (!row) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED', retrySafe:true };
-        const inserted = await db.prepare(`INSERT INTO mrai_professional_client_whatsapp_links
-          (actor_id,client_ref,engagement_id,phone_hash,consent_version,consented_at,
-           provider,inbound_message_id,status,revoked_at)
-          VALUES (?,?,?,?,?,?,?,?, 'ACTIVE',NULL)
-          ON CONFLICT(actor_id,client_ref,engagement_id,phone_hash)
-          DO UPDATE SET consent_version=excluded.consent_version,consented_at=excluded.consented_at,
-            provider=excluded.provider,inbound_message_id=excluded.inbound_message_id,
-            status='ACTIVE',revoked_at=NULL`)
-          .bind(row.actor_id,row.client_ref,row.engagement_id,phoneHash,row.consent_version,
-            at,provider,messageId).run();
-        if (!inserted) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LINK_UNCONFIRMED', retrySafe:true };
+        if (!row) return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
         return { ok:true,status:'ACCEPTED',linked:true,actorId:row.actor_id,
           clientRef:row.client_ref,engagementId:row.engagement_id,consentedAt:at };
       } catch (_) {
