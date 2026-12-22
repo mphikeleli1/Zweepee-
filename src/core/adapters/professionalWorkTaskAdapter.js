@@ -983,7 +983,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         if (!isRecord(item) || typeof item.title !== 'string' || !item.title.trim() ||
             item.title.length > 300 ||
             (item.url != null && (typeof item.url !== 'string' || item.url.length > 2000 ||
-              !/^https?:\\/\\//i.test(item.url))) ||
+              !/^https?:\/\//i.test(item.url))) ||
             (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
             (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
             (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
@@ -1072,11 +1072,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       jurisdiction = null, topic = null, effectiveFrom = null, effectiveTo = null,
       sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
       const validDate = (value) => value == null || (typeof value === 'string' &&
-        /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
+        /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
       if (typeof sourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(sourceId) ||
           typeof title !== 'string' || !title.trim() || title.length > 300 ||
           (publisher != null && (typeof publisher !== 'string' || publisher.length > 180)) ||
-          (url != null && (typeof url !== 'string' || url.length > 2000 || !/^https?:\\/\\//i.test(url))) ||
+          (url != null && (typeof url !== 'string' || url.length > 2000 || !/^https?:\/\//i.test(url))) ||
           !Number.isFinite(accessedAt) ||
           (publishedAt != null && !Number.isFinite(publishedAt)) ||
           typeof sourceType !== 'string' || sourceType.length > 80 ||
