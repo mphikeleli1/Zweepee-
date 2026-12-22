@@ -13,7 +13,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords'
+  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -34,6 +34,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const billingRecords = list(record.billingRecords);
   const clientInteractions = list(record.clientInteractions);
   const documentRecords = list(record.documentRecords);
+  const voiceNotes = list(record.voiceNotes);
   const interactionGroups = Object.values(clientInteractions.reduce((groups, item) => {
     const key = item.clientReference || 'CLIENT_UNSPECIFIED';
     groups[key] = groups[key] || { clientReference: item.clientReference || null,
@@ -436,6 +437,14 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     })),
     researchKnowledge: buildProfessionalResearchKnowledgeBrief(record, '', { limit: 20 }),
     practiceOperations: list(record.practiceOperations, 30),
+    voiceNotes: voiceNotes.slice(-20).map((item) => ({
+      noteId: item.noteId, transcript: item.transcript,
+      clientReference: item.clientReference || null,
+      projectReference: item.projectReference || null,
+      sourceModality: item.sourceModality,
+      transcriptionStatus: item.transcriptionStatus,
+      recordedAt: item.recordedAt
+    })),
     latestQualityReview: latestReview,
     risks: list(work.riskRegister, 20),
     evidenceLibrary: list(record.evidenceLibrary, 100).map((item) => ({
@@ -467,7 +476,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length, documentRecords: documentRecords.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length, billingRecords: billingRecords.length, clientInteractions: clientInteractions.length, documentRecords: documentRecords.length, voiceNotes: voiceNotes.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
