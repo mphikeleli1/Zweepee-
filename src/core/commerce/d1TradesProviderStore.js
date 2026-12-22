@@ -73,6 +73,44 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         return fail('TRADES_PROVIDER_REGISTRATION_PERSISTENCE_FAILED');
       }
     },
+    async withdrawPublicListingConsent(actorId) {
+      if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      let current;
+      try {
+        current = await db.prepare(`
+          SELECT profile_version,public_listing_consent
+          FROM core_trades_providers WHERE actor_id=? LIMIT 1
+        `).bind(actorId).first();
+      } catch (_) { return fail('TRADES_PROVIDER_CONSENT_LOOKUP_FAILED'); }
+      if (!current) return fail('TRADES_PROVIDER_NOT_FOUND');
+      if (current.public_listing_consent !== 1) {
+        return { ok: true, outcome: 'TRADES_PROVIDER_LISTING_ALREADY_WITHDRAWN', publicListingConsent: false };
+      }
+      const eventId = 'tpc-' + crypto.randomUUID();
+      try {
+        const results = await db.batch([
+          db.prepare(`
+            UPDATE core_trades_providers
+            SET public_listing_consent=0, updated_at=?
+            WHERE actor_id=? AND profile_version=? AND public_listing_consent=1
+          `).bind(timestamp, actorId, current.profile_version),
+          db.prepare(`
+            INSERT INTO core_trades_provider_consent_audit (event_id,actor_id,event_type,recorded_at)
+            SELECT ?,?,'PUBLIC_LISTING_WITHDRAWN',?
+            WHERE EXISTS (
+              SELECT 1 FROM core_trades_providers
+              WHERE actor_id=? AND profile_version=? AND public_listing_consent=0 AND updated_at=?
+            )
+          `).bind(eventId, actorId, timestamp, actorId, current.profile_version, timestamp)
+        ]);
+        const changed = Number(results?.[0]?.meta?.changes || 0);
+        const audited = Number(results?.[1]?.meta?.changes || 0);
+        if (changed !== 1 || audited !== 1) return fail('TRADES_PROVIDER_CONSENT_CHANGED_RETRY_REQUIRED');
+        return { ok: true, outcome: 'TRADES_PROVIDER_LISTING_WITHDRAWN', publicListingConsent: false };
+      } catch (_) { return fail('TRADES_PROVIDER_CONSENT_WITHDRAWAL_FAILED'); }
+    },
     async getOwned(actorId) {
       if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
       const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
