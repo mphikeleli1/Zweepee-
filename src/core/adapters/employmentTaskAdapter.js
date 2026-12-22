@@ -271,8 +271,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
         const question = current.journey.currentQuestion;
         if (!question) return fail('EMPLOYMENT_ACTIVE_JOURNEY_QUESTION_MISSING', { retrySafe: true });
         if (task.task.status === 'WAITING_FOR_USER_INPUT' &&
-            task.task.pendingQuestion?.questionId === question.questionId &&
-            task.task.pendingQuestion?.text === question.text) {
+            JSON.stringify(task.task.pendingQuestion) === JSON.stringify(question)) {
           return { ok: true, outcome: 'EMPLOYMENT_TASK_STATE_ALREADY_SYNCED', task: task.task, replay: true };
         }
         if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(task.task.status)) {
