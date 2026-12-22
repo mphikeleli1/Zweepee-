@@ -118,6 +118,15 @@ export function renderWhatsAppCoreOutcome(result) {
         };
       }
     }
+    if (result.command === 'ATTACH_WORK_EVIDENCE' && result.result?.evidence) {
+      const product = result.result.product;
+      return {
+        text: 'Supporting material recorded as unverified evidence.' +
+          (product ? ' A new draft version (' + product.version + ') now includes it.' : ' It is linked to the selected work package.') +
+          ' It still needs source and professional verification.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'QUALITY_REVIEW' && result.result?.review) {
       const review = result.result.review;
       const findings = Array.isArray(review.review?.findings) ? review.review.findings : [];
