@@ -1723,7 +1723,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           STATUS_REQUIRES_SUPPORT: 'The status needs support review'
         }[provider.verificationStatus] || 'Status unavailable';
         const verificationBasisText = provider.verificationRoute
-          ? 'Verification route: ' + provider.verificationRoute +
+          ? 'Verified by: ' + (provider.verificationRoute === 'CONTRACTED_VERIFICATION_PARTNER' ? 'a contracted verification partner' : 'an official authority or issuer') +
             (provider.verificationAuthorityId ? ' (' + provider.verificationAuthorityId + ')' : '') +
             (provider.verificationAuthorityReference ? '; external reference: ' + provider.verificationAuthorityReference : '') +
             (provider.verificationAuthorityCheckedAt ? '; checked: ' + new Date(provider.verificationAuthorityCheckedAt).toISOString() : '')
