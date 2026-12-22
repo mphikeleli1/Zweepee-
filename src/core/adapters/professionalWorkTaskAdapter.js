@@ -21,12 +21,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -521,6 +521,24 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               constraints: entity('constraints'),
               risks: entity('risk_notes'),
               successCriteria: entity('success_criteria')
+            });
+            break;
+          case 'RECORD_ENGAGEMENT':
+            commandResult = await this.recordEngagement({
+              ...input, recordId: makeId('engagement'),
+              engagementId: entity('engagement_id') || null,
+              engagementType: (entity('engagement_type') || '').toUpperCase(),
+              clientReference: entity('client_reference') || null,
+              title: entity('title') || entity('description'),
+              scope: entity('scope') || null,
+              deliverable: entity('deliverable') || null,
+              milestone: entity('milestone') || null,
+              obligation: entity('obligation') || null,
+              feeAmount: entity('amount'),
+              currency: entity('currency') || null,
+              dueDate: entity('due_date') || entity('date') || null,
+              termsReference: entity('terms_reference') || null,
+              notes: entity('notes') || null
             });
             break;
           case 'RECORD_PROCUREMENT':
@@ -1208,6 +1226,45 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordEngagement({ actorId, taskId, expectedVersion, recordId,
+      engagementId = null, engagementType, clientReference = null, title, scope = null,
+      deliverable = null, milestone = null, obligation = null, feeAmount = null,
+      currency = null, dueDate = null, termsReference = null, notes = null,
+      now = Date.now() } = {}) {
+      const types = ['MANDATE', 'SCOPE', 'DELIVERABLE', 'MILESTONE', 'FEE',
+        'OBLIGATION', 'VARIATION', 'CLIENT_ACCEPTANCE'];
+      const validText = (v, max) => v == null || (typeof v === 'string' && v.trim().length > 0 && v.length <= max);
+      const fee = feeAmount == null || feeAmount === '' ? null :
+        (typeof feeAmount === 'number' ? feeAmount : Number(feeAmount));
+      if (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(recordId) ||
+          !types.includes(engagementType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
+          !validText(clientReference, 100) || !validText(scope, 4000) ||
+          !validText(deliverable, 2000) || !validText(milestone, 2000) ||
+          !validText(obligation, 2000) || !validText(termsReference, 180) ||
+          !validText(notes, 2000) || !validText(currency, 3) ||
+          (currency != null && !/^[A-Za-z]{3}$/.test(currency)) ||
+          (fee != null && (!Number.isFinite(fee) || fee < 0)) ||
+          (dueDate != null && (typeof dueDate !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)))) {
+        return fail('PROFESSIONAL_ENGAGEMENT_RECORD_INVALID');
+      }
+      const defaults = { MANDATE: 'DRAFT', SCOPE: 'DRAFT', DELIVERABLE: 'PLANNED',
+        MILESTONE: 'PLANNED', FEE: 'RECORDED_UNVERIFIED', OBLIGATION: 'RECORDED_UNCONFIRMED',
+        VARIATION: 'AWAITING_EXPLICIT_CONFIRMATION', CLIENT_ACCEPTANCE: 'USER_REPORTED' };
+      const status = defaults[engagementType];
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'engagementRecords',
+        entry: { recordId, engagementId: engagementId?.trim() || recordId,
+          engagementType, clientReference: clientReference?.trim() || null,
+          title: title.trim(), scope: scope?.trim() || null,
+          deliverable: deliverable?.trim() || null, milestone: milestone?.trim() || null,
+          obligation: obligation?.trim() || null, feeAmount: fee,
+          currency: currency?.toUpperCase() || null, dueDate,
+          termsReference: termsReference?.trim() || null, notes: notes?.trim() || null,
+          status, recordedAt: now, provenance: 'USER_RECORDED_ENGAGEMENT_INPUT',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          contractExecuted: false, clientAccepted: false, obligationDischarged: false,
+          variationApplied: false, invoiceIssued: false, paymentReceived: false }, now });
     },
 
     async recordProcurement({ actorId, taskId, expectedVersion, recordId,
