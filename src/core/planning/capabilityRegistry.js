@@ -51,6 +51,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   TRADES_SUPPLIER_RFQ_PREPARE: 'commerce.trades',
   TRADES_SUPPLIER_RFQ_RECORD_RESPONSE: 'commerce.trades',
   TRADES_SUPPLIER_RFQ_COMPARE: 'commerce.trades',
+  TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT: 'commerce.trades',
   LEGAL_HELP: 'services.legal_navigation',
   HEALTH_REFERRAL: 'services.health_navigation',
   TRAVEL_BOOKING: 'travel.booking',
