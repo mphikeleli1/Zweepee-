@@ -32,7 +32,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
             experience_json,credential_claims_json,profile_version,created_at,updated_at
-          FROM core_trades_providers WHERE verification_status='PENDING_REVIEW'
+          FROM core_trades_providers WHERE verification_status='PENDING_REVIEW' AND public_listing_consent=1
           ORDER BY created_at ASC LIMIT ?
         `).bind(limit).all();
         return { ok: true, cases: (result.results || []).map((row) => ({
@@ -120,14 +120,20 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           INSERT INTO core_trades_provider_verification_audit
           (decision_id,actor_id,profile_version,reviewer_actor_id,decision,verification_provider,
            attestation_id,evidence_references_json,reason,decided_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?)
+          SELECT ?,?,?,?,?,?,?,?,?,?
+          WHERE EXISTS (
+            SELECT 1 FROM core_trades_providers
+            WHERE actor_id=? AND profile_version=? AND verification_status=? AND updated_at=?
+          )
         `).bind(decisionId, providerActorId, expectedProfileVersion, authenticatedReviewerId,
           auditDecision, credential?.verificationProvider || 'REVIEWER_ONLY',
           credential?.attestationId || reviewer.attestationId, JSON.stringify(evidenceRefs),
-          reason == null ? null : reason.trim(), timestamp);
+          reason == null ? null : reason.trim(), timestamp,
+          providerActorId, expectedProfileVersion, status, timestamp);
         const results = await db.batch([update, audit]);
         const changed = Number(results?.[0]?.meta?.changes || 0);
-        if (changed !== 1) return fail('TRADES_VERIFICATION_PROFILE_CHANGED_RETRY_REQUIRED');
+        const audited = Number(results?.[1]?.meta?.changes || 0);
+        if (changed !== 1 || audited !== 1) return fail('TRADES_VERIFICATION_PROFILE_CHANGED_RETRY_REQUIRED');
       } catch (_) { return fail('TRADES_VERIFICATION_DECISION_PERSISTENCE_FAILED'); }
       return {
         ok: true, outcome: 'TRADES_PROVIDER_VERIFICATION_DECISION_RECORDED',
