@@ -20,6 +20,19 @@ CREATE TABLE IF NOT EXISTS core_trades_job_appointments (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_core_trades_appointments_one_proposal
   ON core_trades_job_appointments(job_id) WHERE status='PROPOSED';
 
+CREATE TRIGGER IF NOT EXISTS trg_core_trades_appointments_no_provider_overlap
+BEFORE INSERT ON core_trades_job_appointments
+WHEN NEW.status IN ('PROPOSED','CONFIRMED')
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM core_trades_job_appointments existing
+    WHERE existing.provider_actor_id=NEW.provider_actor_id
+      AND existing.status IN ('PROPOSED','CONFIRMED')
+      AND existing.starts_at_ms < NEW.ends_at_ms
+      AND existing.ends_at_ms > NEW.starts_at_ms
+  ) THEN RAISE(ABORT, 'Trades provider appointment time overlap') END;
+END;
+
 CREATE INDEX IF NOT EXISTS idx_core_trades_appointments_provider_time
   ON core_trades_job_appointments(provider_actor_id,status,starts_at_ms,ends_at_ms);
 
