@@ -255,6 +255,26 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
 ,
+  INSURANCE: {
+    steps: [
+      { key: 'product', question: 'Is this life insurance, funeral cover, vehicle/home insurance, business insurance, a claim, premium/debit-order issue or financial advice?' },
+      { key: 'provider', question: 'Which insurer, broker or financial adviser is involved? Give the public business name only.' },
+      { key: 'stage', question: 'Have you complained to the provider already? Is the matter a new claim, rejected/part-paid claim, policy dispute or complaint about advice/sales?' },
+      { key: 'dates', question: 'When did the event happen, when did you complain, and have you received a final decision or deadline? Give dates only.' },
+      { key: 'documents', question: 'What documents do you have: policy schedule, claim decision, complaint response or correspondence? Describe them without policy numbers, ID numbers or bank details.' },
+      { key: 'outcome', question: 'What outcome are you seeking: claim review, explanation, correction, refund, cancellation or independent dispute resolution?' }
+    ],
+    officialUrl: 'https://nfosa.co.za/',
+    prompt: 'I can organise an insurance complaint pack and help identify the correct South African route. Do not share policy numbers, ID numbers, passwords, OTPs, medical records or banking details.',
+    checklist: [
+      'Type of insurance product and name of insurer/intermediary',
+      'Short dated chronology of the event, claim and complaint',
+      'Policy wording/schedule and relevant claim or decision correspondence, with private identifiers removed',
+      'The provider’s final response or internal complaint outcome, if available',
+      'The specific resolution requested'
+    ],
+    nextStep: 'For insurance claim disputes, first use the insurer’s internal complaint process and then check the National Financial Ombud Scheme (NFO) jurisdiction and current submission requirements. Complaints about financial advice or intermediary services may belong with the FAIS Ombud. The FSCA is the conduct regulator, but it does not decide contractual claim disputes. Verify the correct route before submitting. This preparation does not lodge a complaint or make a legal/financial finding.'
+  },
   NSFAS: {
     steps: [
       { key: 'requestType', question: 'What NSFAS help do you need: new funding application, application status, appeal, allowance, payment or an account issue?' },
