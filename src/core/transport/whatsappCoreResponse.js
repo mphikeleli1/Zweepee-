@@ -108,7 +108,12 @@ export function renderWhatsAppCoreOutcome(result) {
       const tool = result.result.toolResult;
       const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
       let summary;
-      if (tool.toolId === 'professional.dataset_profile') {
+      if (tool.toolId === 'professional.document_assemble') {
+        const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
+        summary = 'Document draft saved: ' + text(tool.title, 160) + ', ' +
+          tool.sectionCount + ' sections and ' + tool.characterCount + ' characters.' +
+          (product ? ' Version ' + product.version + ' is in your professional work record.' : ' It is saved in your professional work record.');
+      } else if (tool.toolId === 'professional.dataset_profile') {
         const columns = Array.isArray(tool.columns) ? tool.columns : [];
         summary = 'Dataset profile: ' + tool.rowCount + ' rows, ' + tool.columnCount +
           ' columns and ' + tool.duplicateRowCount + ' duplicate rows. ' +
