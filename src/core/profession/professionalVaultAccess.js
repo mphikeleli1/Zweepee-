@@ -6,7 +6,8 @@
 export function createProfessionalVaultAccessAuthorizer({
   pinGuard,
   verifyConsent,
-  verifyActionApproval
+  verifyActionApproval,
+  resolveVaultOwner
 } = {}) {
   return async function authorizeProfessionalVaultAccess({
     actorId, action, taskId = null, itemId = null, purpose
@@ -15,8 +16,13 @@ export function createProfessionalVaultAccessAuthorizer({
         !['UPLOAD', 'LIST', 'READ', 'LINK'].includes(action)) {
       return { ok: false, code: 'PROFESSIONAL_VAULT_AUTHORIZATION_INPUT_INVALID' };
     }
+    const vaultOwnerId = typeof resolveVaultOwner === 'function'
+      ? await resolveVaultOwner({ actorId }) : actorId;
+    if (typeof vaultOwnerId !== 'string' || !vaultOwnerId.trim() || vaultOwnerId.length > 160) {
+      return { ok: false, code: 'PROFESSIONAL_VAULT_OWNER_UNRESOLVED' };
+    }
     if (!pinGuard || typeof pinGuard.isUnlocked !== 'function' ||
-        !(await pinGuard.isUnlocked(actorId))) {
+        !(await pinGuard.isUnlocked(vaultOwnerId))) {
       return { ok: false, code: 'PROFESSIONAL_VAULT_PIN_REQUIRED' };
     }
     if (typeof verifyConsent !== 'function') {
@@ -32,7 +38,7 @@ export function createProfessionalVaultAccessAuthorizer({
       if (approved !== true) return { ok: false, code: 'PROFESSIONAL_VAULT_ACTION_NOT_APPROVED' };
     }
     return {
-      ok: true, actorId, pinVerified: true,
+      ok: true, actorId, vaultOwnerId, pinVerified: true,
       consentGranted: true, actionApproved: action === 'LIST' ? false : true
     };
   };
