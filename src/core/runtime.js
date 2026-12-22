@@ -65,7 +65,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   async function completeTaskAndQueueResponse({ actorId, task, patch, source, deliveryContext, now }) {
     if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
         typeof deliveryContext.inboundEventId !== 'string' ||
-        !/^\\d{7,15}$/.test(deliveryContext.recipient || '')) {
+        !/^\d{7,15}$/.test(deliveryContext.recipient || '')) {
       return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
     }
     const prepared = await responseOutbox.prepare({
@@ -558,7 +558,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         // The task was fenced as EXECUTING, but the process stopped before
         // ExecutionService claimed PREPARED -> APPROVED. Resume only through
         // the same consumed, task-bound approval; the service CAS is the gate.
-        return this.executeTaskAction({ actorId, taskId, approvalId: task.approvalId, now });
+        return this.executeTaskAction({ actorId, taskId, approvalId: task.approvalId, now, deliveryContext });
       }
       let recovered;
       try { recovered = await executionService.recoverUnknown({ executionId: task.executionId, userId: actorId }); }
