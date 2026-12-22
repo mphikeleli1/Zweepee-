@@ -189,6 +189,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               const values = Array.isArray(rawValues) ? rawValues :
                 typeof rawValues === 'string' ? rawValues.split(/[;,\\s]+/).filter(Boolean).map((item) => Number(item)) : null;
               toolInput = { values };
+            } else if (toolId === 'professional.dataset_profile') {
+              toolInput = {
+                columns: entity('columns'),
+                rows: entity('rows')
+              };
             } else {
               return fail('PROFESSIONAL_TOOL_NOT_FOUND');
             }
@@ -203,7 +208,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               entry: {
                 toolRunId: makeId('toolrun'), toolId,
                 toolVersion: toolResult.toolVersion, input: toolInput,
-                result: toolResult.result, dimension: toolResult.dimension || null,
+                result: toolResult.result ?? Object.fromEntries(
+                  Object.entries(toolResult).filter(([key]) =>
+                    !['ok', 'toolId', 'toolVersion', 'provenance', 'professionalSignOff'].includes(key))
+                ),
+                dimension: toolResult.dimension || null,
                 provenance: toolResult.provenance,
                 status: 'COMPLETED', professionalSignOff: false
               }, now
