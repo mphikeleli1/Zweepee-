@@ -52,8 +52,9 @@ import { createProfessionalToolRegistry } from './profession/professionalToolReg
 import { createProfessionalVaultAccessAuthorizer } from './profession/professionalVaultAccess.js';
 import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
+import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -223,7 +224,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   };
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
-    professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer
+    professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer,
+    professionalClientIntakeTokenStore
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
