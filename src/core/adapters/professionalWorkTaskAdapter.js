@@ -507,6 +507,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             });
             break;
           }
+          case 'RECORD_WORK_PLAN':
+            commandResult = await this.recordWorkPlan({
+              ...input, planId: makeId('plan'),
+              title: entity('title') || entity('project_name') || 'Professional work plan',
+              objective: entity('objective') || entity('description'),
+              targetDate: entity('due_date') || entity('date'),
+              estimatedEffort: entity('estimated_effort'),
+              budget: entity('budget'),
+              peopleAndRoles: entity('resource_requirements'),
+              materialsAndTools: entity('tool_requirements'),
+              dependencies: entity('dependency_notes'),
+              constraints: entity('constraints'),
+              risks: entity('risk_notes'),
+              successCriteria: entity('success_criteria')
+            });
+            break;
           case 'RECORD_PROJECT':
             commandResult = await this.recordProject({
               ...input, projectId: makeId('project'),
@@ -1119,6 +1135,28 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         sources: saved, status: 'SAVED_UNVERIFIED_RESEARCH_RESULTS',
         limitations: ['Provider results are stored as unverified source leads.',
           'The provider result does not establish source authenticity, authority, accuracy or currentness.'] };
+    },
+
+    async recordWorkPlan({ actorId, taskId, expectedVersion, planId, title, objective,
+      targetDate = null, estimatedEffort = null, budget = null, peopleAndRoles = null,
+      materialsAndTools = null, dependencies = null, constraints = null, risks = null,
+      successCriteria = null, now = Date.now() } = {}) {
+      const optional = [targetDate, estimatedEffort, budget, peopleAndRoles, materialsAndTools,
+        dependencies, constraints, risks, successCriteria];
+      if (typeof planId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(planId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof objective !== 'string' || !objective.trim() || objective.length > 3000 ||
+          optional.some((value) => value != null && (typeof value !== 'string' || value.length > 2000)) ||
+          (targetDate && !/^\d{4}-\d{2}-\d{2}$/.test(targetDate))) {
+        return fail('PROFESSIONAL_WORK_PLAN_INVALID');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'plans',
+        entry: { planId, title: title.trim(), objective: objective.trim(), targetDate,
+          estimatedEffort, budget, peopleAndRoles, materialsAndTools, dependencies,
+          constraints, risks, successCriteria, status: 'DRAFT',
+          planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
+          approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
+          externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
     },
 
     async recordProject({ actorId, taskId, expectedVersion, projectId, name, objective, status = 'ACTIVE', owner = null, dueAt = null, now = Date.now() } = {}) {
