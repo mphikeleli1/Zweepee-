@@ -9,6 +9,7 @@ import { getTask, transitionTask } from '../tasks/taskManager.js';
 
 const ADAPTER = 'core.sa-service-preparation.v1';
 const DESTINATIONS = Object.freeze({
+  NSFAS: 'NSFAS',
   SASSA: 'SASSA',
   NSFAS: 'NSFAS',
   TAX_SARS: 'SARS',
