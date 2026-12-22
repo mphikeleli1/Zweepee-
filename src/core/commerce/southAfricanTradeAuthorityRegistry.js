@@ -97,9 +97,9 @@ export function resolveSouthAfricanTradeAuthority(trade) {
   // a statutory authority check by falling through to a general partner.
   const statutorySignals = [
     { key: 'GAS', pattern: /\b(GAS PRACTITIONER|GAS INSTALLER|GAS FITTER|GAS INSTALLATION|GAS FITTING|LPG|NATURAL GAS|REFRIGERANT GAS|COMPRESSED GAS|GAS)\b/ },
-    { key: 'PLUMBING', pattern: /\b(PLUMBER|PLUMBING)\b/ },
+    { key: 'PLUMBING', pattern: /\b(PLUMBER|PLUMBING|PIRB)\b/ },
     { key: 'ELECTRICAL', pattern: /\b(ELECTRICIAN|ELECTRICAL)\b/ },
-    { key: 'CONSTRUCTION_MANAGEMENT', pattern: /\b(CONSTRUCTION (PROJECT )?MANAGER|CONSTRUCTION MANAGEMENT|CONSTRUCTION PROJECT MANAGEMENT)\b/ }
+    { key: 'CONSTRUCTION_MANAGEMENT', pattern: /\b(CONSTRUCTION (PROJECT )?MANAGER|CONSTRUCTION MANAGEMENT|CONSTRUCTION PROJECT MANAGEMENT|SACPCMP)\b/ }
   ];
   const detected = statutorySignals.filter((signal) => signal.pattern.test(normalized)).map((signal) => signal.key);
   if (detected.length === 1) {
