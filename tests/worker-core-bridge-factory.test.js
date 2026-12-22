@@ -34,6 +34,10 @@ test('Worker Core bridge requires a current sender lock and existing Worker D1 e
   });
   assert.equal(typeof bridge.handle, 'function');
   assert.equal(typeof bridge.runtime.coordinateInboundEnvelope, 'function');
+  assert.equal(typeof bridge.legacyHandover.prepare, 'function');
+  assert.equal(typeof bridge.legacyHandover.commitCore, 'function');
+  assert.equal(typeof bridge.legacyHandover.finalize, 'function');
+  assert.equal(typeof bridge.legacyHandover.recover, 'function');
 });
 
 test('Worker Core bridge refuses to enter Core without the Worker event claim token', async () => {
