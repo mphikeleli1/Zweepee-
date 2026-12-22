@@ -931,6 +931,48 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     getProfessionalResearchKnowledgeBrief(input) {
       return professionalWork.getResearchKnowledgeBrief(input);
     },
+    async searchAndSaveProfessionalResearch({ actorId, taskId, expectedVersion, providerId, toolId,
+      query, jurisdiction = null, topic = null, limit = 10, now = Date.now() } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim() ||
+          typeof taskId !== 'string' || !taskId.trim() ||
+          typeof providerId !== 'string' || !providerId.trim() ||
+          typeof toolId !== 'string' || !toolId.trim() ||
+          typeof query !== 'string' || !query.trim() || query.length > 300 ||
+          (jurisdiction != null && (typeof jurisdiction !== 'string' || jurisdiction.length > 120)) ||
+          (topic != null && (typeof topic !== 'string' || topic.length > 240)) ||
+          !Number.isInteger(limit) || limit < 1 || limit > 30 || !Number.isFinite(now)) {
+        return { ok: false, code: 'PROFESSIONAL_RESEARCH_SEARCH_INPUT_INVALID' };
+      }
+      const discovery = await professionalToolRegistry.list({ actorId });
+      if (!discovery.ok) return discovery;
+      const descriptor = discovery.tools.find((item) =>
+        item.providerId === providerId && item.toolId === toolId);
+      if (!descriptor || descriptor.kind !== 'CONNECTED_EXTERNAL' ||
+          descriptor.category !== 'RESEARCH' || descriptor.readOnly !== true ||
+          descriptor.requiresApproval !== false) {
+        return { ok: false, code: 'PROFESSIONAL_RESEARCH_PROVIDER_TOOL_NOT_AVAILABLE' };
+      }
+      const invoked = await professionalToolRegistry.run({
+        actorId, providerId, toolId,
+        input: { query: query.trim(), jurisdiction, topic, limit }
+      });
+      if (!invoked.ok) return invoked;
+      const data = invoked.result;
+      if (!data || !Array.isArray(data.results)) {
+        return { ok: false, code: 'PROFESSIONAL_RESEARCH_PROVIDER_RESULT_INVALID' };
+      }
+      const imported = await professionalWork.importProfessionalResearchResults({
+        actorId, taskId, expectedVersion, query: query.trim(), results: data.results.slice(0, limit), now
+      });
+      if (!imported.ok) return imported;
+      return {
+        ...imported,
+        providerId, toolId,
+        providerReceipt: invoked.providerReceipt || null,
+        externalSearchPerformed: true,
+        sourceVerification: 'NOT_INDEPENDENTLY_VERIFIED'
+      };
+    },
     recordProfessionalProject(input) {
       return professionalWork.recordProject(input);
     },
