@@ -9,7 +9,7 @@ const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) 
 import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchKnowledge.js';
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
-  'projects', 'actions', 'decisions', 'meetings', 'knowledge',
+  'projects', 'actions', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
   'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
@@ -90,6 +90,14 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     professionalReviews: list(record.professionalReviews, 30),
     toolRuns: list(record.toolRuns, 30),
     knowledge: list(record.knowledge, 30),
+    lessons: list(record.lessons, 50).map((item) => ({
+      lessonId: item.lessonId, title: item.title, context: item.context,
+      whatWorked: item.whatWorked || null, whatDidNotWork: item.whatDidNotWork || null,
+      lesson: item.lesson, reuseWhen: item.reuseWhen || null, outcome: item.outcome,
+      projectReference: item.projectReference || null, sourceReferences: item.sourceReferences || [],
+      provenance: item.provenance || 'USER_RECORDED_EXPERIENCE',
+      verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'
+    })),
     researchKnowledge: buildProfessionalResearchKnowledgeBrief(record, '', { limit: 20 }),
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
@@ -123,7 +131,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
