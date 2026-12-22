@@ -428,7 +428,7 @@ async function setTaskWaiting(taskStore, actorId, taskId, pendingQuestion, now) 
   const found = await getTask(taskStore, actorId, taskId);
   if (!found.ok) return found;
   if (found.task.status === 'WAITING_FOR_USER_INPUT' &&
-      found.task.pendingQuestion?.questionId === pendingQuestion.questionId) {
+      JSON.stringify(found.task.pendingQuestion) === JSON.stringify(pendingQuestion)) {
     return { ok: true, task: found.task, replay: true };
   }
   if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(found.task.status)) {
@@ -470,7 +470,7 @@ async function syncWaitingTaskQuestion(taskStore, actorId, taskId, journey, now)
       journeyStatus: journey.status, taskStatus: found.task.status
     });
   }
-  if (found.task.pendingQuestion?.questionId === journey.currentQuestion?.questionId) {
+  if (JSON.stringify(found.task.pendingQuestion) === JSON.stringify(journey.currentQuestion)) {
     return { ok: true, task: found.task };
   }
   const updated = await transitionTask(taskStore, {
