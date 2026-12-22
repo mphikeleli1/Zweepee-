@@ -341,7 +341,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
                   : null;
                 return {
                   acceptanceCriteria: linkedPackage?.acceptanceChecks || [],
-                  evidenceRequired: Boolean(linkedPackage?.evidence?.length)
+                  evidenceRequired: linkedPackage?.evidenceRequired === true,
+                  evidenceRequirements: linkedPackage?.evidenceRequirements || []
                 };
               })()
             });
