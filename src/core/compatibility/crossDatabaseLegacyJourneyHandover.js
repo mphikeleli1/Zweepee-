@@ -15,6 +15,13 @@ function guard(db) {
   return db.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','$') END`);
 }
 function senders(phone) { return [phone, phone+'@c.us', phone+'@s.whatsapp.net']; }
+function containsLegacyField(value, fields) {
+  if (!value || typeof value !== 'object') return false;
+  for (const [key, child] of Object.entries(value)) {
+    if (fields.has(key) || containsLegacyField(child, fields)) return true;
+  }
+  return false;
+}
 
 /**
  * Recoverable two-database handover coordinator.
@@ -69,8 +76,16 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     if (identity.provider === 'META_WEBHOOK' && identity.actorId !== legacyPhoneNumber) {
       return {ok:false,code:'CROSS_DB_META_ACTOR_MISMATCH'};
     }
-    const recordJson = JSON.stringify(coreJourney);
-    if (recordJson.length > 256000) return {ok:false,code:'CROSS_DB_CORE_RECORD_TOO_LARGE'};
+    let recordJson;
+    try { recordJson = JSON.stringify(coreJourney); }
+    catch (_) { return {ok:false,code:'CROSS_DB_CORE_RECORD_INVALID'}; }
+    if (typeof recordJson !== 'string' || recordJson.length > 256000) {
+      return {ok:false,code:'CROSS_DB_CORE_RECORD_TOO_LARGE'};
+    }
+    const legacyFields = new Set(plan.actions.map((action) => action.field));
+    if (containsLegacyField(coreJourney, legacyFields)) {
+      return {ok:false,code:'CROSS_DB_CORE_RECORD_CONTAINS_LEGACY_STATE'};
+    }
     const messageId = inboundClaim.messageId;
     const accepted = senders(legacyPhoneNumber);
     try {
