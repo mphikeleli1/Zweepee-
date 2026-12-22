@@ -682,6 +682,9 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
           return fail('TRADES_JOB_NOT_OWNED');
         }
         const actorRole = job.customerActorId === actorId ? 'CUSTOMER' : 'PROVIDER';
+        if (actorRole === 'PROVIDER' && job.providerResponseStatus !== 'ACCEPTED') {
+          return fail('TRADES_JOB_PROVIDER_CANNOT_CANCEL_UNACCEPTED_ASSIGNMENT');
+        }
         if (job.status === 'CANCELLED') {
           const prior = await db.prepare(`
             SELECT actor_id,actor_role,from_status,reason,appointment_id,recorded_at
