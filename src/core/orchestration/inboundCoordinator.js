@@ -236,6 +236,21 @@ async function coordinateClaimedInboundMessage({
     try {
       const storedTasks = await taskStore.listByActor(actorId);
       if (!Array.isArray(storedTasks)) return fail('PROFESSIONAL_WORK_CONTINUITY_UNAVAILABLE', { retrySafe: true });
+      const activeAssistantTasks = storedTasks
+        .filter((item) => item.actorId === actorId &&
+          !['COMPLETED', 'FAILED', 'CANCELLED'].includes(item.status))
+        .slice(-20)
+        .map((item) => ({
+          taskId: item.taskId,
+          intent: item.intent,
+          capabilityId: item.capabilityId,
+          status: item.status,
+          availability: item.availability || null,
+          requiresApproval: item.requiresApproval === true,
+          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : null,
+          failureCode: item.failureCode || null,
+          missingCount: Array.isArray(item.missing) ? item.missing.length : 0
+        }));
       const activeProfessionalWork = storedTasks
         .filter((item) => item.actorId === actorId &&
           item.capabilityId === 'productivity.work_assistant' &&
@@ -277,8 +292,8 @@ async function coordinateClaimedInboundMessage({
         ? { ...professionalWorkContext.context }
         : { ...(professionalWorkContext || {}) };
       professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
-        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork } }
-        : { ...base, activeProfessionalWork };
+        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork, activeAssistantTasks } }
+        : { ...base, activeProfessionalWork, activeAssistantTasks };
       const toolBase = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context, connectedProfessionalTools: professionalToolContext.tools,
             professionalToolDiscoveryStatus: professionalToolContext.status,
