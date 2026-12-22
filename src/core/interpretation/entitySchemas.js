@@ -22,7 +22,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TAX_SARS: ['destination', 'service', 'tax_year', 'reference'],
   BUSINESS_HELP: ['operation', 'document_type', 'business_name', 'customer', 'amount', 'currency', 'trade', 'service'],
   BUSINESS_REGISTRATION: ['entity_type', 'business_name', 'service'],
-  WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient', 'title', 'project_name', 'objective', 'description', 'owner', 'due_date', 'priority', 'status', 'decision', 'rationale', 'notes', 'attendee', 'content', 'tag', 'source_title', 'source_url', 'publisher', 'source_type', 'recipient', 'client_reference', 'consent_status', 'category', 'reason', 'product_id', 'action_id', 'work_reference', 'work_package_reference', 'progress_note', 'stage_reference', 'stage_status', 'transition_reason', 'approver', 'approval_record', 'approval_version', 'completed_by', 'completion_record', 'verified_capability', 'permission_record'],
+  WORK_ASSISTANT: ['operation', 'document_type', 'date', 'recipient', 'title', 'project_name', 'objective', 'description', 'owner', 'due_date', 'priority', 'status', 'decision', 'rationale', 'notes', 'attendee', 'content', 'tag', 'source_title', 'source_url', 'publisher', 'source_type', 'recipient', 'client_reference', 'consent_status', 'category', 'reason', 'product_id', 'action_id', 'work_reference', 'work_package_reference', 'progress_note', 'stage_reference', 'stage_status', 'transition_reason', 'approver', 'approval_record', 'approval_version', 'completed_by', 'completion_record', 'verified_capability', 'permission_record', 'deliverable_reference'],
   GOOGLE_ACCOUNT_STATUS: ['operation'],
   GOOGLE_ACCOUNT_CONNECT: ['operation'],
   GOOGLE_DRIVE: ['operation', 'query', 'file_name', 'folder_name'],
