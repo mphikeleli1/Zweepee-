@@ -201,6 +201,16 @@ const TOOL_DESCRIPTORS = Object.freeze([
     input: Object.freeze(['title', 'documentType', 'sections']),
     sideEffects: false,
     professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.evidence_report',
+    name: 'Evidence-to-report compiler',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Compile supplied evidence and report sections into a traceable draft with source register, evidence links and explicit gaps.',
+    input: Object.freeze(['title', 'documentType', 'sections', 'evidence']),
+    sideEffects: false,
+    professionalSignOff: false
   })
 ]);
 
@@ -279,6 +289,70 @@ export function createProfessionalNativeTools() {
           range: sorted[sorted.length - 1] - sorted[0],
           populationStandardDeviation: standardDeviation,
           provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.evidence_report') {
+        const title = typeof input.title === 'string' ? input.title.trim() : '';
+        const documentType = typeof input.documentType === 'string' ? input.documentType.trim() : 'PROFESSIONAL_REPORT';
+        const sections = input.sections;
+        const evidence = input.evidence;
+        if (!title || title.length > 180 || !/^[A-Z_]{2,40}$/.test(documentType) ||
+            !Array.isArray(sections) || sections.length < 1 || sections.length > 40 ||
+            !Array.isArray(evidence) || evidence.length > 100) {
+          return fail('PROFESSIONAL_EVIDENCE_REPORT_INPUT_INVALID');
+        }
+        if (sections.some((section) => !section || typeof section !== 'object' ||
+            Array.isArray(section) || typeof section.heading !== 'string' ||
+            !section.heading.trim() || section.heading.length > 160 ||
+            typeof section.content !== 'string' || !section.content.trim() ||
+            section.content.length > 6000 ||
+            (section.evidenceRefs !== undefined && (!Array.isArray(section.evidenceRefs) ||
+              section.evidenceRefs.some((ref) => typeof ref !== 'string' || !ref.trim() || ref.length > 100))))) {
+          return fail('PROFESSIONAL_EVIDENCE_REPORT_SECTION_INVALID');
+        }
+        if (evidence.some((item) => !item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(item.id) ||
+            typeof item.description !== 'string' || !item.description.trim() || item.description.length > 1000 ||
+            (item.reference !== undefined && (typeof item.reference !== 'string' || item.reference.length > 500)))) {
+          return fail('PROFESSIONAL_EVIDENCE_REPORT_EVIDENCE_INVALID');
+        }
+        if (new Set(evidence.map((item) => item.id)).size !== evidence.length) {
+          return fail('PROFESSIONAL_EVIDENCE_ID_DUPLICATE');
+        }
+        const evidenceIds = new Set(evidence.map((item) => item.id));
+        const referenced = new Set(sections.flatMap((section) => section.evidenceRefs || []));
+        const unresolved = [...referenced].filter((id) => !evidenceIds.has(id));
+        const unreferenced = evidence.filter((item) => !referenced.has(item.id)).map((item) => item.id);
+        const body = sections.map((section) =>
+          '## ' + section.heading.trim() + '\\n\\n' + section.content.trim() +
+          ((section.evidenceRefs || []).length
+            ? '\\n\\nEvidence references: ' + section.evidenceRefs.join(', ')
+            : '\\n\\nEvidence references: None supplied')
+        ).join('\\n\\n');
+        const sourceRegister = evidence.length
+          ? evidence.map((item) => '- **' + item.id + '** — ' + item.description.trim() +
+            (item.reference ? ' (' + item.reference + ')' : '') +
+            ' — verification: NOT_INDEPENDENTLY_VERIFIED').join('\\n')
+          : 'No evidence items supplied.';
+        const gapRegister = [
+          ...(unresolved.length ? ['Evidence references not found: ' + unresolved.join(', ')] : []),
+          ...(unreferenced.length ? ['Evidence not linked to a report section: ' + unreferenced.join(', ')] : []),
+          ...(!evidence.length ? ['No evidence was supplied.'] : [])
+        ];
+        const content = '# ' + title + '\\n\\n' + body +
+          '\\n\\n## Evidence register\\n\\n' + sourceRegister +
+          '\\n\\n## Evidence gaps and limitations\\n\\n' +
+          (gapRegister.length ? gapRegister.map((gap) => '- ' + gap).join('\\n') :
+            '- No missing or unlinked evidence references were detected by this structural check.') +
+          '\\n\\n**Review status:** Draft. Evidence has not been independently verified. This report is not a professional opinion, certification, approval or sign-off.';
+        if (content.length > 20000) return fail('PROFESSIONAL_EVIDENCE_REPORT_TOO_LONG');
+        return {
+          ok: true, toolId, toolVersion: 1, title, documentType, content,
+          sectionCount: sections.length, evidenceCount: evidence.length,
+          unresolvedEvidenceReferences: unresolved, unreferencedEvidenceIds: unreferenced,
+          gapCount: gapRegister.length, characterCount: content.length,
+          provenance: 'DETERMINISTIC_COMPILATION_OF_USER_SUPPLIED_SECTIONS_AND_EVIDENCE',
           professionalSignOff: false
         };
       }
