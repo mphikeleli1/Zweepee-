@@ -645,6 +645,26 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesJobLifecycleStore.respondToRequest(input);
     },
+    getTradesJobWorkHistory(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.getWorkHistory(input);
+    },
+    recordTradesJobProgress(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.recordWorkProgress(input);
+    },
+    attachTradesJobEvidence(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.attachWorkEvidence(input);
+    },
+    submitTradesJobCompletion(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.submitWorkCompletion(input);
+    },
+    reviewTradesJobCompletion(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobLifecycleStore.reviewWorkCompletion(input);
+    },
     withdrawTradesProviderListingConsent(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesProviderStore.withdrawPublicListingConsent(input.actorId);
