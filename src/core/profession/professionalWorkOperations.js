@@ -38,10 +38,20 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       activeProjects: projects.filter((x) => !['CLOSED', 'CANCELLED'].includes(x.status)).length,
       projects
     },
-    workProducts: products.slice(-20).map((x) => ({
-      productId: x.productId, version: x.version, title: x.title, type: x.type,
-      status: x.status, createdAt: x.createdAt
-    })),
+    workProducts: products.slice(-20).map((x) => {
+      const latestReview = list(record.qualityReviews)
+        .filter((review) => review.productId === x.productId && review.productVersion === x.version)
+        .slice(-1)[0] || null;
+      return {
+        productId: x.productId, version: x.version, title: x.title, type: x.type,
+        status: x.status, lifecycleStageId: x.lifecycleStageId,
+        workPackageId: x.workPackageId || null,
+        expectedDeliverable: x.expectedDeliverable || null,
+        deliverableReference: x.deliverableReference || null,
+        qualityReviewStatus: latestReview?.status || 'NOT_REVIEWED',
+        createdAt: x.createdAt
+      };
+    }),
     actions: { open: openActions.length, overdue: overdue.length, items: openActions.slice(0, 30) },
     decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
     research: { sourceCount: sources.length, sources: sources.slice(-20) },
