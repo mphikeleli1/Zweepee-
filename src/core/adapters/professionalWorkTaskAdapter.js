@@ -14,17 +14,17 @@ import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } fr
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
-      'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
+      'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
       'changeRequests', 'clientRecords']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
-      handovers: 'handoverId', practiceOperations: 'operationId',
+      handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
       changeRequests: 'changeId', clientRecords: 'clientRef', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
@@ -164,6 +164,43 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         let commandResult;
         const makeId = (prefix) => prefix + '-' + task.taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
         switch (action) {
+          case 'RUN_PROFESSIONAL_TOOL': {
+            const toolId = entity('tool_id');
+            let toolInput;
+            if (toolId === 'professional.calculator') {
+              toolInput = { expression: entity('expression') };
+            } else if (toolId === 'professional.unit_converter') {
+              const rawValue = entity('value');
+              toolInput = {
+                value: typeof rawValue === 'string' ? Number(rawValue.replace(/,/g, '')) : rawValue,
+                fromUnit: entity('from_unit'),
+                toUnit: entity('to_unit')
+              };
+            } else {
+              return fail('PROFESSIONAL_TOOL_NOT_FOUND');
+            }
+            if (!nativeTools || typeof nativeTools.run !== 'function') {
+              return fail('PROFESSIONAL_NATIVE_TOOLS_NOT_CONFIGURED');
+            }
+            const toolResult = nativeTools.run({ toolId, input: toolInput });
+            if (!toolResult.ok) return toolResult;
+            commandResult = await appendRegister({
+              actorId, taskId: input.taskId, expectedVersion: input.expectedVersion,
+              register: 'toolRuns',
+              entry: {
+                toolRunId: makeId('toolrun'), toolId,
+                toolVersion: toolResult.toolVersion, input: toolInput,
+                result: toolResult.result, dimension: toolResult.dimension || null,
+                provenance: toolResult.provenance,
+                status: 'COMPLETED', professionalSignOff: false
+              }, now
+            });
+            if (commandResult.ok) {
+              commandResult.outcome = 'PROFESSIONAL_NATIVE_TOOL_COMPLETED';
+              commandResult.toolResult = toolResult;
+            }
+            break;
+          }
           case 'SHOW_DASHBOARD':
             commandResult = await this.getOperatingDashboard(input);
             break;
