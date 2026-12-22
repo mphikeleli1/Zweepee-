@@ -135,3 +135,15 @@ Added `src/core/transport/mediaCustodyAdapter.js` as the provider-neutral DOCUME
 The adapter returns only the private store's item reference/metadata; it never returns provider URLs or public object URLs. Recovery looks up the original event binding and never blindly downloads or stores again after an uncertain write.
 
 **Not yet wired or production-ready:** the repository's existing encrypted Vault store provides private encrypted file storage but does not yet expose atomic `putOnce` / `findBySourceEvent` operations. The provider media download adapters and workflow-specific consent/purpose resolvers also remain to be implemented. Therefore this adapter is intentionally not registered in Core runtime and no existing client-document, candidate-CV or menu-image route has been changed. The next implementation step is the idempotent custody index over the existing encrypted Vault, followed by provider resolvers and workflow-specific consumers.
+
+### Media custody implementation update — 23 December 2026
+
+The shared custody foundation has progressed beyond the initial contract:
+
+- `src/vault/encryptedVaultStore.js` now supports optional source-event idempotency and encrypted custody metadata. Ordinary existing Vault writes retain their old SQL path and do not require migration 0093.
+- `migrations/0093_mrai_vault_media_source_event.sql` adds a nullable, unique per-owner source-event key. Existing Vault rows remain valid. This migration is source only and has not been applied.
+- `createVaultMediaCustodyStore()` in `src/core/transport/mediaCustodyAdapter.js` derives a keyed event identifier and binds each provider/event/actor to one encrypted Vault item. Replays return the same item; conflicting event reuse is rejected.
+- `src/whatsapp/greenApiMediaReferenceRegistry.js` provides a request-scoped opaque Green-API media reference, trusted-host validation, redirect rejection and bounded 10 MB streaming. Raw download URLs stay in the request-local registry and do not enter Core envelopes or durable records.
+- The custody adapter requires a verified sender fence before download and again before storage, explicit workflow purpose/category, event-bound consent evidence, strict file checks and lookup-only recovery after uncertain writes.
+
+**Still deliberately not connected to live routes:** Meta media resolution, each workflow's purpose/consent resolver, and the bridge registration are outstanding. No client-document, CV, or menu-image handler has been replaced. The Core database-isolation gate remains unchanged. Do not apply migration 0093 or enable the adapter until the provider and workflow bindings are complete and the migration is reviewed.
