@@ -576,3 +576,14 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 - No tests/builds were run. No migrations were applied and no deployment occurred.
 
 **Status: source correction committed; runtime behaviour remains unverified.**
+
+## Implementation correction: professional reminder dispatch status
+
+- Reconciled the professional reminder response with the existing Core D1 outbox, five-minute Worker cron and `dispatchProfessionalReminders()` implementation.
+- Enabling reminders now reports `AWAITING_SCHEDULED_DISPATCH`, not the inaccurate claim that automatic delivery is unconnected.
+- The response explicitly says dispatch depends on Core reminder delivery being enabled and does not claim a message was sent without a provider confirmation.
+- Disabling reminders reports `DISABLED`; inspecting a plan reports `PLAN_ONLY`.
+- This is a response/status correction, not evidence that the cron is configured or running in production. Migration `migrations/core/0007_mrai_professional_reminder_outbox.sql` remains unapplied unless separately confirmed.
+- No tests/builds were run; no migration or deployment occurred.
+
+**Status: source correction committed; scheduled delivery remains unverified in the deployed environment.**
