@@ -9,7 +9,7 @@ const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) 
 import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchKnowledge.js';
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
-  'projects', 'plans', 'actions', 'decisions', 'meetings', 'knowledge', 'lessons',
+  'projects', 'plans', 'actions', 'financialEntries', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
   'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
@@ -25,6 +25,27 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const products = list(record.workProducts);
   const sources = list(record.researchSources);
   const resources = list(record.resources);
+  const financialEntries = list(record.financialEntries);
+  const financialGroups = Object.values(financialEntries.reduce((groups, entry) => {
+    const key = [entry.currency, entry.period || 'PERIOD_UNSPECIFIED',
+      entry.projectReference || 'PROJECT_UNSPECIFIED', entry.category || 'CATEGORY_UNSPECIFIED'].join('|');
+    groups[key] = groups[key] || { currency: entry.currency, period: entry.period || null,
+      projectReference: entry.projectReference || null, category: entry.category || null,
+      budget: 0, actual: 0, commitments: 0, forecast: 0, counts: { budget: 0, actual: 0, commitments: 0, forecast: 0 } };
+    const group = groups[key];
+    if (entry.entryType === 'BUDGET') { group.budget += entry.amount; group.counts.budget += 1; }
+    if (entry.entryType === 'ACTUAL') { group.actual += entry.amount; group.counts.actual += 1; }
+    if (entry.entryType === 'COMMITMENT') { group.commitments += entry.amount; group.counts.commitments += 1; }
+    if (entry.entryType === 'FORECAST') { group.forecast += entry.amount; group.counts.forecast += 1; }
+    return groups;
+  }, {})).map((group) => ({
+    ...group,
+    actualVariance: group.counts.budget ? group.budget - group.actual : null,
+    committedBalance: group.counts.budget ? group.budget - group.actual - group.commitments : null,
+    forecastVariance: group.counts.budget && group.counts.forecast ? group.budget - group.forecast : null,
+    budgetStatus: !group.counts.budget ? 'NO_BUDGET_RECORDED' :
+      (group.actual + group.commitments > group.budget ? 'BUDGET_EXCEEDED_BY_ACTUALS_AND_COMMITMENTS' : 'WITHIN_RECORDED_BUDGET')
+  }));
   const resourceGroups = Object.values(resources.reduce((groups, item) => {
     const key = [item.name, item.period || 'PERIOD_UNSPECIFIED', item.unit || 'UNIT_UNSPECIFIED', item.currency || 'CURRENCY_UNSPECIFIED'].join('|');
     groups[key] = groups[key] || { name: item.name, period: item.period || null, unit: item.unit || null,
@@ -87,6 +108,25 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
       externalResourcesReserved: plan.externalResourcesReserved === true
     })),
+    financialControl: {
+      entries: financialEntries.slice(-100).map((entry) => ({
+        entryId: entry.entryId, entryType: entry.entryType, description: entry.description,
+        amount: entry.amount, currency: entry.currency, category: entry.category,
+        period: entry.period, projectReference: entry.projectReference,
+        counterparty: entry.counterparty, reference: entry.reference,
+        transactionStatus: entry.transactionStatus,
+        verificationStatus: entry.verificationStatus, recordedAt: entry.recordedAt
+      })),
+      summaries: financialGroups.slice(0, 100),
+      totals: {
+        budgetEntries: financialEntries.filter((x) => x.entryType === 'BUDGET').length,
+        actualEntries: financialEntries.filter((x) => x.entryType === 'ACTUAL').length,
+        commitmentEntries: financialEntries.filter((x) => x.entryType === 'COMMITMENT').length,
+        forecastEntries: financialEntries.filter((x) => x.entryType === 'FORECAST').length
+      },
+      verification: 'ALL_ENTRIES_USER_RECORDED_NOT_INDEPENDENTLY_VERIFIED',
+      externalAccountingConnected: false
+    },
     resources: {
       entries: resources.slice(-50).map((item) => ({
         resourceId: item.resourceId, name: item.name, resourceType: item.resourceType,
@@ -204,13 +244,15 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
       'Dependency readiness is derived only from recorded action IDs and statuses.',
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'Resource capacity and costs are user-supplied estimates and are not independently verified.',
+      'Financial actuals, budgets, commitments and forecasts are user-recorded inputs, not bank- or accounting-system verified transactions.',
+      'Financial comparisons are grouped by currency, period, project and category; unlike currencies and periods are never combined.',
       'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
       'A source is not verified merely because it is recorded.',
       'A draft is not approved, signed or delivered.',
