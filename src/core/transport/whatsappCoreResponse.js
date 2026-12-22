@@ -108,7 +108,15 @@ export function renderWhatsAppCoreOutcome(result) {
       const tool = result.result.toolResult;
       const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
       let summary;
-      if (tool.toolId === 'professional.research_compare') {
+      if (tool.toolId === 'professional.knowledge_synthesis') {
+        const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
+        summary = 'Professional knowledge atlas draft saved: ' + text(tool.title, 160) +
+          '. ' + tool.knowledgeCount + ' knowledge entries, ' + tool.sourceCount +
+          ' research sources and ' + tool.evidenceCount + ' evidence items included; ' +
+          tool.sharedTagCount + ' repeated recorded tags and ' + tool.gapCount + ' structural gaps.' +
+          (product ? ' Version ' + product.version + ' is in your professional work record.' : ' It is saved in your professional work record.') +
+          ' Original content and source status are preserved; nothing has been independently validated or approved.';
+      } else if (tool.toolId === 'professional.research_compare') {
         const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
         summary = 'Research comparison draft saved: ' + text(tool.title, 160) +
           '. ' + tool.sourceCount + ' saved sources compared; ' + tool.gapCount +
