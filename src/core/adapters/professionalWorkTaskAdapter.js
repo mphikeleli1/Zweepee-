@@ -141,7 +141,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           const index = packages.findIndex((item) => item.id === workPackageId);
           if (index < 0) throw new Error('WORK_PACKAGE_NOT_FOUND');
           const current = packages[index];
-          if (['APPROVED', 'COMPLETED'].includes(current.status)) throw new Error('WORK_PACKAGE_ALREADY_CLOSED');
+          if (['APPROVED', 'COMPLETED', 'READY_FOR_REVIEW'].includes(current.status)) throw new Error('WORK_PACKAGE_ALREADY_CLOSED_OR_IN_REVIEW');
+          if ((current.progressNotes || []).length >= 50 || (current.evidence || []).length >= 30) {
+            throw new Error('WORK_PACKAGE_RECORD_LIMIT_REACHED');
+          }
           packages[index] = {
             ...current,
             status: 'IN_PROGRESS',
