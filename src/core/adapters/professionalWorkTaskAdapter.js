@@ -21,12 +21,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -521,6 +521,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               constraints: entity('constraints'),
               risks: entity('risk_notes'),
               successCriteria: entity('success_criteria')
+            });
+            break;
+          case 'RECORD_CLIENT_INTERACTION':
+            commandResult = await this.recordClientInteraction({
+              ...input, interactionId: makeId('interaction'),
+              interactionType: (entity('interaction_type') || '').toUpperCase(),
+              channel: (entity('channel') || '').toUpperCase(),
+              direction: (entity('direction') || '').toUpperCase() || 'NOT_STATED',
+              clientReference: entity('client_reference') || null,
+              engagementId: entity('engagement_id') || null,
+              interactionDate: entity('interaction_date') || entity('date') || null,
+              summary: entity('summary') || entity('description') || entity('notes'),
+              outcome: entity('outcome') || null,
+              nextFollowUp: entity('next_follow_up') || null,
+              followUpDate: entity('follow_up_date') || entity('due_date') || null,
+              consentStatus: (entity('consent_status') || '').toUpperCase() || 'NOT_RECORDED'
             });
             break;
           case 'RECORD_BILLING':
@@ -1259,6 +1275,36 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordClientInteraction({ actorId, taskId, expectedVersion, interactionId,
+      interactionType, channel, direction = 'NOT_STATED', clientReference = null,
+      engagementId = null, interactionDate = null, summary, outcome = null,
+      nextFollowUp = null, followUpDate = null, consentStatus = 'NOT_RECORDED',
+      now = Date.now() } = {}) {
+      const types = ['CALL', 'EMAIL', 'WHATSAPP', 'MEETING', 'IN_PERSON', 'SERVICE_NOTE', 'OTHER'];
+      const channels = ['PHONE', 'EMAIL', 'WHATSAPP', 'VIDEO', 'IN_PERSON', 'OTHER', 'NOT_STATED'];
+      const directions = ['INBOUND', 'OUTBOUND', 'INTERNAL', 'NOT_STATED'];
+      const consents = ['NOT_RECORDED', 'CONSENTED', 'DECLINED', 'WITHDRAWN'];
+      const validDate = (value) => value == null ||
+        (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      const optional = [clientReference, engagementId, outcome, nextFollowUp];
+      if (typeof interactionId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(interactionId) ||
+          !types.includes(interactionType) || !channels.includes(channel) ||
+          !directions.includes(direction) || !consents.includes(consentStatus) ||
+          optional.some((value) => value != null && (typeof value !== 'string' || value.length > 1000)) ||
+          typeof summary !== 'string' || !summary.trim() || summary.length > 4000 ||
+          !validDate(interactionDate) || !validDate(followUpDate)) {
+        return fail('PROFESSIONAL_CLIENT_INTERACTION_INVALID');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'clientInteractions',
+        entry: { interactionId, interactionType, channel, direction, clientReference,
+          engagementId, interactionDate, summary: summary.trim(), outcome: outcome?.trim() || null,
+          nextFollowUp: nextFollowUp?.trim() || null, followUpDate: followUpDate || null,
+          consentStatus, status: 'USER_RECORDED',
+          provenance: 'USER_RECORDED_CLIENT_INTERACTION',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          messageSentBySystem: false, clientAgreementVerified: false }, now });
     },
 
     async recordBilling({ actorId, taskId, expectedVersion, recordId, billingType,
