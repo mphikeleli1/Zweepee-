@@ -135,7 +135,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       .bind(intent.phone_number,intent.source_version,intent.source_payload).first();
     const event = await workerDb.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
       WHERE provider=? AND message_id=? AND processing_token=? AND identity_verified=1
-        AND status IN ('PROCESSING','RECOVERY_REQUIRED') LIMIT 1`)
+        AND status='PROCESSING' LIMIT 1`)
       .bind(intent.provider,intent.message_id,intent.processing_token).first();
     if (!source || !event) return {ok:false,code:'CROSS_DB_SOURCE_OR_EVENT_NOT_RECOVERABLE',retrySafe:true};
     if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '')) {
