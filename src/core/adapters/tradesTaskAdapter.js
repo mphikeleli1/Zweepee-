@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,7 +359,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
               ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
@@ -435,7 +435,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             preparedActionRef = { kind: 'TRADES_JOB_CREW_ASSIGNED', jobId, assignmentId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_CREW_SUMMARY') {
             const crew = Array.isArray(work.task.preparedActionRef.resources)
-              ? work.task.preparedActionRef.resources.filter((item) => item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED')
+              ? work.task.preparedActionRef.resources.filter((item) => item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED' && String(item.resourceId || '').startsWith('trades-crew-'))
               : [];
             result = { ok: true, jobId, crew, count: crew.length, verificationStatus: 'USER_REPORTED_NOT_INDEPENDENTLY_VERIFIED', externalActionsPerformed: false };
             message = crew.length
@@ -444,6 +444,90 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 '. These are provider-entered internal assignments, not verified attendance or accepted subcontract agreements.'
               : 'No crew assignments are recorded for job ' + jobId + '.';
             preparedActionRef = { kind: 'TRADES_JOB_CREW_SUMMARY', jobId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_SCHEDULE_CREW') {
+            if (!professionalWork || typeof professionalWork.recordResource !== 'function') return fail('TRADES_PROFESSIONAL_RESOURCE_REGISTER_NOT_CONFIGURED');
+            const memberName = readEntity(task, ['resource_name', 'team_member', 'person_name']);
+            const workDate = readEntity(task, ['work_date', 'date']);
+            const startTime = readEntity(task, ['start_time', 'starts_at', 'time']);
+            const endTime = readEntity(task, ['end_time', 'ends_at']);
+            const assignmentId = readEntity(task, ['crew_assignment_id', 'assignment_id']);
+            const assignments = Array.isArray(work.task.preparedActionRef.resources)
+              ? work.task.preparedActionRef.resources.filter((item) =>
+                  item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED' &&
+                  String(item.resourceId || '').startsWith('trades-crew-'))
+              : [];
+            const matchingAssignments = assignments.filter((item) =>
+              assignmentId ? item.resourceId === assignmentId :
+                memberName && String(item.name || '').trim().toLocaleLowerCase() === memberName.toLocaleLowerCase());
+            if (!workDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(workDate) ||
+                !startTime || !/^\\d{2}:\\d{2}$/.test(startTime) ||
+                !endTime || !/^\\d{2}:\\d{2}$/.test(endTime) ||
+                matchingAssignments.length !== 1) {
+              return { ok: false, code: 'TRADES_CREW_SCHEDULE_DETAILS_REQUIRED',
+                message: matchingAssignments.length > 1
+                  ? 'More than one crew assignment matches that name. Give the exact crew assignment reference.'
+                  : 'Give the exact assigned crew member, work date, start time and end time. The person must already be assigned to this job. Nothing has been scheduled.' };
+            }
+            const startMs = Date.parse(workDate + 'T' + startTime + ':00+02:00');
+            const endMs = Date.parse(workDate + 'T' + endTime + ':00+02:00');
+            const nowMs = Number(now);
+            if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isFinite(nowMs) ||
+                startMs <= nowMs || endMs <= startMs || endMs - startMs > 12 * 60 * 60 * 1000) {
+              return { ok: false, code: 'TRADES_CREW_SCHEDULE_TIME_INVALID',
+                message: 'The shift must be in the future, end after it starts, and be no longer than 12 hours. Nothing has been scheduled.' };
+            }
+            const startIso = new Date(startMs).toISOString().replace('Z', '+02:00');
+            const endIso = new Date(endMs).toISOString().replace('Z', '+02:00');
+            const period = startIso + '/' + endIso;
+            const member = matchingAssignments[0];
+            const scheduledShifts = (work.task.preparedActionRef.resources || []).filter((item) =>
+              item.resourceId && String(item.resourceId).startsWith('trades-shift-') &&
+              String(item.notes || '').includes('assignmentId=' + member.resourceId));
+            const overlap = scheduledShifts.some((item) => {
+              const parts = String(item.period || '').split('/');
+              const priorStart = Date.parse(parts[0]), priorEnd = Date.parse(parts[1]);
+              return Number.isFinite(priorStart) && Number.isFinite(priorEnd) &&
+                priorStart < endMs && priorEnd > startMs;
+            });
+            if (overlap) return { ok: false, code: 'TRADES_CREW_SHIFT_OVERLAP',
+              message: 'That crew member already has an overlapping shift recorded in this Professional Work workspace. Nothing has been scheduled.' };
+            const durationHours = (endMs - startMs) / 3600000;
+            const shiftId = 'trades-shift-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const savedShift = await professionalWork.recordResource({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              resourceId: shiftId, name: member.name, resourceType: 'PERSON',
+              projectReference: jobId, relatedReference: jobId, role: member.role || 'Crew member',
+              responsibility: member.responsibility || null, assignmentStatus: 'ASSIGNED',
+              assignmentType: member.assignmentType, period, allocated: durationHours, unit: 'hours',
+              notes: 'TRADES_CREW_SHIFT; assignmentId=' + member.resourceId +
+                '; South Africa time (UTC+02:00). Internal plan only; availability and attendance are not verified.'
+            });
+            if (!savedShift.ok) return savedShift;
+            result = { ok: true, shift: savedShift.entry, assignmentId: member.resourceId,
+              jobId, durationHours, timezone: 'Africa/Johannesburg', availabilityVerified: false,
+              attendanceVerified: false, externalActionsPerformed: false };
+            message = 'Scheduled ' + member.name + ' for job ' + jobId + ' on ' + workDate +
+              ' from ' + startTime + ' to ' + endTime + ' South African time (' +
+              durationHours + ' hours). This is an internal work plan only; live availability, acceptance and attendance are not confirmed.';
+            preparedActionRef = { kind: 'TRADES_JOB_CREW_SHIFT_SCHEDULED', jobId,
+              assignmentId: member.resourceId, shiftId, workstreamTaskId: work.task.taskId,
+              externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_CREW_SCHEDULE_SUMMARY') {
+            const shifts = Array.isArray(work.task.preparedActionRef.resources)
+              ? work.task.preparedActionRef.resources.filter((item) =>
+                  item.relatedReference === jobId && String(item.resourceId || '').startsWith('trades-shift-'))
+              : [];
+            result = { ok: true, jobId, shifts, count: shifts.length,
+              timezone: 'Africa/Johannesburg', availabilityVerified: false,
+              attendanceVerified: false, externalActionsPerformed: false };
+            message = shifts.length
+              ? 'Internal crew schedule for job ' + jobId + ': ' + shifts.map((item) =>
+                  item.name + ' — ' + String(item.period || '').replace('/', ' to ') +
+                  ' (' + (item.allocated || 0) + ' hours)').join('; ') +
+                '. Times are South African time. This plan does not confirm live availability or attendance.'
+              : 'No crew shifts are scheduled for job ' + jobId + '.';
+            preparedActionRef = { kind: 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', jobId,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
             if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
             const workDate = readEntity(task, ['work_date', 'date']);
