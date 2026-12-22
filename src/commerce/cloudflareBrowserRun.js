@@ -254,8 +254,17 @@ export class CloudflareBrowserRunBridge {
         const requestedUrl = __URL__;
         const expectedHost = __HOST__;
         const expectedName = __BRAND__.toLowerCase();
-        const expectedArea = __AREA__.toLowerCase();
-        const expectedBranch = __BRANCH__.toLowerCase();
+        const normaliseLocality = value => String(value || '').normalize('NFKD')
+          .replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+        // A combined "suburb, city" request is anchored to its most-specific
+        // locality, consistent with the shared server-side locality matcher.
+        const expectedArea = normaliseLocality(__AREA__.split(',')[0]);
+        const expectedBranch = normaliseLocality(__BRANCH__);
+        const containsLocality = (value, locality) => {
+          const text = ' ' + normaliseLocality(value) + ' ';
+          return Boolean(locality) && text.includes(' ' + locality + ' ');
+        };
         await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
         const finalUrl = new URL(page.url());
         if (finalUrl.protocol !== 'https:' ||
@@ -268,7 +277,7 @@ export class CloudflareBrowserRunBridge {
         if (expectedName && !pageText.includes(expectedName)) {
           return { ok: false, code: 'BUSINESS_IDENTITY_NOT_VISIBLE_ON_ORDERING_PAGE' };
         }
-        if (expectedArea && !pageText.includes(expectedArea)) {
+        if (expectedArea && !containsLocality(pageText, expectedArea)) {
           return { ok: false, code: 'SELECTED_BRANCH_AREA_NOT_VISIBLE_ON_PAGE' };
         }
         if (!/(click\\s*(and|&)\\s*collect|collection|collect\\s*(in|at)|pick\\s*up)/i.test(bodyText)) {
@@ -301,9 +310,8 @@ export class CloudflareBrowserRunBridge {
           id: String(location.branchCode || location.identifier || location['@id'] || '').trim()
         })).filter(location => location.name && location.address);
         const matchedBranch = branchRecords.find(location =>
-          (!expectedBranch || location.name.toLowerCase() === expectedBranch) &&
-          (location.address.toLowerCase().includes(expectedArea) ||
-            (location.name.toLowerCase().includes(expectedArea) && pageText.includes(expectedArea)))
+          (!expectedBranch || normaliseLocality(location.name) === expectedBranch) &&
+          containsLocality(location.address, expectedArea)
         );
         if (!matchedBranch) return { ok: false, code: 'EXACT_BRANCH_ADDRESS_NOT_VERIFIED' };
         const items = [];
