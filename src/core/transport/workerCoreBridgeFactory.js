@@ -177,6 +177,21 @@ export function createWorkerCoreBridge({
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
     },
+    async prepareAndSendTaskApproval(input = {}) {
+      if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+        return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
+      }
+      const { actorId, taskId, recipient } = input;
+      if (recipient !== senderPhoneNumber) return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      const prepared = await runtime.prepareTaskAction(input);
+      if (!prepared?.ok) return prepared;
+      const delivered = await this.sendTaskApprovalButton({ actorId, taskId, recipient });
+      return delivered.ok
+        ? { ...prepared, approvalDelivery: delivered }
+        : { ok: false, code: delivered.code, retrySafe: delivered.retrySafe === true, prepared };
+    },
     async sendTaskApprovalButton({ actorId, taskId, recipient } = {}) {
       if (previewOnly || typeof sendInteractiveApproval !== 'function') {
         return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
