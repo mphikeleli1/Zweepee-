@@ -327,8 +327,7 @@ export function createPublicClickCollectTaskAdapter({
         const question = journey.currentQuestion;
         if (!question) return fail('CLICK_COLLECT_ACTIVE_QUESTION_MISSING', { retrySafe: true });
         if (taskResult.task.status === 'WAITING_FOR_USER_INPUT' &&
-            taskResult.task.pendingQuestion?.questionId === question.questionId &&
-            taskResult.task.pendingQuestion?.text === question.text) {
+            JSON.stringify(taskResult.task.pendingQuestion) === JSON.stringify(question)) {
           return { ok: true, outcome: 'CLICK_COLLECT_TASK_STATE_ALREADY_SYNCED', task: taskResult.task, replay: true };
         }
         if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(taskResult.task.status)) {
