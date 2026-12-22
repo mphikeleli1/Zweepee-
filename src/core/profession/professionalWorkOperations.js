@@ -57,12 +57,24 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
     research: { sourceCount: sources.length, sources: sources.slice(-20) },
     meetings: latestMeeting,
-    handovers: list(record.handovers, 10).map((item) => ({
-      handoverId: item.handoverId, recipient: item.recipient, productId: item.productId,
-      productVersion: item.productVersion, qualityReviewStatus: item.qualityReviewStatus,
-      professionalReviewStatus: item.professionalReviewStatus, approvalStatus: item.approvalStatus,
-      deliveryStatus: item.deliveryStatus, status: item.status
-    })),
+    handovers: list(record.handovers, 10).map((item) => {
+      const product = products.filter((candidate) =>
+        candidate.productId === item.productId && candidate.version === item.productVersion).slice(-1)[0];
+      const qualityReview = list(record.qualityReviews).filter((review) =>
+        review.productId === item.productId && review.productVersion === item.productVersion).slice(-1)[0] || null;
+      const professionalReview = list(record.professionalReviews).filter((review) =>
+        review.productId === item.productId && review.productVersion === item.productVersion).slice(-1)[0] || null;
+      return {
+        handoverId: item.handoverId, recipient: item.recipient, productId: item.productId,
+        productVersion: item.productVersion, productExists: Boolean(product),
+        qualityReviewStatus: qualityReview?.status || 'NOT_REVIEWED',
+        professionalReviewStatus: professionalReview?.status || 'NOT_REQUESTED',
+        reviewerIdentityStatus: professionalReview?.reviewerIdentityStatus || 'NOT_VERIFIED',
+        reviewerCompetenceStatus: professionalReview?.reviewerCompetenceStatus || 'NOT_VERIFIED',
+        approvalStatus: 'NOT_APPROVED', deliveryStatus: 'NOT_DELIVERED',
+        deliveryBlocked: true, status: item.status
+      };
+    }),
     professionalReviews: list(record.professionalReviews, 30),
     knowledge: list(record.knowledge, 30),
     practiceOperations: list(record.practiceOperations, 30),
