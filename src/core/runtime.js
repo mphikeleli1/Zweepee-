@@ -242,13 +242,40 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       providerReceipt: invoked.providerReceipt || null
     };
   };
+  const searchTradesSuppliers = async ({ actorId, query, location, currency = 'ZAR', limit = 12,
+    providerId = null, toolId = null } = {}) => {
+    const discovery = await professionalToolRegistry.list({ actorId });
+    if (!discovery.ok) return discovery;
+    let candidates = discovery.tools.filter((item) =>
+      item.kind === 'CONNECTED_EXTERNAL' && item.category === 'SUPPLIER' &&
+      item.readOnly === true && item.requiresApproval === false);
+    if (providerId) candidates = candidates.filter((item) => item.providerId === providerId);
+    if (toolId) candidates = candidates.filter((item) => item.toolId === toolId);
+    if (candidates.length !== 1) return {
+      ok: false, code: candidates.length
+        ? 'TRADES_SUPPLIER_SOURCE_SELECTION_REQUIRED'
+        : 'TRADES_SUPPLIER_DISCOVERY_NOT_CONNECTED',
+      sideEffects: false
+    };
+    const selected = candidates[0];
+    const invoked = await professionalToolRegistry.run({
+      actorId, providerId: selected.providerId, toolId: selected.toolId,
+      input: { query, location, currency, limit }
+    });
+    if (!invoked.ok) return invoked;
+    if (!invoked.result || !Array.isArray(invoked.result.results)) {
+      return { ok: false, code: 'TRADES_SUPPLIER_SOURCE_RESULT_INVALID', sideEffects: false };
+    }
+    return { ok: true, providerId: selected.providerId, toolId: selected.toolId,
+      results: invoked.result.results.slice(0, limit), providerReceipt: invoked.providerReceipt || null };
+  };
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
     professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer,
     professionalClientIntakeTokenStore, professionalClientWhatsAppIdentityStore, professionalProfiles
   });
   const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore,
-    jobStore: tradesJobStore, jobLifecycleStore: tradesJobLifecycleStore, professionalWork });
+    jobStore: tradesJobStore, jobLifecycleStore: tradesJobLifecycleStore, professionalWork, supplierDiscovery: { search: searchTradesSuppliers } });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
