@@ -234,6 +234,7 @@ export function createCoreMediaCustodyAdapter({
         provider, eventId, actorId,
         mediaType: content.type,
         purpose: purpose.purpose,
+        category: String(purpose.category).toUpperCase(),
         workflowRef: clean(purpose.workflowRef, 180) || null,
         consentId: consent.consentId,
         fileName, contentType: mimeType, bytes
