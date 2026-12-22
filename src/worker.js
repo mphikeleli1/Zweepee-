@@ -1916,8 +1916,8 @@ const worker = {
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
         // Explicit preview-only Core cutover probe. Production cannot enter this
-        // branch: both environment markers are mandatory, and any failure stops
-        // here rather than falling through to a legacy handler.
+        // branch: the preview environment, handoff opt-in and no-side-effects
+        // markers are mandatory; any failure stops without legacy fallback.
         if (env?.APP_ENV === 'preview' &&
             env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
             !buttonPayload && !locationObj && incomingForIntent.length > 0) {
