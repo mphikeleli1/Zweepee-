@@ -57,3 +57,8 @@ This is **not database isolation**. The Core runtime correctly refuses to treat 
 Cloudflare provisioning is intentionally a later manual step. Once the separate D1 database exists, update only the `CORE_DB` binding with its real database name and ID. Keep `DB` unchanged. Then apply the ordered `migrations/core/` chain to the new database and verify its schema and foreign keys. Do not point the root `migrations/` chain at the new Core database.
 
 The source-level architecture audit now reports the database-isolation state as one of `CORE_DB_NOT_CONFIGURED`, `CORE_DB_ALIASES_WORKER_DB`, or `SEPARATE_DATABASES_CONFIGURED`. This is a static configuration check, not proof of Cloudflare's deployed bindings. Until a distinct database is provisioned, configured and verified, Core 2.0 remains **not ready for production cutover**.
+
+
+## Repository migration rehearsal
+
+`scripts/validate-migrations.sh` now replays the Worker migration chain against one disposable SQLite database and the isolated `migrations/core/` chain against a second, independent disposable database. It checks the required Core tables and runs `PRAGMA foreign_key_check` on both. This is a repository-level SQLite rehearsal only; it does not apply migrations to Cloudflare D1 or prove the deployed D1 ledger/schema.
