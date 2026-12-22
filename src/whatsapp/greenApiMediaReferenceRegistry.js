@@ -58,8 +58,9 @@ function trustedMediaUrl(value) {
   return url;
 }
 
-export function createGreenApiMediaReferenceRegistry({ fetchImpl = globalThis.fetch, maxBytes = MAX_BYTES } = {}) {
-  if (typeof fetchImpl !== 'function' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_BYTES) {
+export function createGreenApiMediaReferenceRegistry({ fetchImpl = globalThis.fetch, maxBytes = MAX_BYTES, timeoutMs = 12000 } = {}) {
+  if (typeof fetchImpl !== 'function' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_BYTES ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000) {
     throw new TypeError('GREEN_API_MEDIA_RESOLVER_CONFIGURATION_INVALID');
   }
   const references = new Map();
@@ -83,7 +84,16 @@ export function createGreenApiMediaReferenceRegistry({ fetchImpl = globalThis.fe
         !['DOCUMENT', 'IMAGE'].includes(expectedType)) {
       return { ok: false, code: 'GREEN_API_MEDIA_REFERENCE_NOT_FOUND' };
     }
-    const response = await fetchImpl(saved.url, { redirect: 'error' });
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer;
+    let response;
+    try {
+      const request = fetchImpl(saved.url, { redirect: 'error', ...(controller ? { signal: controller.signal } : {}) });
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => { try { controller?.abort(); } catch {} reject(new Error('GREEN_API_MEDIA_TIMEOUT')); }, timeoutMs);
+      });
+      response = await Promise.race([request, timeout]);
+    } finally { if (timer) clearTimeout(timer); }
     if (!response?.ok) return { ok: false, code: 'GREEN_API_MEDIA_DOWNLOAD_FAILED' };
     const bytes = await readBytesLimited(response, maxBytes);
     if (!bytes?.length) return { ok: false, code: 'GREEN_API_MEDIA_SIZE_OR_READ_INVALID' };
