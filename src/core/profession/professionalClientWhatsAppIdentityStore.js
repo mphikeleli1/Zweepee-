@@ -220,6 +220,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
         const relationships = (result?.results || []).map(row => ({
           ...row,
           memberRole: row.member_role,
+          memberId: row.phone_hash,
           permissions: rolePermissions(row.member_role)
         }));
         return { ok:true, relationships, requiresSelection:relationships.length > 1 };
