@@ -1,0 +1,110 @@
+/**
+ * Shared operating layer for professional projects, practices and teams.
+ * All entries are user-supplied records. This module never invents dates,
+ * approvals, source validity, professional conclusions or external completion.
+ */
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const cleanText = (v, max = 2000) => typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) : [];
+
+export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
+  'projects', 'actions', 'decisions', 'meetings', 'knowledge',
+  'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
+  'changeRequests', 'clientRecords'
+]);
+
+export function buildProfessionalOperatingDashboard(record = {}) {
+  if (!isRecord(record) || record.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
+    return { ok: false, code: 'PROFESSIONAL_WORK_RECORD_INVALID' };
+  }
+  const work = record.workSystem || {};
+  const actions = list(record.actions);
+  const projects = list(record.projects);
+  const decisions = list(record.decisions);
+  const products = list(record.workProducts);
+  const sources = list(record.researchSources);
+  const openActions = actions.filter((x) => !['DONE', 'CANCELLED'].includes(x.status));
+  const overdue = openActions.filter((x) => Number.isFinite(x.dueAt) && x.dueAt < Date.now());
+  const unresolvedDecisions = decisions.filter((x) => !['DECIDED', 'WITHDRAWN'].includes(x.status));
+  const latestReview = list(record.qualityReviews, 1)[0] || null;
+  const latestMeeting = list(record.meetings, 1)[0] || null;
+  return {
+    ok: true,
+    schemaVersion: 1,
+    taskId: record.taskId,
+    profession: work.profession || null,
+    task: work.task?.summary || null,
+    portfolio: {
+      activeProjects: projects.filter((x) => !['CLOSED', 'CANCELLED'].includes(x.status)).length,
+      projects
+    },
+    workProducts: products.slice(-20).map((x) => ({
+      productId: x.productId, version: x.version, title: x.title, type: x.type,
+      status: x.status, createdAt: x.createdAt
+    })),
+    actions: { open: openActions.length, overdue: overdue.length, items: openActions.slice(0, 30) },
+    decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
+    research: { sourceCount: sources.length, sources: sources.slice(-20) },
+    meetings: latestMeeting,
+    handovers: list(record.handovers, 10),
+    knowledge: list(record.knowledge, 30),
+    practiceOperations: list(record.practiceOperations, 30),
+    latestQualityReview: latestReview,
+    risks: list(work.riskRegister, 20),
+    blockers: (Array.isArray(work.workPackages) ? work.workPackages : [])
+      .filter((x) => x.status === 'BLOCKED' || x.blocked === true)
+      .map((x) => ({ workPackageId: x.id, issue: x.blocker || x.instruction })),
+    counts: {
+      products: products.length, sources: sources.length,
+      actions: actions.length, decisions: decisions.length
+    },
+    dataLimitations: [
+      'Deadlines and overdue labels use only explicitly recorded due dates.',
+      'A source is not verified merely because it is recorded.',
+      'A draft is not approved, signed or delivered.',
+      'A meeting note or handover does not create commitments for other people.',
+      'This dashboard does not establish legal, regulatory or professional compliance.'
+    ]
+  };
+}
+
+export function reviewProfessionalWorkProduct(product, requirements = {}) {
+  if (!isRecord(product) || typeof product.content !== 'string') {
+    return { ok: false, code: 'WORK_PRODUCT_INVALID' };
+  }
+  const content = product.content.trim();
+  const findings = [];
+  if (!cleanText(product.title, 180)) findings.push({ severity: 'BLOCKER', code: 'TITLE_MISSING', detail: 'Give this work product a clear title.' });
+  if (content.length < 80) findings.push({ severity: 'WARNING', code: 'CONTENT_TOO_SHORT_TO_REVIEW', detail: 'The draft is very short; check whether it is complete.' });
+  const criteria = Array.isArray(requirements.acceptanceCriteria) ? requirements.acceptanceCriteria : [];
+  for (const criterion of criteria.slice(0, 40)) {
+    if (typeof criterion !== 'string' || !criterion.trim()) continue;
+    const terms = criterion.toLocaleLowerCase().split(/\s+/).filter((w) => w.length > 4).slice(0, 5);
+    if (terms.length && !terms.some((term) => content.toLocaleLowerCase().includes(term))) {
+      findings.push({ severity: 'REVIEW', code: 'ACCEPTANCE_CRITERION_NOT_OBVIOUS', detail: criterion });
+    }
+  }
+  const evidence = Array.isArray(product.evidence) ? product.evidence : [];
+  if (requirements.evidenceRequired === true && evidence.length === 0) {
+    findings.push({ severity: 'BLOCKER', code: 'EVIDENCE_MISSING', detail: 'Required supporting evidence has not been attached.' });
+  }
+  const hasUncertaintyLanguage = /\b(assum|estimate|unknown|unverified|not confirmed|to be confirmed)\b/i.test(content);
+  return {
+    ok: true,
+    status: findings.some((x) => x.severity === 'BLOCKER') ? 'REVIEW_BLOCKED'
+      : findings.length ? 'REVIEW_REQUIRED' : 'NO_OBVIOUS_ISSUES_FOUND',
+    findings,
+    checks: {
+      titlePresent: Boolean(cleanText(product.title, 180)),
+      contentLength: content.length,
+      evidenceCount: evidence.length,
+      uncertaintyExplicitlyMentioned: hasUncertaintyLanguage,
+      acceptanceCriteriaChecked: criteria.length
+    },
+    limitations: [
+      'This is a structural completeness check, not a fact check or professional certification.',
+      'It does not verify calculations, source authenticity, current standards or legal compliance.',
+      'A competent human reviewer must perform the required substantive review.'
+    ]
+  };
+}
