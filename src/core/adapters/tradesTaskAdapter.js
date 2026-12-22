@@ -50,6 +50,7 @@ const PROVIDER_QUESTIONS = Object.freeze([
   { key: 'serviceAreas', text: 'Which suburbs or towns do you serve? List the areas.', maxLength: 600 },
   { key: 'experience', text: 'Briefly describe your experience and the type of work you take on.', maxLength: 500 },
   { key: 'credentialClaims', text: 'List relevant qualifications, registrations, licences or insurance you hold. Say “none” if none apply; we will not treat claims as verified.', maxLength: 600 },
+  { key: 'authorityCredentials', text: 'If you have an official trade registration, give the issuing body, registration number and registered work scope/designation (for example SAQCC Gas registration number and gas category). If you have none, say “none”. Do not send your ID number.', maxLength: 400 },
   { key: 'publicListingConsent', text: 'Do you explicitly agree to have your business name, trade and service areas listed publicly after verification? Reply yes or no.', maxLength: 12 }
 ]);
 const providerQuestionFor = (index) => {
@@ -199,6 +200,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           serviceAreas: readEntityValues(task, ['service_area', 'location', 'areas_served']),
           experience: entity(['experience']),
           credentialClaims: readEntityValues(task, ['qualification', 'registration', 'licence', 'license', 'insurance']),
+          authorityCredentials: entity(['authority_credentials', 'registration_details', 'registration_number']),
           publicListingConsent: entity(['public_listing_consent', 'consent'])
         };
         const index = PROVIDER_QUESTIONS.findIndex((item) => !clean(data[item.key], item.maxLength) ||
@@ -328,6 +330,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         serviceAreas: parseProviderList(data.serviceAreas),
         experience: clean(data.experience, 500),
         credentialClaims: parseProviderList(data.credentialClaims),
+        authorityCredentials: clean(data.authorityCredentials, 400),
         publicListingConsent: true
       });
       if (!registered.ok) return registered;
