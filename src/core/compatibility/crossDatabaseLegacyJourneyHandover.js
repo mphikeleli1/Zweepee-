@@ -254,6 +254,37 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     return guardedWorkerDb.prepare('SELECT intent_id,actor_id,phone_number,provider,message_id,source_version,source_hash,core_journey_id,status,receipt_hash,created_at,updated_at FROM core_v2_legacy_handover_intents WHERE intent_id=? LIMIT 1')
       .bind(intentId).first();
   }
+  async function listRecoverable({ phoneNumber, limit = 10 } = {}) {
+    if (!PHONE.test(phoneNumber || '') || !Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+      return { ok:false, code:'CROSS_DB_RECOVERY_QUERY_INVALID', intents:[] };
+    }
+    try {
+      await assertWriteOwnership();
+      const result = await guardedWorkerDb.prepare(`SELECT intent_id,actor_id,phone_number,provider,message_id,status,updated_at
+        FROM core_v2_legacy_handover_intents
+        WHERE phone_number=? AND status IN ('PREPARED','CORE_COMMITTED')
+        ORDER BY created_at ASC LIMIT ?`).bind(phoneNumber,limit).all();
+      return { ok:true, intents:Array.isArray(result?.results) ? result.results : [] };
+    } catch (_) {
+      return { ok:false, code:'CROSS_DB_RECOVERY_QUERY_FAILED', retrySafe:true, intents:[] };
+    }
+  }
+  async function recoverPending({ phoneNumber, now, limit = 10 } = {}) {
+    if (!timeOk(now)) return { ok:false, code:'CROSS_DB_RECOVERY_TIME_INVALID', recovered:[], pending:[] };
+    const listed = await listRecoverable({ phoneNumber, limit });
+    if (!listed.ok) return { ...listed, recovered:[], pending:[] };
+    const recovered = [];
+    const pending = [];
+    for (const intent of listed.intents) {
+      const result = await recover(intent.intent_id, now);
+      (result.ok && result.status === 'COMPLETED' ? recovered : pending).push({
+        intentId:intent.intent_id,
+        status:result.status || intent.status,
+        code:result.code || null
+      });
+    }
+    return { ok:pending.length===0, recovered, pending };
+  }
   async function recover(intentId, now) {
     const existing = await inspect(intentId);
     if (!existing) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
@@ -262,5 +293,5 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     if (!receipt.ok) return receipt;
     return finalize({intentId}, now);
   }
-  return Object.freeze({prepare,commitCore,finalize,inspect,recover});
+  return Object.freeze({prepare,commitCore,finalize,inspect,listRecoverable,recover,recoverPending});
 }
