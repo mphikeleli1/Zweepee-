@@ -57,7 +57,9 @@ export function createUniversalMerchantCheckoutCoordinator({
     try {
       result = await merchantAdapter.lookupOrder({
         idempotencyKey, merchantId: order.merchant_id || null,
-        merchantName: order.merchant_name, orderId
+        merchantName: order.merchant_name, orderId,
+        fulfilmentMethod: order.fulfilment_method,
+        deliveryAddress: order.delivery_address || null
       });
     } catch (_) {
       return fail('MERCHANT_ORDER_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' });
@@ -73,7 +75,9 @@ export function createUniversalMerchantCheckoutCoordinator({
           idempotencyKey, orderId, merchantId: order.merchant_id || null,
           merchantName: order.merchant_name, merchantCategory: order.merchant_category,
           branchId: order.branch_id || null, branchName: order.branch_name || null,
+          fulfilmentMethod: order.fulfilment_method,
           collectionAddress: order.collection_address,
+          deliveryAddress: order.delivery_address || null,
           basket: JSON.parse(order.basket_json),
           goodsSubtotalCents: order.goods_subtotal_cents,
           currency: order.currency
