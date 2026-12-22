@@ -257,6 +257,9 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
     async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
       if (!actorId || !journeyId) return fail('EMPLOYMENT_RECONCILIATION_IDENTITY_REQUIRED');
       const current = await getJourney(journeyStore, actorId, journeyId);
+      if (current.ok && ['employment.application_pack', 'employment.application_pack_correction'].includes(current.journey.data?.adapter)) {
+        return applicationPacks.reconcile({ actorId, journeyId, now });
+      }
       if (!current.ok) return current;
       if (current.journey.capability !== 'employment.candidate' ||
           current.journey.data?.adapter !== 'employment.job_seeker_onboarding') {
