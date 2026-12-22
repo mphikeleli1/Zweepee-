@@ -322,7 +322,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           message = 'Your choice of ' + (matches[0].businessName || 'the selected provider') +
             ' is recorded. Verification route: ' + (matches[0].verificationRoute || 'not recorded') +
             (matches[0].verificationAuthorityId ? ' (' + matches[0].verificationAuthorityId + ')' : '') +
-            '. The provider has not yet accepted, and no message has been sent. This is not a booking.';
+            '. The provider has not yet accepted and this is not a booking. A separate notice may be queued only through the verified notification path.';
           preparedActionRef = { kind: 'TRADES_JOB_PROVIDER_SELECTION', jobId: job.jobId,
             providerActorId: matches[0].providerId, lifecycleStatus: result.job.status,
             externalActionsPerformed: false };
@@ -380,7 +380,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if (!result.ok) return result;
           message = 'Evidence description recorded for job ' + requested +
             (reference ? '. The supplied reference was saved but not fetched or verified.' : '.') +
-            ' No file was uploaded and the customer has not been notified.';
+            ' No file was uploaded. Any customer notice is handled separately through the verified notification outbox.';
           preparedActionRef = { kind: 'TRADES_JOB_EVIDENCE', jobId: requested,
             eventId: 'trades-evidence:' + task.taskId, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_SUBMIT_COMPLETION') {
@@ -395,7 +395,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             summary, eventId: 'trades-completion-submit:' + task.taskId, expectedVersion: owned.job.version });
           if (!result.ok) return result;
           message = 'Completion ' + result.completion.completionId + ' submitted for job ' + requested +
-            '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
+            '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; any notice is queued separately only for a currently verified recipient.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_CREATE_HANDOVER', 'TRADES_JOB_RECORD_FOLLOWUP', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
@@ -1545,7 +1545,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if (!result.ok) return result;
           message = 'Your appointment proposal ' + result.appointment.appointmentId + ' is saved for job ' +
             requested + ' at ' + result.appointment.startsAt + ' to ' + result.appointment.endsAt +
-            '. The customer must confirm it. No calendar event or WhatsApp message has been created.';
+            '. The customer must confirm it. No calendar event was created; any notice is queued separately only for a verified recipient.';
           preparedActionRef = { kind: 'TRADES_APPOINTMENT_PROPOSAL', jobId: requested,
             appointmentId: result.appointment.appointmentId, appointmentStatus: result.appointment.status,
             externalActionsPerformed: false };
@@ -1571,7 +1571,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             reason: readEntity(task, ['reason', 'cancellation_reason']) || null });
           if (!result.ok) return result;
           message = decision === 'CONFIRM'
-            ? 'You confirmed appointment ' + appointmentId + '. Job ' + requested + ' is now booked in mrAI. No external calendar event, WhatsApp message or payment was created.'
+            ? 'You confirmed appointment ' + appointmentId + '. Job ' + requested + ' is now booked in mrAI. No external calendar event or payment was created; any provider notice is queued separately only for a verified recipient.'
             : decision === 'CANCEL'
               ? 'You cancelled confirmed appointment ' + appointmentId + '. The accepted quote remains active and the provider may propose a new time. No external calendar event or message was changed or sent.'
               : 'You declined appointment ' + appointmentId + '. The accepted quote remains in place; the provider may propose another time.';
@@ -1618,8 +1618,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             jobId: job.jobId, decision, expectedVersion: job.version });
           if (!result.ok) return result;
           message = decision === 'ACCEPT'
-            ? 'You accepted this customer enquiry. The customer has not been notified by an external message, no quote has been agreed and no booking has been made.'
-            : 'You declined this customer enquiry. No external message has been sent.';
+            ? 'You accepted this customer enquiry. No quote has been agreed and no booking has been made; a separate verified notification step may queue a notice.'
+            : 'You declined this customer enquiry. A separate verified notification step may queue a notice.';
           preparedActionRef = { kind: 'TRADES_PROVIDER_JOB_RESPONSE', jobId: job.jobId,
             decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         }
@@ -2075,7 +2075,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         ? { ok: true, outcome: submittedQuote ? 'TRADES_JOB_QUOTE_SUBMITTED' : 'TRADES_QUOTE_DRAFT_PREPARED',
             task: saved.task, quote: prepared, job: submittedQuote?.job || null, journey,
             message: submittedQuote
-              ? 'Your quote is saved against job ' + data.jobId + ' for the customer to review. Quote reference: ' + submittedQuote.quote.quoteId + '. No WhatsApp message has been sent and no booking has been made.'
+              ? 'Your quote is saved against job ' + data.jobId + ' for the customer to review. Quote reference: ' + submittedQuote.quote.quoteId + '. No WhatsApp message has been sent directly and no booking has been made; a separate verified notification step may queue a notice.'
               : 'Your quotation draft is ready. It has not been sent to the customer.' }
         : fail('TRADES_QUOTE_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
     },
