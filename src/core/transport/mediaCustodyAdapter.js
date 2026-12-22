@@ -14,6 +14,71 @@
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
 const MAX_MEDIA_REF = 1024;
+
+async function sourceEventKey(provider, eventId, secret) {
+  if (typeof secret !== 'string' || secret.length < 32) throw new TypeError('MEDIA_CUSTODY_KEY_REQUIRED');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signed = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(provider + ':' + eventId)));
+  return btoa(String.fromCharCode(...signed)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+}
+
+/** Adapt the existing encrypted Vault to the idempotent custody-store contract. */
+export function createVaultMediaCustodyStore({ vaultStore, encryptionSecret } = {}) {
+  if (typeof vaultStore?.put !== 'function' || typeof vaultStore?.findBySourceEvent !== 'function' ||
+      typeof encryptionSecret !== 'string' || encryptionSecret.length < 32) {
+    throw new TypeError('ENCRYPTED_VAULT_MEDIA_STORE_REQUIRED');
+  }
+  return Object.freeze({
+    async putOnce(input = {}) {
+      const key = await sourceEventKey(input.provider, input.eventId, encryptionSecret);
+      const description = 'Inbound media purpose: ' + String(input.purpose || '').slice(0, 96);
+      const saved = await vaultStore.put(input.actorId, {
+        category: input.category,
+        fileName: input.fileName,
+        contentType: input.contentType,
+        bytes: input.bytes,
+        description,
+        sourceEventKey: key
+      });
+      if (!saved?.ok || !saved.item) return saved || { ok: false, code: 'VAULT_MEDIA_WRITE_FAILED' };
+      if (saved.item.category !== input.category || saved.item.contentType !== input.contentType ||
+          saved.item.fileName !== input.fileName || saved.item.description !== description ||
+          saved.item.size !== input.bytes?.byteLength) {
+        return { ok: false, code: 'MEDIA_CUSTODY_SOURCE_EVENT_CONFLICT' };
+      }
+      return {
+        ok: true,
+        replayed: saved.replayed === true,
+        item: {
+          itemRef: 'mrai-vault:' + saved.item.itemId,
+          fileName: saved.item.fileName,
+          contentType: saved.item.contentType,
+          category: saved.item.category,
+          size: saved.item.size,
+          createdAt: saved.item.createdAt
+        }
+      };
+    },
+    async findBySourceEvent({ provider, eventId, actorId } = {}) {
+      const key = await sourceEventKey(provider, eventId, encryptionSecret);
+      const found = await vaultStore.findBySourceEvent(actorId, key);
+      if (!found?.item) return { ok: true, item: null };
+      return {
+        ok: true,
+        item: {
+          itemRef: 'mrai-vault:' + found.item.itemId,
+          fileName: found.item.fileName,
+          contentType: found.item.contentType,
+          category: found.item.category,
+          size: found.item.size,
+          createdAt: found.item.createdAt
+        }
+      };
+    }
+  });
+}
+
 const DOCUMENT_TYPES = new Set([
   'application/pdf',
   'application/msword',
