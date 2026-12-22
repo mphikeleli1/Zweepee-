@@ -284,6 +284,18 @@ export function createWorkerCoreBridge({
   return Object.freeze({
     runtime,
     legacyHandover,
+
+    async authorizeProfessionalClientWhatsAppAction({ clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore?.authorizeMemberAction) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+      return professionalClientWhatsAppIdentityStore.authorizeMemberAction({
+        senderPhone:senderPhoneNumber, provider, messageId:eventId,
+        processingToken:workerClaimToken, clientRef, engagementId, permission, now
+      });
+    },
     async resolveProfessionalClientWhatsAppRelationships({ provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore) {
         return { ok: false, code: 'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
