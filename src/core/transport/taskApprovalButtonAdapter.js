@@ -62,6 +62,8 @@ export function createTaskApprovalButtonAdapter({
   }
 
   async function reconcile(input = {}) {
+    const context = deliveryContext(input.envelope);
+    if (!context) return fail('AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED');
     const resolved = await resolve({ actorId: input.actorId, buttonId: input.envelope?.content?.buttonId });
     if (!resolved.ok) return resolved;
     const { approval, task } = resolved;
@@ -70,7 +72,7 @@ export function createTaskApprovalButtonAdapter({
       return { ok: true, outcome: 'APPROVAL_NO_LONGER_ACTIONABLE', taskId: task.taskId };
     }
     if (task.status === 'EXECUTING' || task.status === 'UNCERTAIN') {
-      const result = await recoverTaskAction({ actorId: input.actorId, taskId: task.taskId, now: input.now, deliveryContext: deliveryContext(input.envelope) });
+      const result = await recoverTaskAction({ actorId: input.actorId, taskId: task.taskId, now: input.now, deliveryContext: context });
       return result?.retrySafe ? { ...result, retrySafe: true } : result;
     }
     if (task.status === 'AWAITING_APPROVAL' && ['PENDING', 'CONSUMED'].includes(approval.status)) {
