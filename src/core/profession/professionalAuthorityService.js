@@ -2,7 +2,9 @@
  * Trusted professional reviewer authority boundary.
  *
  * This module does not verify credentials itself. It accepts attestations only
- * from an explicitly injected, server-side trusted provider. Names, profile
+ * from an explicitly injected, server-side trusted provider. The reviewer
+ * identity must equal the authenticated inbound actor supplied by Core; the
+ * caller cannot nominate a different reviewer. Names, profile
  * text, model output and user-supplied claims are never proof of identity or
  * competence. No provider means no verification.
  */
@@ -18,10 +20,11 @@ export function createProfessionalAuthorityService({ provider } = {}) {
 
   return Object.freeze({
     async verifyReviewer({
-      actorId, reviewerActorId, productId, productVersion, jurisdiction,
+      actorId, authenticatedActorId, reviewerActorId, productId, productVersion, jurisdiction,
       professionalBody = null, action = 'REVIEW', now = Date.now()
     } = {}) {
-      if (!clean(actorId, 160) || !clean(reviewerActorId, 160) ||
+      if (!clean(actorId, 160) || !clean(authenticatedActorId, 160) ||
+          !clean(reviewerActorId, 160) || authenticatedActorId !== reviewerActorId ||
           !clean(productId, 120) || !Number.isSafeInteger(productVersion) ||
           productVersion < 1 || !clean(jurisdiction, 100) ||
           !['REVIEW'].includes(action) || !Number.isFinite(now)) {
@@ -31,7 +34,7 @@ export function createProfessionalAuthorityService({ provider } = {}) {
       let attestation;
       try {
         attestation = await provider.verifyReviewerAuthority({
-          actorId, reviewerActorId, productId, productVersion,
+          actorId, authenticatedActorId, reviewerActorId, productId, productVersion,
           jurisdiction: jurisdiction.trim(),
           professionalBody: clean(professionalBody, 160),
           action, requestedAt: now
