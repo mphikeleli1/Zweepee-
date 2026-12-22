@@ -277,12 +277,9 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       const wantedTrade = clean(trade, 120).toLocaleLowerCase();
       const wantedSpecialisation = clean(specialisation, 160).toLocaleLowerCase();
       const wantedLocation = clean(location, 120);
-      const normaliseArea = (value) => clean(value, 120).toLocaleLowerCase()
-        .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
       // A customer may provide a suburb and its parent town/city, e.g. "Sandton, Johannesburg".
       // Match only declared area names/components; never infer a radius or neighbouring suburb.
-      const requestedAreas = wantedLocation.split(',').map(normaliseArea).filter(Boolean);
+      const requestedAreas = locationComponents(wantedLocation);
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
       if ((!wantedTrade && !wantedSpecialisation) || !wantedLocation ||
@@ -310,7 +307,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         try {
           const areas = JSON.parse(row.service_areas_json);
           const declaredAreas = Array.isArray(areas)
-            ? areas.flatMap((area) => String(area).split(',')).map(normaliseArea).filter(Boolean)
+            ? areas.flatMap((area) => String(area).split(',')).map(normaliseLocality).filter(Boolean)
             : [];
           const matchedAreas = declaredAreas.filter((area) => requestedAreas.includes(area));
           if (!matchedAreas.length) continue;
@@ -329,4 +326,5 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       return { ok: true, providers: providers.slice(0, limit).map(({ _locationSpecificity, ...provider }) => provider) };
     }
   });
-}
+}import { normaliseLocality, locationComponents } from '../location/localityMatching.js';
+
