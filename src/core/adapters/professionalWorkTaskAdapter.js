@@ -1028,6 +1028,37 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               reason: entity('reason')
             });
             break;
+          case 'INVITE_CLIENT_MEMBER': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item) =>
+              (clientReference ? item.clientRef === clientReference
+                : clientName ? normalise(item.displayLabel) === normalise(clientName) : false));
+            const engagements = (record.engagementRecords || []).filter((item) =>
+              clients.some((client) => client.clientRef === item.clientReference) &&
+              (engagementReference ? item.engagementId === engagementReference : true));
+            if (clients.length !== 1 || engagements.length !== 1) {
+              return saveClarification(clients.length === 0
+                ? 'Which existing client should I invite?'
+                : clients.length > 1 ? 'Which client should I invite?'
+                  : 'Which engagement should this client join?');
+            }
+            const clientPhone = entity('client_phone');
+            if (!clientPhone) return saveClarification('What WhatsApp number should receive the invitation?');
+            const role = String(entity('member_role') || 'CONTRIBUTOR').toUpperCase();
+            if (!['CLIENT_LEAD','CONTRIBUTOR','VIEWER','CLIENT_DECISION_MAKER'].includes(role)) {
+              return saveClarification('Which access role should this member have: client lead, contributor, viewer or decision maker?');
+            }
+            commandResult = await this.issueClientWhatsAppInvitation({
+              ...input, clientRef: clients[0].clientRef,
+              engagementId: engagements[0].engagementId, clientPhone,
+              memberRole: role, consentVersion: entity('consent_version') || 'CLIENT_WHATSAPP_LINK_V1'
+            });
+            break;
+          }
           case 'SHARE_CLIENT_ITEM': {
             const record = target.task.preparedActionRef;
             const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2493,6 +2524,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           token: issued.token, expiresAt: issued.expiresAt, consentVersion, memberRole: issued.memberRole,
           clientReference: clientRef, engagementId,
           deliveryStatus: 'NOT_SENT',
+          deliveryRecipient: clientPhone.replace(/[^0-9]/g, ''),
           consentRequired: true
         };
       } catch (_) {
