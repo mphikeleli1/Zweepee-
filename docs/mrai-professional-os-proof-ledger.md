@@ -385,3 +385,13 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests/builds run. This remains source-only and has not been deployed.
 
 **Status: UNIFIED CROSS-CAPABILITY COMMAND DASHBOARD CONNECTED TO CORE RUNTIME AND INTERPRETATION CONTEXT — NOT YET A COMPLETE END-TO-END ORCHESTRATION EXPERIENCE.**
+
+## Unified assistant capability readiness
+
+- The inbound coordinator now passes the current deterministic capability registry to the single interpretation gate, including each capability's canonical intents, supported intents, availability and approval requirement.
+- The interpreter is instructed to respect this readiness map: PREPARATION_ONLY is not live execution; DISABLED must not be promised; provider bookings, payments, submissions and other external actions require exact connected-provider evidence.
+- Exposed runtime.getAssistantCapabilityReadiness() for product surfaces and diagnostics.
+- This prevents the AI layer from treating the existence of a feature catalogue entry or old vertical code as proof that the Core can execute it. It also makes the remaining disabled capability domains explicit for the next build stages.
+- No tests/builds run. Source-only; no deployment.
+
+**Status: ORCHESTRATOR NOW RECEIVES LIVE CORE CAPABILITY READINESS — DOMAIN COVERAGE STILL INCOMPLETE.**
