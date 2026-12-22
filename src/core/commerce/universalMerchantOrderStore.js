@@ -13,7 +13,8 @@ const transitions = Object.freeze({
   AWAITING_APPROVAL: new Set(['APPROVED', 'CANCELLED']),
   APPROVED: new Set(['PAYMENT_PENDING', 'MERCHANT_PENDING', 'CANCELLED']),
   PAYMENT_PENDING: new Set(['MERCHANT_PENDING', 'UNCERTAIN', 'RECONCILIATION_REQUIRED', 'CANCELLED']),
-  MERCHANT_PENDING: new Set(['READY_FOR_COURIER', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
+  MERCHANT_PENDING: new Set(['READY_FOR_COLLECTION', 'READY_FOR_COURIER', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
+  READY_FOR_COLLECTION: new Set(['COMPLETED', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
   READY_FOR_COURIER: new Set(['IN_DELIVERY', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
   IN_DELIVERY: new Set(['COMPLETED', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
   UNCERTAIN: new Set(['RECONCILIATION_REQUIRED', 'PAYMENT_PENDING', 'MERCHANT_PENDING', 'READY_FOR_COURIER', 'IN_DELIVERY']),
@@ -228,6 +229,43 @@ export function createUniversalMerchantOrderStore(db) {
       const results = await db.batch([update,event]);
       if (Number(results?.[0]?.meta?.changes || 0) !== 1) return fail('MERCHANT_COURIER_BOOKING_STATE_CONFLICT');
       return this.getOwnedOrder(actorId,orderId);
+    },
+
+    async confirmCustomerCollection({ actorId, orderId, expectedVersion, eventId }, now = Date.now()) {
+      if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
+          typeof eventId !== 'string' || !/^[A-Za-z0-9._:-]{8,160}$/.test(eventId) ||
+          !Number.isSafeInteger(now) || now < 0) return fail('MERCHANT_COLLECTION_CONFIRMATION_INVALID');
+      const found = await this.getOwnedOrder(actorId, orderId);
+      if (!found.ok) return found;
+      const order = found.order;
+      if (order.fulfilment_method !== 'CLICK_AND_COLLECT') return fail('MERCHANT_ORDER_IS_NOT_COLLECTION');
+      if (order.lifecycle_status === 'COMPLETED' &&
+          order.collection_handover_status === 'CUSTOMER_CONFIRMED' &&
+          order.collection_handover_event_id === eventId) return { ok: true, order, replay: true };
+      if (order.lifecycle_status !== 'READY_FOR_COLLECTION' ||
+          order.payment_status !== 'PAID' || order.merchant_status !== 'ACCEPTED' ||
+          order.collection_handover_status !== 'NOT_COLLECTED') {
+        return fail('MERCHANT_COLLECTION_NOT_READY_FOR_CUSTOMER_CONFIRMATION');
+      }
+      if (order.version !== expectedVersion) return fail('MERCHANT_COLLECTION_VERSION_CONFLICT');
+      const saved = await db.prepare(`UPDATE core_v2_merchant_orders
+        SET lifecycle_status='COMPLETED',collection_handover_status='CUSTOMER_CONFIRMED',
+            collection_handover_at=?,collection_handover_event_id=?,
+            version=version+1,updated_at=?
+        WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status='READY_FOR_COLLECTION'
+          AND fulfilment_method='CLICK_AND_COLLECT' AND payment_status='PAID'
+          AND merchant_status='ACCEPTED' AND collection_handover_status='NOT_COLLECTED'`)
+        .bind(now,eventId,now,actorId,orderId,expectedVersion).run();
+      if (Number(saved?.meta?.changes || 0) !== 1) {
+        const latest = await this.getOwnedOrder(actorId, orderId);
+        if (latest.ok && latest.order.lifecycle_status === 'COMPLETED' &&
+            latest.order.collection_handover_event_id === eventId) {
+          return { ok: true, order: latest.order, replay: true };
+        }
+        return fail('MERCHANT_COLLECTION_VERSION_CONFLICT');
+      }
+      const completed = await this.getOwnedOrder(actorId, orderId);
+      return completed.ok ? { ...completed, replay: false } : completed;
     },
 
     async bindApproval({ actorId, orderId, expectedVersion, approvalId, payloadHash }, now = Date.now()) {
