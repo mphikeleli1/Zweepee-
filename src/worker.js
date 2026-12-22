@@ -627,7 +627,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           typeof shared.vaultItemId!=='string') return Response.json({ok:false,message:'This document is no longer shared.'},{status:404,headers:{'Cache-Control':'no-store'}});
         const vault=createEncryptedVaultStore({db:env.DB,bucket:env.MRAI_VAULT_BUCKET,encryptionSecret:env.VAULT_DATA_ENCRYPTION_KEY});
         const stored=await vault.get(shared.vaultOwnerId,shared.vaultItemId);
-        if(!stored?.item||!stored.bytes||stored.item.contentType!==shared.contentType||stored.item.size!==shared.size) {
+        if(!stored?.item||!stored.bytes||stored.item.contentType!==shared.contentType||stored.item.size!==shared.size||stored.item.fileName!==shared.fileName) {
           return Response.json({ok:false,message:'The shared document could not be verified.'},{status:404,headers:{'Cache-Control':'no-store'}});
         }
         const fileName=String(stored.item.fileName||'shared-document').replace(/[^A-Za-z0-9._ -]/g,'_').slice(0,140)||'shared-document';
