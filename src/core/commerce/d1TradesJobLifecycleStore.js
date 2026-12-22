@@ -422,13 +422,13 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!job || (job.customerActorId !== actorId && job.providerActorId !== actorId)) return fail('TRADES_JOB_NOT_OWNED');
         const result = await db.prepare(`
           SELECT event_id,actor_id,actor_role,event_type,details_json,recorded_at
-          FROM core_trades_job_work_events WHERE job_id=? ORDER BY recorded_at ASC,event_id ASC LIMIT ?
+          FROM core_trades_job_work_events WHERE job_id=? ORDER BY recorded_at DESC,event_id DESC LIMIT ?
         `).bind(jobId, limit).all();
         const events = (result?.results || []).map((row) => {
           try { return { eventId: row.event_id, actorId: row.actor_id, actorRole: row.actor_role,
             eventType: row.event_type, details: JSON.parse(row.details_json), recordedAt: row.recorded_at }; }
           catch (_) { return null; }
-        });
+        }).reverse();
         return events.some((item) => !item) ? fail('TRADES_JOB_WORK_HISTORY_INVALID') : { ok: true, job, events };
       } catch (_) { return fail('TRADES_JOB_WORK_HISTORY_UNAVAILABLE'); }
     },
@@ -444,7 +444,8 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(id).first();
         if (existing) {
           if (existing.job_id !== jobId || existing.actor_id !== providerActorId ||
-              existing.event_type !== 'PROGRESS_RECORDED' || existing.details_json !== detailsJson) return fail('TRADES_JOB_PROGRESS_IDEMPOTENCY_CONFLICT');
+              !['WORK_STARTED','PROGRESS_RECORDED'].includes(existing.event_type) ||
+              existing.details_json !== detailsJson) return fail('TRADES_JOB_PROGRESS_IDEMPOTENCY_CONFLICT');
           return { ok: true, outcome: 'TRADES_JOB_PROGRESS_ALREADY_RECORDED', job: decode(await getJob(jobId)), replay: true };
         }
         const job = decode(await getJob(jobId));
@@ -553,9 +554,15 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       try {
         const existing = await db.prepare(`SELECT job_id,actor_id,event_type,details_json FROM core_trades_job_work_events WHERE event_id=? LIMIT 1`).bind(eventId).first();
         if (existing) {
-          if (existing.job_id !== jobId || existing.actor_id !== customerActorId) return fail('TRADES_JOB_COMPLETION_REVIEW_IDEMPOTENCY_CONFLICT');
+          const expectedType = decision === 'ACCEPT' ? 'COMPLETION_ACCEPTED'
+            : decision === 'DISPUTE' ? 'JOB_DISPUTED' : 'COMPLETION_CHANGES_REQUESTED';
+          let priorReview;
+          try { priorReview = JSON.parse(existing.details_json); } catch (_) { priorReview = null; }
+          if (existing.job_id !== jobId || existing.actor_id !== customerActorId ||
+              existing.event_type !== expectedType || priorReview?.completionId !== completionId ||
+              priorReview?.decision !== decision) return fail('TRADES_JOB_COMPLETION_REVIEW_IDEMPOTENCY_CONFLICT');
           return { ok: true, outcome: 'TRADES_JOB_COMPLETION_REVIEW_ALREADY_RECORDED',
-            job: decode(await getJob(jobId)), review: JSON.parse(existing.details_json), replay: true };
+            job: decode(await getJob(jobId)), review: priorReview, replay: true };
         }
         const job = decode(await getJob(jobId));
         if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
