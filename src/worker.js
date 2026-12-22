@@ -1577,7 +1577,7 @@ const worker = {
             await transportAdapter.sendMessage(sender, { text: (purpose === 'SETUP'
               ? 'Before I can receive your CV, set a six-digit Vault PIN on this secure page.'
               : 'Before I can receive your CV, unlock your Vault on this secure page.') +
-              '\\n' + link.toString() + '\\nThen send your CV again.' });
+              '\\n' + link.toString() + '\nThen send your CV again.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
