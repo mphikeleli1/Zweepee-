@@ -179,3 +179,5 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - The operating dashboard exposes potentially unbilled billable activities, invoice-draft count and unreconciled payment count.
 - No invoice is issued, no payment is reconciled, no client is contacted and no profit/cash position is claimed. Profitability remains NOT_ASSESSED until complete, verified cost and revenue data is connected.
 - Added test coverage for unbilled time and invoice-draft signals; tests authored, not run.
+
+- Natural-language dashboard routing now explicitly recognises billable work without invoice drafts, invoice drafts awaiting review and reported payments requiring reconciliation.
