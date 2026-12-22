@@ -141,7 +141,9 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             (SELECT a.decision FROM core_trades_provider_verification_audit a
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
             (SELECT a.decided_at FROM core_trades_provider_verification_audit a
-              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decided_at
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decided_at,
+            (SELECT a.reason FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_review_reason
           FROM core_trades_providers p WHERE p.actor_id=? LIMIT 1
         `).bind(actorId).first();
         if (!row) return { ok: true, provider: null };
@@ -165,6 +167,9 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             verificationValidUntil: row.verification_valid_until,
             lastReviewOutcome: row.latest_decision || null,
             lastReviewedAt: row.latest_decided_at || null,
+            evidenceRequest: row.latest_decision === 'MORE_EVIDENCE_REQUIRED'
+              ? (typeof row.latest_review_reason === 'string' ? row.latest_review_reason.slice(0, 1000) : null)
+              : null,
             publicListingConsent: row.public_listing_consent === 1,
             publicListingStatus,
             availabilityStatus: row.availability_status
