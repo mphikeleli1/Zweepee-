@@ -50,6 +50,18 @@ test('WhatsApp Core bridge preserves typed button, location and media references
   assert.equal(received[2].content.mediaRef, 'media://opaque/123');
 });
 
+test('WhatsApp Core bridge preserves voice transcript modality', async () => {
+  let received;
+  const bridge = createWhatsAppCoreBridge({
+    runtime: { async coordinateInboundEnvelope(input) { received = input; return { ok: true }; } }
+  });
+  await bridge.handle({
+    ...base, messageText: 'Prepare my report', inputModality: 'VOICE_TRANSCRIPT'
+  });
+  assert.equal(received.envelope.inputModality, 'VOICE_TRANSCRIPT');
+  assert.equal(received.envelope.content.text, 'Prepare my report');
+});
+
 test('WhatsApp Core bridge checks sender fencing before Core state mutation', async () => {
   let coreCalls = 0;
   const bridge = createWhatsAppCoreBridge({
