@@ -19,7 +19,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           !clean(input.businessName, 160) || !clean(input.trade, 120) ||
           !list(input.specialisations, 20, 120) || !list(input.serviceAreas, 30, 120) ||
           !clean(input.experience, 500) || !list(input.credentialClaims, 20, 200) ||
-          input.publicListingConsent !== true) return fail('TRADES_PROVIDER_REGISTRATION_INVALID');
+          !clean(input.authorityCredentials, 400) || input.publicListingConsent !== true) return fail('TRADES_PROVIDER_REGISTRATION_INVALID');
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
       const businessName = clean(input.businessName, 160);
@@ -28,32 +28,34 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       const serviceAreasJson = JSON.stringify(input.serviceAreas.map((v) => clean(v, 120)));
       const experienceJson = JSON.stringify({ description: clean(input.experience, 500) });
       const credentialClaimsJson = JSON.stringify(input.credentialClaims.map((v) => clean(v, 200)));
+      const authorityCredentialsJson = JSON.stringify([clean(input.authorityCredentials, 400)]);
       try {
         const existing = await db.prepare(`
           SELECT business_name,trade,specialisations_json,service_areas_json,experience_json,
-            credential_claims_json,public_listing_consent,verification_status
+            credential_claims_json,authority_credentials_json,public_listing_consent,verification_status
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(actorId).first();
         if (existing && existing.business_name === businessName && existing.trade === trade &&
             existing.specialisations_json === specialisationsJson &&
             existing.service_areas_json === serviceAreasJson && existing.experience_json === experienceJson &&
-            existing.credential_claims_json === credentialClaimsJson && existing.public_listing_consent === 1) {
+            existing.credential_claims_json === credentialClaimsJson &&
+            existing.authority_credentials_json === authorityCredentialsJson && existing.public_listing_consent === 1) {
           return { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_ALREADY_CURRENT',
             verificationStatus: existing.verification_status, publicListingConsent: true };
         }
       } catch (_) { return fail('TRADES_PROVIDER_REGISTRATION_LOOKUP_FAILED'); }
       const values = [
         actorId, businessName, trade, specialisationsJson, serviceAreasJson,
-        experienceJson, credentialClaimsJson, 'WHATSAPP_ACCOUNT', 1,
+        experienceJson, credentialClaimsJson, authorityCredentialsJson, 'WHATSAPP_ACCOUNT', 1,
         'PENDING_REVIEW', '[]', 'NOT_DECLARED', timestamp, timestamp
       ];
       try {
         await db.prepare(`
           INSERT INTO core_trades_providers
           (actor_id,business_name,trade,specialisations_json,service_areas_json,experience_json,
-           credential_claims_json,contact_method,public_listing_consent,verification_status,
+           credential_claims_json,authority_credentials_json,contact_method,public_listing_consent,verification_status,
            verification_evidence_json,availability_status,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(actor_id) DO UPDATE SET
             business_name=excluded.business_name, trade=excluded.trade,
             specialisations_json=excluded.specialisations_json, service_areas_json=excluded.service_areas_json,
@@ -79,6 +81,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           actorId: row.actor_id, businessName: row.business_name, trade: row.trade,
           specialisations: JSON.parse(row.specialisations_json), serviceAreas: JSON.parse(row.service_areas_json),
           experience: JSON.parse(row.experience_json), credentialClaims: JSON.parse(row.credential_claims_json),
+          authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
           publicListingConsent: row.public_listing_consent === 1, verificationStatus: row.verification_status,
           verificationValidUntil: row.verification_valid_until,
           availabilityStatus: row.availability_status, profileVersion: row.profile_version
