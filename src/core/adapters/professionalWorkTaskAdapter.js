@@ -15,7 +15,7 @@ import { buildProfessionalResearchKnowledgeBrief } from '../profession/professio
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, searchProfessionalResearch = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
@@ -1293,6 +1293,86 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async uploadProfessionalVaultDocument({ actorId, taskId, expectedVersion, fileName, contentType, category = 'OTHER', bytes, description = null, clientReference = null, engagementId = null, classification = 'INTERNAL', now = Date.now() } = {}) {
+      if (!professionalVaultStore || typeof professionalVaultStore.put !== 'function') return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
+      if (typeof authorizeProfessionalVaultAccess !== 'function') return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok || found.task.version !== expectedVersion ||
+          found.task.status !== 'PREPARED' ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_DOCUMENT_WORK_RECORD_NOT_AVAILABLE', { retrySafe: true });
+      }
+      const authorization = await authorizeProfessionalVaultAccess({
+        actorId, action: 'UPLOAD', taskId, purpose: 'PROFESSIONAL_DOCUMENT_UPLOAD'
+      });
+      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+        return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
+      }
+      const stored = await professionalVaultStore.put(actorId, {
+        fileName, contentType, category, bytes, description
+      });
+      if (!stored?.ok || !stored.item?.itemId) return fail(stored?.code || 'PROFESSIONAL_VAULT_UPLOAD_FAILED');
+      const linked = await appendRegister({
+        actorId, taskId, expectedVersion, register: 'documentRecords',
+        entry: {
+          recordId: 'vault-' + stored.item.itemId,
+          documentId: stored.item.itemId,
+          documentAction: 'VAULT_UPLOAD',
+          title: stored.item.fileName,
+          documentType: stored.item.category,
+          version: 1,
+          clientReference: clientReference || null,
+          engagementId: engagementId || null,
+          storageReference: 'MRAI_ENCRYPTED_VAULT',
+          vaultItemId: stored.item.itemId,
+          classification,
+          status: 'STORED_ENCRYPTED_IN_OWNER_VAULT',
+          provenance: 'ENCRYPTED_VAULT_STORE',
+          verificationStatus: 'FILE_TYPE_AND_STORAGE_VALIDATED_NOT_CONTENT_VERIFIED',
+          fileContentStoredByThisRegister: false,
+          accessPermissionsEnforcedByThisRegister: false,
+          deletedByThisRegister: false
+        }, now
+      });
+      if (!linked.ok) {
+        const rollback = await professionalVaultStore.delete(actorId, stored.item.itemId).catch(() => ({ ok: false }));
+        return fail('PROFESSIONAL_VAULT_UPLOAD_LINK_FAILED', {
+          vaultItemId: stored.item.itemId, rollbackCompleted: rollback?.ok === true,
+          orphanedVaultItemPossible: rollback?.ok !== true
+        });
+      }
+      return { ok: true, outcome: 'PROFESSIONAL_VAULT_DOCUMENT_STORED',
+        item: stored.item, task: linked.task, entry: linked.entry };
+    },
+
+    async listProfessionalVaultDocuments({ actorId, taskId = null, limit = 50 } = {}) {
+      if (!professionalVaultStore || typeof professionalVaultStore.list !== 'function') return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
+      if (typeof authorizeProfessionalVaultAccess !== 'function') return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
+      const authorization = await authorizeProfessionalVaultAccess({
+        actorId, action: 'LIST', taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
+      });
+      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+        return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
+      }
+      const items = await professionalVaultStore.list(actorId, limit);
+      return { ok: true, items, ownerScoped: true, encryptedAtRest: true };
+    },
+
+    async getProfessionalVaultDocument({ actorId, itemId, taskId = null } = {}) {
+      if (!professionalVaultStore || typeof professionalVaultStore.get !== 'function') return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
+      if (typeof authorizeProfessionalVaultAccess !== 'function') return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
+      const authorization = await authorizeProfessionalVaultAccess({
+        actorId, action: 'READ', itemId, taskId, purpose: 'PROFESSIONAL_DOCUMENT_RETRIEVAL'
+      });
+      if (!authorization?.ok || authorization.actorId && authorization.actorId !== actorId) {
+        return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
+      }
+      const result = await professionalVaultStore.get(actorId, itemId);
+      if (!result) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
+      return { ok: true, item: result.item, bytes: result.bytes, ownerScoped: true, decryptedForAuthorizedRead: true };
     },
 
     async recordProfessionalDocument({ actorId, taskId, expectedVersion, recordId,
