@@ -106,3 +106,16 @@ The current Core stores are deliberately isolated from the existing `mrai_journe
 
 ## Immediate implementation blocker
 The current Worker still restores and writes the legacy session model and calls the legacy intent/session orchestration. Core 2.0 is not imported by `src/worker.js`. The new Core task/journey tables do not by themselves preserve or resume the state above. Therefore Worker cutover is blocked until the state compatibility layer and all deterministic capability adapters are implemented and tested.
+
+
+## Employment KV ownership reservation fence (Durable Object primitive)
+
+The per-sender `UserPassportDO` now exposes a transactional employment ownership protocol:
+- `/employment-owner/status` reads the current owner under the active sender-lock proof.
+- `/employment-owner/reserve` atomically changes LEGACY to TRANSFER_PENDING and binds the reservation to the verified actor, source snapshot hash, reservation ID and current sender-lock fence.
+- `/employment-owner/commit` changes only the matching pending reservation to CORE.
+- `/employment-owner/abort` explicitly restores LEGACY for the matching pending reservation.
+
+A pending reservation does not expire automatically. This is deliberate: a crashed handover must block both owners until a later, lock-owning recovery process explicitly reconciles it. All operations require the current per-sender lock token and fencing number and execute in the Durable Object storage transaction.
+
+**Not yet production-ready:** Worker employment KV reads/writes are not yet routed through this ownership protocol, and the handover path does not yet reserve, create the Core journey, and commit as one recoverable workflow. This commit adds the atomic ownership primitive and its regression tests only. It does not transfer any live state, change Worker routing, or alter production data.
