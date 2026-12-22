@@ -161,3 +161,12 @@ After the customer accepts a quote, the assigned provider can propose an exact a
 The customer can inspect the exact appointment reference and time through their own job status, then explicitly confirm or decline that appointment. A generic yes/no is not treated as confirmation. Only the owning customer's explicit confirmation changes the internal job status to `BOOKED`; declining leaves the accepted quote in place so the provider can propose another time. Appointment and decision history is append-only.
 
 This is an internal mrAI booking record only. It does not create an external calendar event, send either party a WhatsApp message, collect payment or prove the provider attended. External notifications/calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
+
+
+## Job progress, evidence and customer completion sign-off
+
+A booked job can move into `IN_PROGRESS` when its assigned provider records the start of work. The provider can append progress notes and evidence descriptions or user-supplied references. These are job-specific delivery milestones only: references are not fetched or independently verified, and this flow does not upload files. The append-only job work history is visible to the customer and assigned provider.
+
+The assigned provider can submit a completion summary only after at least one evidence record exists. Submission moves the job to `COMPLETION_SUBMITTED`; it does not mark the job complete. The customer must identify the exact completion reference and explicitly accept, request changes or raise a dispute. Acceptance moves the internal job to `COMPLETED` as customer sign-off, not independent technical certification. A change request returns the job to `IN_PROGRESS`; a dispute is recorded as `DISPUTED` and is not automatically resolved.
+
+This is deliberately not a second tradesperson back office. The Trades job record owns only marketplace/job-specific status, evidence references, completion submissions and customer sign-off. Broader professional work packages, client records, materials/procurement, project planning, practice operations, invoices, expenses and daily work remain in the existing Professional Work OS. No customer notification, external file upload, technical certification, payment collection or dispute resolution is claimed. Migration `0017_core_trades_job_work_events.sql` is source-only and has not been applied.
