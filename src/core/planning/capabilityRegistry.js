@@ -44,6 +44,8 @@ const INTENT_CAPABILITIES = Object.freeze({
   TRADES_JOB_REVIEW_COMPLETION: 'commerce.trades',
   TRADES_JOB_PROPOSE_VARIATION: 'commerce.trades',
   TRADES_JOB_REVIEW_VARIATION: 'commerce.trades',
+  TRADES_JOB_RECORD_PROCUREMENT: 'commerce.trades',
+  TRADES_JOB_PROCUREMENT_STATUS: 'commerce.trades',
   LEGAL_HELP: 'services.legal_navigation',
   HEALTH_REFERRAL: 'services.health_navigation',
   TRAVEL_BOOKING: 'travel.booking',
