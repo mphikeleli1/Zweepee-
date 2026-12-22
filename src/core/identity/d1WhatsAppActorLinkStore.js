@@ -250,6 +250,27 @@ export function createD1WhatsAppActorLinkStore(db) {
           };
         }
 
+        // Canonical phone actors may receive reminders on the same verified
+        // Green-API number even when they have not linked a separate project actor.
+        if (PHONE.test(actorId)) {
+          const green = await db.prepare(`SELECT actor_id AS verified_sender,
+              updated_at AS proof_updated_at
+            FROM whatsapp_inbound_events
+            WHERE provider='GREEN_API' AND status='COMPLETED'
+              AND identity_verified=1 AND actor_id=? AND updated_at>=?
+            ORDER BY updated_at DESC LIMIT 1`)
+            .bind(actorId, cutoff).first();
+          if (green && green.verified_sender === actorId &&
+              Number.isSafeInteger(green.proof_updated_at) &&
+              now - green.proof_updated_at <= maxProofAgeMs) {
+            return {
+              ok:true,actorId,provider:'GREEN_API',channel:'WHATSAPP',
+              verified:true,active:true,identityVersion:String(green.proof_updated_at),
+              address:green.verified_sender + '@c.us'
+            };
+          }
+        }
+
         // Meta identities are not actor-linked by invitation. A canonical
         // phone actor may inspect its legacy checkpoint only when a completed,
         // signed Meta event has already been fenced to that exact Core actor.
