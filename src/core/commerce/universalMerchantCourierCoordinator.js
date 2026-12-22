@@ -34,6 +34,7 @@ export function createUniversalMerchantCourierCoordinator({
     const found = await orderStore.getOwnedOrder(actorId, orderId);
     if (!found.ok) return found;
     let order = found.order;
+    if (order.fulfilment_method !== 'DELIVERY') return fail('MERCHANT_ORDER_DOES_NOT_REQUIRE_COURIER', { sideEffects: false });
     if (order.payment_status !== 'PAID' || order.merchant_status !== 'ACCEPTED') {
       return fail('PAID_AND_MERCHANT_ACCEPTED_ORDER_REQUIRED', { sideEffects: false });
     }
@@ -121,6 +122,7 @@ export function createUniversalMerchantCourierCoordinator({
     const found = await orderStore.getOwnedOrder(actorId,orderId);
     if (!found.ok) return found;
     const order = found.order;
+    if (order.fulfilment_method !== 'DELIVERY') return fail('MERCHANT_ORDER_DOES_NOT_REQUIRE_COURIER', { sideEffects: false });
     if (order.lifecycle_status === 'COMPLETED' && order.delivery_status === 'DELIVERED') {
       return { ok:true, outcome:'MERCHANT_DELIVERY_ALREADY_COMPLETED', orderId };
     }
