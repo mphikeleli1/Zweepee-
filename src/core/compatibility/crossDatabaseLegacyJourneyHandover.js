@@ -1,0 +1,212 @@
+import { inventoryLegacySnapshot } from './legacyStateInventory.js';
+import { planLegacyJourneyHandover } from './legacyJourneyHandoverPlanner.js';
+
+const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const HASH = /^[a-f0-9]{64}$/;
+const PHONE = /^\\d{7,15}$/;
+const PROVIDERS = new Set(['GREEN_API','META_WEBHOOK']);
+const timeOk = (n) => Number.isSafeInteger(n) && n >= 0;
+
+async function hash(value) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2,'0')).join('');
+}
+function guard(db) {
+  return db.prepare(`SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','$') END`);
+}
+function senders(phone) { return [phone, phone+'@c.us', phone+'@s.whatsapp.net']; }
+
+/**
+ * Recoverable two-database handover coordinator.
+ * Worker DB owns stage/finalize; Core DB owns idempotent journey commit.
+ * Never call this from live routing until both migrations and recovery runner
+ * have been separately verified.
+ */
+export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
+  for (const [name, db] of [['workerDb',workerDb],['coreDb',coreDb]]) {
+    if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
+      throw new TypeError(name+' must be a D1 database binding');
+    }
+  }
+
+  async function prepare(input = {}) {
+    const { intentId, legacyPhoneNumber, sourceVersion, sourcePayload, identity,
+      inboundClaim, coreJourney, messageHash, now } = input;
+    if (!ID.test(intentId || '') || !PHONE.test(legacyPhoneNumber || '') ||
+        !Number.isSafeInteger(sourceVersion) || sourceVersion < 0 ||
+        typeof sourcePayload !== 'string' || sourcePayload.length > 512000 ||
+        !ID.test(identity?.actorId || '') || identity.verified !== true ||
+        identity.channel !== 'WHATSAPP' || identity.address !== legacyPhoneNumber+'@c.us' ||
+        !PROVIDERS.has(identity.provider) || !/^\\d{1,16}$/.test(identity.identityVersion || '') ||
+        inboundClaim?.ok !== true || inboundClaim.status !== 'PROCESSING' ||
+        inboundClaim.authority !== 'SHARED_INBOUND_EVENT_STORE' ||
+        inboundClaim.actorId !== identity.actorId || inboundClaim.provider !== identity.provider ||
+        typeof inboundClaim.eventId !== 'string' || typeof inboundClaim.messageId !== 'string' ||
+        inboundClaim.eventId !== identity.provider+':'+inboundClaim.messageId ||
+        typeof inboundClaim.fencingToken !== 'string' || inboundClaim.fencingToken.length < 16 ||
+        !HASH.test(messageHash || '') || !timeOk(now) ||
+        coreJourney?.schemaVersion !== 1 || coreJourney.actorId !== identity.actorId ||
+        coreJourney.status !== 'ACTIVE' || !ID.test(coreJourney.journeyId || '') ||
+        !ID.test(coreJourney.taskId || '') || coreJourney.version !== 1 ||
+        coreJourney.createdAt !== now || coreJourney.updatedAt !== now) {
+      return {ok:false,code:'CROSS_DB_HANDOVER_INPUT_INVALID'};
+    }
+    let state;
+    try { state = JSON.parse(sourcePayload); } catch (_) { return {ok:false,code:'CROSS_DB_SOURCE_INVALID'}; }
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return {ok:false,code:'CROSS_DB_SOURCE_INVALID'};
+    const sourceHash = await hash(sourcePayload);
+    const inventory = await inventoryLegacySnapshot({
+      ok:true,source:'mrai_journey_state',actorId:identity.actorId,
+      sourceVersion,sourcePayload,state
+    });
+    const plan = planLegacyJourneyHandover(inventory);
+    if (!plan.ok) return {ok:false,code:plan.code};
+    if (identity.provider === 'META_WEBHOOK' && identity.actorId !== legacyPhoneNumber) {
+      return {ok:false,code:'CROSS_DB_META_ACTOR_MISMATCH'};
+    }
+    const recordJson = JSON.stringify(coreJourney);
+    if (recordJson.length > 256000) return {ok:false,code:'CROSS_DB_CORE_RECORD_TOO_LARGE'};
+    const messageId = inboundClaim.messageId;
+    const accepted = senders(legacyPhoneNumber);
+    try {
+      const results = await workerDb.batch([
+        workerDb.prepare(`INSERT INTO core_v2_legacy_handover_intents
+          (intent_id,actor_id,phone_number,provider,message_id,processing_token,
+           source_version,source_hash,source_payload,core_journey_id,core_task_id,
+           core_record_json,message_hash,status,receipt_hash,created_at,updated_at)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,'PREPARED',NULL,?,?
+          WHERE EXISTS (SELECT 1 FROM mrai_journey_state
+            WHERE phone_number=? AND journey_owner='LEGACY' AND updated_at=? AND state_json=?)
+          AND EXISTS (SELECT 1 FROM whatsapp_inbound_events
+            WHERE provider=? AND message_id=? AND status='PROCESSING'
+              AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?))`)
+          .bind(intentId,identity.actorId,legacyPhoneNumber,identity.provider,messageId,
+            inboundClaim.fencingToken,sourceVersion,sourceHash,sourcePayload,
+            coreJourney.journeyId,coreJourney.taskId,recordJson,messageHash,now,now,
+            legacyPhoneNumber,sourceVersion,sourcePayload,identity.provider,messageId,
+            inboundClaim.fencingToken,...accepted),
+        guard(workerDb),
+        workerDb.prepare(`UPDATE mrai_journey_state SET journey_owner='TRANSFER_PENDING'
+          WHERE phone_number=? AND journey_owner='LEGACY' AND updated_at=? AND state_json=?
+            AND EXISTS (SELECT 1 FROM core_v2_legacy_handover_intents
+              WHERE intent_id=? AND status='PREPARED' AND actor_id=? AND source_hash=?)`)
+          .bind(legacyPhoneNumber,sourceVersion,sourcePayload,intentId,identity.actorId,sourceHash),
+        guard(workerDb)
+      ]);
+      if ([0,2].every(i=>Number(results?.[i]?.meta?.changes||0)===1)) {
+        return {ok:true,status:'PREPARED',intentId,actorId:identity.actorId,sourceHash};
+      }
+      return {ok:false,code:'CROSS_DB_PREPARE_CONFLICT',retrySafe:true};
+    } catch (_) { return {ok:false,code:'CROSS_DB_PREPARE_FAILED',retrySafe:true}; }
+  }
+
+  async function commitCore(intentId) {
+    if (!ID.test(intentId || '')) return {ok:false,code:'CROSS_DB_INTENT_ID_INVALID'};
+    const intent = await workerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
+      WHERE intent_id=? AND status IN ('PREPARED','CORE_COMMITTED','RECOVERY_REQUIRED') LIMIT 1`)
+      .bind(intentId).first();
+    if (!intent) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
+    if (intent.status === 'RECOVERY_REQUIRED') return {ok:false,code:'CROSS_DB_RECOVERY_REQUIRED'};
+    if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '')) {
+      return {ok:false,code:'CROSS_DB_INTENT_CORRUPT'};
+    }
+    const recordHash = await hash(intent.core_record_json);
+    const receiptHash = await hash(JSON.stringify({
+      intentId,actorId:intent.actor_id,journeyId:intent.core_journey_id,
+      sourceVersion:intent.source_version,sourceHash:intent.source_hash,recordHash
+    }));
+    try {
+      await coreDb.batch([
+        coreDb.prepare(`INSERT INTO core_v2_journeys
+          (journey_id,actor_id,task_id,status,version,record_json,created_at,updated_at)
+          VALUES (?,?,?,'ACTIVE',1,?,?,?)
+          ON CONFLICT(actor_id,journey_id) DO NOTHING`)
+          .bind(intent.core_journey_id,intent.actor_id,intent.core_task_id,
+            intent.core_record_json,Number(intent.created_at || 0),Number(intent.updated_at || 0)),
+        coreDb.prepare(`INSERT INTO core_v2_legacy_handover_receipts
+          (intent_id,actor_id,journey_id,source_version,source_hash,record_hash,committed_at)
+          SELECT ?,?,?,?,?,?,?
+          WHERE EXISTS (SELECT 1 FROM core_v2_journeys
+            WHERE actor_id=? AND journey_id=? AND record_json=?)
+          ON CONFLICT(intent_id) DO NOTHING`)
+          .bind(intentId,intent.actor_id,intent.core_journey_id,intent.source_version,
+            intent.source_hash,recordHash,Date.now(),intent.actor_id,intent.core_journey_id,
+            intent.core_record_json)
+      ]);
+      const receipt = await coreDb.prepare(`SELECT * FROM core_v2_legacy_handover_receipts
+        WHERE intent_id=? LIMIT 1`).bind(intentId).first();
+      if (!receipt || receipt.actor_id !== intent.actor_id ||
+          receipt.journey_id !== intent.core_journey_id ||
+          receipt.source_version !== intent.source_version ||
+          receipt.source_hash !== intent.source_hash || receipt.record_hash !== recordHash) {
+        return {ok:false,code:'CROSS_DB_CORE_COMMIT_UNCONFIRMED',retrySafe:true};
+      }
+      return {ok:true,status:'CORE_COMMITTED',intentId,actorId:intent.actor_id,
+        journeyId:intent.core_journey_id,receiptHash,recordHash};
+    } catch (_) { return {ok:false,code:'CROSS_DB_CORE_COMMIT_FAILED',retrySafe:true}; }
+  }
+
+  async function finalize(coreReceipt, now) {
+    if (!coreReceipt?.ok || !ID.test(coreReceipt.intentId || '') ||
+        !HASH.test(coreReceipt.receiptHash || '') || !timeOk(now)) {
+      return {ok:false,code:'CROSS_DB_CORE_RECEIPT_REQUIRED'};
+    }
+    const intent = await workerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
+      WHERE intent_id=? LIMIT 1`).bind(coreReceipt.intentId).first();
+    if (!intent || intent.actor_id !== coreReceipt.actorId ||
+        intent.core_journey_id !== coreReceipt.journeyId ||
+        intent.source_hash !== coreReceipt.sourceHash) {
+      return {ok:false,code:'CROSS_DB_RECEIPT_MISMATCH'};
+    }
+    const receiptHash = await hash(JSON.stringify({
+      intentId:intent.intent_id,actorId:intent.actor_id,journeyId:intent.core_journey_id,
+      sourceVersion:intent.source_version,sourceHash:intent.source_hash,recordHash:coreReceipt.recordHash
+    }));
+    if (receiptHash !== coreReceipt.receiptHash) return {ok:false,code:'CROSS_DB_RECEIPT_INVALID'};
+    const accepted = senders(intent.phone_number);
+    try {
+      const results = await workerDb.batch([
+        workerDb.prepare(`UPDATE core_v2_legacy_handover_intents
+          SET status='CORE_COMMITTED',receipt_hash=?,updated_at=?
+          WHERE intent_id=? AND actor_id=? AND source_version=? AND source_hash=?
+            AND status IN ('PREPARED','CORE_COMMITTED')`)
+          .bind(receiptHash,now,intent.intent_id,intent.actor_id,intent.source_version,intent.source_hash),
+        guard(workerDb),
+        workerDb.prepare(`UPDATE mrai_journey_state SET journey_owner='CORE'
+          WHERE phone_number=? AND journey_owner='TRANSFER_PENDING'
+            AND updated_at=? AND state_json=?
+            AND EXISTS (SELECT 1 FROM core_v2_legacy_handover_intents
+              WHERE intent_id=? AND status='CORE_COMMITTED' AND receipt_hash=?)`)
+          .bind(intent.phone_number,intent.source_version,intent.source_payload,intent.intent_id,receiptHash),
+        guard(workerDb),
+        workerDb.prepare(`UPDATE whatsapp_inbound_events
+          SET core_actor_id=?,core_message_hash=?,core_updated_at=?
+          WHERE provider=? AND message_id=? AND status='PROCESSING'
+            AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?)
+            AND (core_actor_id IS NULL OR core_actor_id=?)
+            AND (core_message_hash IS NULL OR core_message_hash=?)
+            AND EXISTS (SELECT 1 FROM mrai_journey_state
+              WHERE phone_number=? AND journey_owner='CORE' AND updated_at=? AND state_json=?)`)
+          .bind(intent.actor_id,intent.message_hash,now,intent.provider,intent.message_id,
+            intent.processing_token,...accepted,intent.actor_id,intent.message_hash,
+            intent.phone_number,intent.source_version,intent.source_payload),
+        guard(workerDb),
+        workerDb.prepare(`UPDATE core_v2_legacy_handover_intents SET status='COMPLETED',updated_at=?
+          WHERE intent_id=? AND status='CORE_COMMITTED' AND receipt_hash=?`)
+          .bind(now,intent.intent_id,receiptHash),
+        guard(workerDb)
+      ]);
+      if ([0,2,4,6].every(i=>Number(results?.[i]?.meta?.changes||0)===1)) {
+        return {ok:true,status:'COMPLETED',intentId:intent.intent_id,actorId:intent.actor_id};
+      }
+      return {ok:false,code:'CROSS_DB_FINALIZE_CONFLICT',retrySafe:true};
+    } catch (_) { return {ok:false,code:'CROSS_DB_FINALIZE_FAILED',retrySafe:true}; }
+  }
+
+  async function inspect(intentId) {
+    if (!ID.test(intentId || '')) return null;
+    return workerDb.prepare('SELECT intent_id,actor_id,phone_number,provider,message_id,source_version,source_hash,core_journey_id,status,receipt_hash,created_at,updated_at FROM core_v2_legacy_handover_intents WHERE intent_id=? LIMIT 1')
+      .bind(intentId).first();
+  }
+  return Object.freeze({prepare,commitCore,finalize,inspect});
+}
