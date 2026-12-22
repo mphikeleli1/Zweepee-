@@ -428,6 +428,64 @@ export function createWorkerCoreBridge({
           return { ok:false,code:'CLIENT_INVITATION_DELIVERY_FAILED',retrySafe:true };
         }
       }
+      const roomRequest = result?.startedTask?.result;
+      if (result?.ok && roomRequest?.outcome === 'PROFESSIONAL_CLIENT_ROOM_INVITATION_REQUESTED') {
+        if (previewOnly || typeof sendResponseMessage !== 'function' || !env.MRAI_PUBLIC_BASE_URL) {
+          return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_NOT_CONFIGURED' };
+        }
+        let base;
+        try {
+          base = new URL(env.MRAI_PUBLIC_BASE_URL);
+          if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) throw new Error('INVALID_BASE_URL');
+        } catch (_) { return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_PUBLIC_URL_NOT_CONFIGURED' }; }
+        const listed = await runtime.listProfessionalClientTeamMembers({
+          actorId:identity.actorId,taskId:roomRequest.taskId,
+          clientRef:roomRequest.clientReference,engagementId:roomRequest.engagementId
+        });
+        if (!listed?.ok) return listed;
+        const members = (listed.members || []).filter((member) => member.status === 'ACTIVE');
+        if (!members.length) return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_NO_ACTIVE_MEMBERS' };
+        const outcomes = [];
+        for (const member of members) {
+          try {
+            await assertWriteOwnership();
+            const address = await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
+              actorId:identity.actorId,clientRef:roomRequest.clientReference,
+              engagementId:roomRequest.engagementId,memberId:member.memberId
+            });
+            if (!address?.ok) { outcomes.push({ok:false,code:address?.code || 'MEMBER_ADDRESS_UNAVAILABLE'}); continue; }
+            const grant = await professionalClientRoomAccessStore.issue({
+              actorId:identity.actorId,workTaskId:roomRequest.taskId,
+              clientRef:roomRequest.clientReference,engagementId:roomRequest.engagementId,
+              memberId:member.memberId
+            });
+            if (!grant?.ok) { outcomes.push({ok:false,code:grant?.code || 'ROOM_GRANT_FAILED'}); continue; }
+            const url = new URL('/client-room',base.origin);
+            url.hash = grant.token;
+            const receipt = await sendResponseMessage(address.phone,{
+              text:`Your secure mrAI shared engagement room is ready: ${url.toString()}. This individual link is single-use and expires at ${new Date(grant.expiresAt).toISOString()}. It shows only information explicitly shared with this engagement.`
+            });
+            if (receipt?.success !== true) {
+              await professionalClientRoomAccessStore.revokeGrant({
+                actorId:identity.actorId,clientRef:roomRequest.clientReference,
+                engagementId:roomRequest.engagementId,memberId:member.memberId,token:grant.token
+              });
+              outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_UNCERTAIN'});
+              continue;
+            }
+            outcomes.push({ok:true});
+          } catch (_) { outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_FAILED'}); }
+        }
+        const delivered = outcomes.filter((item)=>item.ok).length;
+        return { ok:delivered>0,outcome:delivered===members.length
+          ? 'PROFESSIONAL_CLIENT_ROOM_INVITATIONS_DELIVERED'
+          : delivered>0 ? 'PROFESSIONAL_CLIENT_ROOM_INVITATIONS_PARTIALLY_DELIVERED'
+            : 'PROFESSIONAL_CLIENT_ROOM_INVITATIONS_NOT_DELIVERED',
+          deliveredCount:delivered,failedCount:members.length-delivered,
+          memberCount:members.length,clientReference:roomRequest.clientReference,
+          engagementId:roomRequest.engagementId,
+          ...(delivered===0 ? {code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_FAILED'} : {}) };
+      }
       if (result?.ok && result.outcome === 'UNIVERSAL_MERCHANT_BASKET_SELECTED') {
         const approval = await prepareAndSendUniversalMerchantOrderApproval({
           actorId: identity.actorId, taskId: result.taskId,
