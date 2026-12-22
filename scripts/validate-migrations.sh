@@ -3,8 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MIGRATIONS_DIR="$ROOT/migrations"
+CORE_MIGRATIONS_DIR="$ROOT/migrations/core"
 DB_FILE="$(mktemp "${TMPDIR:-/tmp}/mrai-migrations-XXXXXX.sqlite")"
-trap 'rm -f "$DB_FILE"' EXIT
+CORE_DB_FILE="$(mktemp "${TMPDIR:-/tmp}/mrai-core-migrations-XXXXXX.sqlite")"
+trap 'rm -f "$DB_FILE" "$CORE_DB_FILE"' EXIT
 
 if ! command -v sqlite3 >/dev/null 2>&1; then
   echo "sqlite3 is required for migration validation" >&2
@@ -99,4 +101,39 @@ if [[ -n "$violations" ]]; then
   exit 1
 fi
 
-echo "PASS: all ${#migrations[@]} migrations applied; foreign_key_check is clean."
+echo "PASS: all ${#migrations[@]} Worker migrations applied; foreign_key_check is clean."
+
+# Replay the isolated Core D1 chain against a second, empty disposable database.
+# Never mix this chain with the Worker DB migration history.
+if [[ ! -d "$CORE_MIGRATIONS_DIR" ]]; then
+  echo "Core migration directory is missing: $CORE_MIGRATIONS_DIR" >&2
+  exit 2
+fi
+mapfile -t core_migrations < <(find "$CORE_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | LC_ALL=C sort)
+if (("${#core_migrations[@]}" == 0)); then
+  echo "No isolated Core SQL migrations found" >&2
+  exit 2
+fi
+
+echo "Replaying ${#core_migrations[@]} isolated Core migrations against a separate disposable SQLite database"
+for name in "${core_migrations[@]}"; do
+  file="$CORE_MIGRATIONS_DIR/$name"
+  echo "  CORE APPLY $name"
+  {
+    printf 'PRAGMA foreign_keys=ON;\\n'
+    cat "$file"
+  } | sqlite3 -batch -bail "$CORE_DB_FILE"
+done
+
+for table in core_v2_journeys core_v2_approvals core_v2_tasks core_v2_inbound_events core_trades_providers core_trades_jobs; do
+  assert_equal "$(sqlite3 "$CORE_DB_FILE" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='$table';")" "1" "Core table $table exists"
+done
+
+core_violations="$(sqlite3 -batch "$CORE_DB_FILE" 'PRAGMA foreign_key_check;')"
+if [[ -n "$core_violations" ]]; then
+  echo "Foreign-key violations detected after isolated Core migration replay:" >&2
+  printf '%s\\n' "$core_violations" >&2
+  exit 1
+fi
+
+echo "PASS: all ${#core_migrations[@]} isolated Core migrations applied; Core foreign_key_check is clean."
