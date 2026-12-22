@@ -210,7 +210,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
                 workPackageId: linkedPackage.id,
                 deliverableReference: linkedPackage.output || null
               } : {}),
-              evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+              requestContext: (task.evidence || []).map((item) => ({ description: item.text }))
             });
             break;
           }
@@ -322,7 +322,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
                 title: task.workProductDraft.title,
                 type: 'HANDOVER',
                 content: task.workProductDraft.content,
-                evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+                requestContext: (task.evidence || []).map((item) => ({ description: item.text }))
               });
             }
             break;
@@ -463,7 +463,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           sourceCommandTaskId: task.taskId,
           title: task.workProductDraft.title, type: task.workProductDraft.type,
           content: task.workProductDraft.content,
-          evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+          requestContext: (task.evidence || []).map((item) => ({ description: item.text }))
         });
         if (!product.ok) return product;
         return { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED',
@@ -565,7 +565,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : updated;
     },
 
-    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], lifecycleStageId = 'execution-support', workPackageId = null, deliverableReference = null, sourceCommandTaskId = null, now = Date.now() } = {}) {
+    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], requestContext = [], lifecycleStageId = 'execution-support', workPackageId = null, deliverableReference = null, sourceCommandTaskId = null, now = Date.now() } = {}) {
       if (typeof productId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(productId) ||
           typeof title !== 'string' || !title.trim() || title.length > 180 ||
           typeof type !== 'string' || !/^[A-Z_]{2,40}$/.test(type) ||
@@ -573,7 +573,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           !Array.isArray(evidence) || evidence.length > 30 ||
           evidence.some((item) => !isRecord(item) ||
             typeof item.description !== 'string' || !item.description.trim() ||
-            item.description.length > 1000)) {
+            item.description.length > 1000) ||
+          !Array.isArray(requestContext) || requestContext.length > 6 ||
+          requestContext.some((item) => !isRecord(item) ||
+            typeof item.description !== 'string' || !item.description.trim() ||
+            item.description.length > 2000)) {
         return fail('PROFESSIONAL_WORK_PRODUCT_INVALID');
       }
       const updated = await updatePreparedTaskRecord(taskStore, {
@@ -608,9 +612,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             content: content.trim(),
             evidence: evidence.map((item) => ({
               description: item.description.trim(),
-              provenance: 'USER_SUPPLIED_STATEMENT',
+              provenance: item.provenance || 'USER_SUPPLIED_SOURCE',
               verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
               ...(typeof item.reference === 'string' ? { reference: item.reference.slice(0, 500) } : {})
+            })),
+            requestContext: requestContext.map((item) => ({
+              description: item.description.trim(),
+              provenance: 'USER_SUPPLIED_REQUEST_CONTEXT'
             })),
             status: 'DRAFT',
             createdAt: now,
