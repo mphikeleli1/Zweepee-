@@ -21,24 +21,40 @@ export class NetworkDiscovery {
   }
 
   discover({ query, category, location, maxDistanceKm = 50 }) {
-    const q = (query || '').toLowerCase().trim();
+    const q = String(query || '').trim().toLowerCase();
+    const requestedCategory = String(category || '').trim().toLowerCase();
+    const hasLocationFilter = location !== null && location !== undefined;
+    const validCoordinates = (point) => point && Number.isFinite(Number(point.lat)) &&
+      Number.isFinite(Number(point.lng)) &&
+      Number(point.lat) >= -90 && Number(point.lat) <= 90 &&
+      Number(point.lng) >= -180 && Number(point.lng) <= 180;
+
+    if (hasLocationFilter && !validCoordinates(location)) return [];
+    if (!Number.isFinite(maxDistanceKm) || maxDistanceKm < 0) return [];
 
     return this.registry.filter(agent => {
-      if (agent.status && agent.status !== 'ACTIVE') return false;
+      if (!agent || (agent.status && agent.status !== 'ACTIVE')) return false;
 
-      if (category && agent.category && agent.category.toLowerCase() !== category.toLowerCase()) {
+      if (requestedCategory &&
+          String(agent.category || '').trim().toLowerCase() !== requestedCategory) {
         return false;
       }
 
-      if (location && agent.location && location.lat && location.lng && agent.location.lat && agent.location.lng) {
-        const dist = this.calculateDistanceKm(location.lat, location.lng, agent.location.lat, agent.location.lng);
-        if (dist > maxDistanceKm) return false;
+      if (hasLocationFilter) {
+        // A provider with no usable coordinates cannot be presented as nearby.
+        if (!validCoordinates(agent.location)) return false;
+        const dist = this.calculateDistanceKm(
+          Number(location.lat), Number(location.lng),
+          Number(agent.location.lat), Number(agent.location.lng)
+        );
+        if (!Number.isFinite(dist) || dist > maxDistanceKm) return false;
       }
 
       if (q) {
-        const nameMatch = agent.name.toLowerCase().includes(q);
-        const itemMatch = agent.catalog && agent.catalog.some(item =>
-          item.name.toLowerCase().includes(q) || (item.category && item.category.toLowerCase().includes(q))
+        const nameMatch = String(agent.name || '').toLowerCase().includes(q);
+        const itemMatch = Array.isArray(agent.catalog) && agent.catalog.some(item =>
+          String(item?.name || '').toLowerCase().includes(q) ||
+          String(item?.category || '').toLowerCase().includes(q)
         );
         if (!nameMatch && !itemMatch) return false;
       }
