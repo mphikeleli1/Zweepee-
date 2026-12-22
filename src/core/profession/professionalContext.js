@@ -243,6 +243,13 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     professionalWorkspaceStatus: workspace.ok ? workspace.status : 'OPEN_SPECIALIST_DISCOVERY_REQUIRED',
     professionalSpecialistProfile: specialist.ok ? specialist.profile : null,
     professionalSpecialistStatus: specialist.ok ? specialist.status : 'SPECIALIST_PROFILE_NOT_YET_AVAILABLE',
+    specialistToolsAndMethods: specialist.profile?.tools || workspace.pack?.tools || [],
+    specialistStandardsToVerify: specialist.profile?.standardsToVerify || [],
+    specialistReviewRequirements: Object.freeze({
+      currentStandardsCheckRequired: Boolean(specialist.profile?.requiresCurrentStandardsCheck),
+      competentProfessionalReviewRequired: Boolean(specialist.profile?.requiresCompetentReview),
+      executionAuthority: 'NONE'
+    }),
     professionalWorkspaceClarificationQuestions: workspace.ok ? workspace.clarificationQuestions || [] : [],
     professionalWorkspaceSpecialisationKnown: workspace.ok ? workspace.specialisationKnown !== false : false,
     disciplineBlueprint: discipline.ok ? discipline.blueprint : null,
