@@ -238,6 +238,8 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
     async start({ actorId, task, now: suppliedNow } = {}) {
       const timestamp = Number.isSafeInteger(suppliedNow) ? suppliedNow : now();
       if (!educationStore) return fail('EDUCATION_ENCRYPTED_STORE_NOT_CONFIGURED');
+      const storageReady = await educationStore.healthCheck?.();
+      if (!storageReady?.ok) return fail('EDUCATION_ENCRYPTED_STORE_NOT_READY', { reason: storageReady?.code || 'EDUCATION_SCHEMA_NOT_READY' });
       if (!actorId || task?.actorId !== actorId || task.capabilityId !== this.capabilityId ||
           !this.supportedIntents.includes(task.intent)) return fail('INVALID_SCHOOL_ADMISSIONS_TASK');
       const found = await getTask(taskStore, actorId, task.taskId);
