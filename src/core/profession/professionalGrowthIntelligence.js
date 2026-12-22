@@ -168,6 +168,65 @@ export function buildProfessionalOpportunitySignals(record = {}, options = {}) {
       suggestedNextStep: 'Check readiness, dependencies and the agreed deliverable.'
     });
   }
+  const invoices = records(record.billingRecords);
+  for (const invoice of invoices) {
+    if (invoice.billingType === 'INVOICE_DRAFT' && invoice.status === 'DRAFT_NOT_ISSUED') {
+      signals.push({
+        signalId: 'DRAFT_INVOICE:' + (invoice.recordId || 'UNSPECIFIED'),
+        type: 'DRAFT_INVOICE_REQUIRES_REVIEW',
+        clientReference: invoice.clientReference || null,
+        engagementId: invoice.engagementId || null,
+        description: asText(invoice.title) || 'Invoice draft awaiting review',
+        dueAt: timestamp(invoice.dueDate),
+        evidenceRef: invoice.recordId || null,
+        basis: 'An invoice draft is explicitly recorded but remains unissued.',
+        confidence: 'RECORDED_USER_INPUT',
+        suggestedNextStep: 'Review the amount, scope, tax treatment and client details before any authorised issue.'
+      });
+    }
+    if (invoice.billingType === 'PAYMENT_RECEIPT' && invoice.status === 'USER_REPORTED_NOT_RECONCILED') {
+      signals.push({
+        signalId: 'PAYMENT_RECONCILIATION:' + (invoice.recordId || 'UNSPECIFIED'),
+        type: 'REPORTED_PAYMENT_REQUIRES_RECONCILIATION',
+        clientReference: invoice.clientReference || null,
+        engagementId: invoice.engagementId || null,
+        description: asText(invoice.title) || 'User-reported payment needs reconciliation',
+        dueAt: null,
+        evidenceRef: invoice.recordId || null,
+        basis: 'A payment receipt was recorded by the professional but is not reconciled against a trusted account.',
+        confidence: 'USER_REPORTED_NOT_VERIFIED',
+        suggestedNextStep: 'Check the actual bank or accounting record and reconcile through an authorised system.'
+      });
+    }
+  }
+  for (const activity of records(record.serviceActivities)) {
+    if (activity.activityType !== 'TIME_ENTRY' || activity.billingStatus !== 'BILLABLE' ||
+        activity.invoiceCreated === true) continue;
+    const linkedDraft = invoices.some((invoice) =>
+      invoice.billingType === 'INVOICE_DRAFT' &&
+      invoice.clientReference === activity.clientReference &&
+      invoice.engagementId === activity.engagementId);
+    if (linkedDraft) continue;
+    const minutes = Number(activity.durationMinutes);
+    const rate = Number(activity.hourlyRate);
+    const estimate = Number.isFinite(minutes) && minutes > 0 &&
+      Number.isFinite(rate) && rate >= 0 && typeof activity.currency === 'string'
+      ? Number((minutes / 60 * rate).toFixed(2)) : null;
+    signals.push({
+      signalId: 'UNBILLED_TIME:' + (activity.activityId || 'UNSPECIFIED'),
+      type: 'RECORDED_BILLABLE_TIME_NOT_LINKED_TO_INVOICE',
+      clientReference: activity.clientReference || null,
+      engagementId: activity.engagementId || null,
+      description: asText(activity.title) || 'Recorded billable time has no linked invoice draft',
+      dueAt: null,
+      evidenceRef: activity.activityId || null,
+      estimatedValue: estimate,
+      currency: estimate === null ? null : activity.currency,
+      basis: 'A billable time entry is recorded and no invoice draft is linked to the same client and engagement.',
+      confidence: 'USER_RECORDED_NOT_VERIFIED',
+      suggestedNextStep: 'Check the engagement terms and time entry, then decide whether to prepare an invoice draft.'
+    });
+  }
   signals.sort((a, b) => a.dueAt - b.dueAt);
   return {
     ok: true,
