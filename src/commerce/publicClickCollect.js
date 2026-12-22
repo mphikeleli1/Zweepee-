@@ -333,11 +333,11 @@ const verifiedPublicChannel = (value, verifiedHost) => {
 
 export function normaliseMerchantLocation(value) {
   return String(value || '').normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
 }
 
 export function merchantLocationMatchesAddress(requestedArea, branchAddress) {
