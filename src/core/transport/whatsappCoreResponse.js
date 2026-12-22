@@ -196,6 +196,16 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_LESSON' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const lesson = (record.lessons || []).slice(-1)[0];
+      return {
+        text: 'Lesson recorded: ' + text(lesson?.title, 140) +
+          '. Outcome: ' + text(lesson?.outcome, 40).toLowerCase().replace(/_/g, ' ') +
+          '. The experience is preserved in your professional work record for future reference. It remains a user-recorded account, not an independently verified finding or universal rule.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'SEARCH_RESEARCH' && result.result?.sources) {
       const sources = Array.isArray(result.result.sources) ? result.result.sources : [];
       const lines = ['Found and saved ' + sources.length + ' research source lead(s):'];
