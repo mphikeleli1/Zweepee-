@@ -22,6 +22,7 @@ import { validateTaskExecutionRequest } from './execution/taskExecutionRequest.j
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
 import { createTradesTaskAdapter, resolveTradesIntakeAnswerSchema } from './adapters/tradesTaskAdapter.js';
+import { createD1TradesProviderStore } from './commerce/d1TradesProviderStore.js';
 
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
 import { createLegalNavigationTaskAdapter, resolveLegalNavigationAnswerSchema } from './adapters/legalNavigationTaskAdapter.js';
@@ -186,7 +187,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     supportedIntents: ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
-  const trades = createTradesTaskAdapter({ taskStore, journeyStore });
+  const tradesProviderStore = createD1TradesProviderStore(db);
+  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
