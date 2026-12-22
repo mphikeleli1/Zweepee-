@@ -222,7 +222,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     };
   };
   const professionalWork = createProfessionalWorkTaskAdapter({
-    taskStore, nativeTools: professionalNativeTools, searchProfessionalResearch,
+    taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
     professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer
   });
 
