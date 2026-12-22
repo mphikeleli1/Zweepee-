@@ -231,7 +231,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
 
 
 
-    async authorizeMemberAction({ senderPhone, provider, messageId, processingToken, clientRef, engagementId, permission, now: at = now() } = {}) {
+    async authorizeMemberAction({ senderPhone, provider, messageId, processingToken, actorId, workTaskId, clientRef, engagementId, permission, now: at = now() } = {}) {
       const phone = normalizePhone(senderPhone);
       const allowedPermissions = new Set([
         'VIEW_SHARED','SUBMIT_INFORMATION','UPLOAD_DOCUMENTS','MESSAGE_PROFESSIONAL',
@@ -252,9 +252,9 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
         if (!event) return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_IDENTITY_NOT_VERIFIED' };
         const phoneHash = await hmacPhone(phoneHashSecret,phone);
         const member = await db.prepare(`SELECT member_role FROM mrai_professional_client_whatsapp_links
-          WHERE phone_hash=? AND client_ref=? AND engagement_id=? AND provider=?
+          WHERE phone_hash=? AND actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=? AND provider=?
             AND status='ACTIVE' AND revoked_at IS NULL LIMIT 1`)
-          .bind(phoneHash,clientRef,engagementId,provider).first();
+          .bind(phoneHash,actorId,workTaskId,clientRef,engagementId,provider).first();
         if (!member) return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_NOT_ACTIVE' };
         const permissions = rolePermissions(member.member_role);
         if (!permissions.includes(permission)) {
@@ -266,15 +266,15 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
-    async getMemberDeliveryAddress({ actorId, clientRef, engagementId, memberId } = {}) {
-      if (![actorId,clientRef,engagementId].every(validId) || !HASH.test(memberId || '')) {
+    async getMemberDeliveryAddress({ actorId, workTaskId, clientRef, engagementId, memberId } = {}) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(validId) || !HASH.test(memberId || '')) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_ADDRESS_LOOKUP_INVALID' };
       }
       try {
         const row = await db.prepare(`SELECT phone_ciphertext FROM mrai_professional_client_whatsapp_links
-          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND phone_hash=?
+          WHERE actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=? AND phone_hash=?
             AND status='ACTIVE' AND revoked_at IS NULL LIMIT 1`)
-          .bind(actorId,clientRef,engagementId,memberId).first();
+          .bind(actorId,workTaskId,clientRef,engagementId,memberId).first();
         if (!row?.phone_ciphertext) return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_NOT_ACTIVE' };
         const phone = await decryptPhone(phoneHashSecret,row.phone_ciphertext);
         return { ok:true,phone };
@@ -283,17 +283,17 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
-    async listMembers({ actorId, clientRef, engagementId } = {}) {
-      if (![actorId,clientRef,engagementId].every(validId)) {
+    async listMembers({ actorId, workTaskId, clientRef, engagementId } = {}) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(validId)) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_TEAM_LOOKUP_INVALID' };
       }
       try {
         const result = await db.prepare(`SELECT phone_hash AS member_id,member_role AS role,
             consent_version,consented_at,provider,status
           FROM mrai_professional_client_whatsapp_links
-          WHERE actor_id=? AND client_ref=? AND engagement_id=?
+          WHERE actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=?
           ORDER BY consented_at ASC LIMIT 200`)
-          .bind(actorId,clientRef,engagementId).all();
+          .bind(actorId,workTaskId,clientRef,engagementId).all();
         return { ok:true, members:(result?.results || []).map(row => ({
           memberId:row.member_id, role:row.role, consentVersion:row.consent_version,
           consentedAt:row.consented_at, provider:row.provider, status:row.status,
@@ -304,15 +304,15 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
-    async revokeMember({ actorId, clientRef, engagementId, memberId, now: at = now() } = {}) {
-      if (![actorId,clientRef,engagementId].every(validId) || !HASH.test(memberId || '') || !validTime(at)) {
+    async revokeMember({ actorId, workTaskId, clientRef, engagementId, memberId, now: at = now() } = {}) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(validId) || !HASH.test(memberId || '') || !validTime(at)) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_REVOKE_INVALID' };
       }
       try {
         const result = await db.prepare(`UPDATE mrai_professional_client_whatsapp_links
           SET status='REVOKED',revoked_at=?
-          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
-          .bind(at,actorId,clientRef,engagementId,memberId).run();
+          WHERE actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
+          .bind(at,actorId,workTaskId,clientRef,engagementId,memberId).run();
         return Number(result?.meta?.changes || 0) === 1
           ? { ok:true,revoked:true }
           : { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_MEMBER_NOT_FOUND' };
@@ -321,17 +321,17 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
-    async revoke({ actorId, clientRef, engagementId, senderPhone, now: at = now() } = {}) {
+    async revoke({ actorId, workTaskId, clientRef, engagementId, senderPhone, now: at = now() } = {}) {
       const phone = normalizePhone(senderPhone);
-      if (![actorId,clientRef,engagementId].every(validId) || !PHONE.test(phone) || !validTime(at)) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(validId) || !PHONE.test(phone) || !validTime(at)) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_REVOKE_INPUT_INVALID' };
       }
       try {
         const phoneHash = await hmacPhone(phoneHashSecret, phone);
         const result = await db.prepare(`UPDATE mrai_professional_client_whatsapp_links
           SET status='REVOKED',revoked_at=?
-          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
-          .bind(at,actorId,clientRef,engagementId,phoneHash).run();
+          WHERE actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
+          .bind(at,actorId,workTaskId,clientRef,engagementId,phoneHash).run();
         return Number(result?.meta?.changes || 0) === 1
           ? { ok:true,revoked:true }
           : { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_LINK_NOT_FOUND' };
