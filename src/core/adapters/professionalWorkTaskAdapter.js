@@ -535,6 +535,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               ...input, actionId: makeId('action'),
               description: entity('description') || task.evidence?.map((item) => item.text).join(' '),
               owner: entity('owner'),
+              dueAt: entity('due_date') && /^\d{4}-\d{2}-\d{2}$/.test(entity('due_date'))
+                ? Date.parse(entity('due_date') + 'T23:59:59.999Z') : null,
+              dependencyIds: Array.isArray(entity('dependency_ids')) ? entity('dependency_ids') : [],
               priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes((entity('priority') || '').toUpperCase())
                 ? (entity('priority') || '').toUpperCase() : 'NORMAL'
             });
