@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -407,7 +407,139 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               work.task.status !== 'PREPARED' ||
               work.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
               work.task.preparedActionRef?.actorId !== actorId) return fail('TRADES_PROCUREMENT_WORKSTREAM_NOT_OWNED');
-          if (task.intent === 'TRADES_SUPPLIER_RFQ_PREPARE') {
+          if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
+            if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
+            const workDate = readEntity(task, ['work_date', 'date']);
+            const minutesText = readEntity(task, ['duration_minutes']);
+            const hoursText = readEntity(task, ['hours']);
+            const durationMinutes = minutesText ? Number(minutesText) : hoursText ? Number(hoursText) * 60 : NaN;
+            const rateText = readEntity(task, ['hourly_rate', 'rate']);
+            const hourlyRate = rateText ? Number(rateText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim()) : NaN;
+            const currency = readEntity(task, ['currency']).toUpperCase();
+            const title = readEntity(task, ['title', 'description']) || 'Labour on Trades job ' + jobId;
+            if (!workDate || !/^\d{4}-\d{2}-\d{2}$/.test(workDate) ||
+                !Number.isFinite(durationMinutes) || durationMinutes <= 0 || durationMinutes > 1440 ||
+                !Number.isFinite(hourlyRate) || hourlyRate < 0 || !/^[A-Z]{3}$/.test(currency)) {
+              return { ok: false, code: 'TRADES_JOB_LABOUR_DETAILS_REQUIRED',
+                message: 'Provide the exact work date, duration (hours or minutes), hourly labour rate and currency. Nothing has been recorded.' };
+            }
+            const activityId = 'trades-labour-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const activity = await professionalWork.recordServiceActivity({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              activityId, activityType: 'TIME_ENTRY', title, relatedReference: jobId,
+              workDate, durationMinutes, hourlyRate, currency, billingStatus: 'UNCLASSIFIED',
+              notes: 'Provider-entered labour time and rate linked to Trades job ' + jobId +
+                '. Not independently verified. ' + (readEntityValues(task, ['notes'], 1200) || '')
+            });
+            if (!activity.ok) return activity;
+            const labourCost = durationMinutes / 60 * hourlyRate;
+            result = { ok: true, activity: activity.entry, jobId, labourCost, currency,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+            message = 'Recorded ' + (durationMinutes / 60) + ' labour hours on job ' + jobId +
+              ' at ' + currency + ' ' + hourlyRate + ' per hour. Recorded labour cost: ' +
+              currency + ' ' + labourCost.toFixed(2) +
+              '. This is your own time and rate entry, not independently verified.';
+            preparedActionRef = { kind: 'TRADES_JOB_LABOUR_RECORDED', jobId,
+              activityId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_RECORD_EXPENSE') {
+            if (!professionalWork || typeof professionalWork.recordFinancialEntry !== 'function') return fail('TRADES_PROFESSIONAL_FINANCIAL_RECORDS_NOT_CONFIGURED');
+            const amountText = readEntity(task, ['amount']);
+            const amount = amountText ? Number(amountText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim()) : NaN;
+            const currency = readEntity(task, ['currency']).toUpperCase();
+            const title = readEntity(task, ['title', 'description']);
+            const category = readEntity(task, ['category']) || 'TRADES_JOB_EXPENSE';
+            if (!title || !Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
+              return { ok: false, code: 'TRADES_JOB_EXPENSE_DETAILS_REQUIRED',
+                message: 'Provide the expense description, exact amount and currency. Nothing has been recorded.' };
+            }
+            const entryId = 'trades-expense-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const expense = await professionalWork.recordFinancialEntry({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              entryId, entryType: 'ACTUAL', description: title, amount, currency,
+              category, reference: jobId, counterparty: readEntity(task, ['counterparty', 'supplier']) || null,
+              notes: 'Provider-reported job expense for Trades job ' + jobId +
+                '. Not independently verified. ' + (readEntityValues(task, ['notes'], 1200) || '')
+            });
+            if (!expense.ok) return expense;
+            result = { ok: true, expense: expense.entry, jobId, externalActionsPerformed: false };
+            message = 'Recorded ' + currency + ' ' + amount + ' as a user-reported expense for job ' +
+              jobId + '. It has not been independently verified.';
+            preparedActionRef = { kind: 'TRADES_JOB_EXPENSE_RECORDED', jobId,
+              entryId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_PROFITABILITY_SUMMARY') {
+            const procurementRecords = Array.isArray(work.task.preparedActionRef.procurementRecords)
+              ? work.task.preparedActionRef.procurementRecords.filter((item) => item.relatedReference === jobId)
+              : [];
+            const labourEntries = Array.isArray(work.task.preparedActionRef.serviceActivities)
+              ? work.task.preparedActionRef.serviceActivities.filter((item) =>
+                  item.activityType === 'TIME_ENTRY' && item.relatedReference === jobId)
+              : [];
+            const financialEntries = Array.isArray(work.task.preparedActionRef.financialEntries)
+              ? work.task.preparedActionRef.financialEntries.filter((item) => item.reference === jobId)
+              : [];
+            const variationsResult = await jobLifecycleStore.getVariations({ actorId, jobId });
+            if (!variationsResult.ok) return variationsResult;
+            const acceptedVariations = (variationsResult.variations || []).filter((item) => item.status === 'ACCEPTED');
+            const scopeIds = new Set([quoteResult.quote.quoteId, ...acceptedVariations.map((item) => item.variationId)]);
+            const scopedProcurement = procurementRecords.filter((item) => scopeIds.has(item.scopeReference));
+            const sumByCurrency = (entries, amountOf) => {
+              const totals = {};
+              for (const entry of entries) {
+                const currency = String(entry.currency || '').toUpperCase();
+                const amount = amountOf(entry);
+                if (/^[A-Z]{3}$/.test(currency) && Number.isFinite(amount)) totals[currency] = (totals[currency] || 0) + amount;
+              }
+              return totals;
+            };
+            const labourMinutes = labourEntries.reduce((sum, item) => sum + (Number(item.durationMinutes) || 0), 0);
+            const labourCostByCurrency = sumByCurrency(labourEntries.filter((item) =>
+              Number.isFinite(Number(item.hourlyRate)) && item.currency),
+              (item) => Number(item.durationMinutes) / 60 * Number(item.hourlyRate));
+            const labourUncostedMinutes = labourEntries.filter((item) =>
+              !Number.isFinite(Number(item.hourlyRate)) || !item.currency)
+              .reduce((sum, item) => sum + (Number(item.durationMinutes) || 0), 0);
+            const invoices = scopedProcurement.filter((item) => item.procurementType === 'INVOICE_RECORD');
+            const purchaseOrders = scopedProcurement.filter((item) => item.procurementType === 'PURCHASE_ORDER_DRAFT');
+            const invoicedPoIds = new Set(invoices.map((item) => {
+              const match = String(item.notes || '').match(/purchaseOrderDraftId=([A-Za-z0-9_-]+)/);
+              return match ? match[1] : null;
+            }).filter(Boolean));
+            const openPurchaseOrders = purchaseOrders.filter((item) => !invoicedPoIds.has(item.recordId));
+            const supplierInvoicedByCurrency = sumByCurrency(invoices, (item) => Number(item.amount));
+            const supplierCommittedByCurrency = sumByCurrency(openPurchaseOrders, (item) => Number(item.amount));
+            const actualExpenses = financialEntries.filter((item) => item.entryType === 'ACTUAL');
+            const commitments = financialEntries.filter((item) => item.entryType === 'COMMITMENT');
+            const expensesByCurrency = sumByCurrency(actualExpenses, (item) => Number(item.amount));
+            const commitmentsByCurrency = sumByCurrency(commitments, (item) => Number(item.amount));
+            const acceptedVariationAdjustmentZar = acceptedVariations.reduce((sum, item) =>
+              sum + (Number(item.variation?.priceDeltaCents) || 0), 0) / 100;
+            const fmt = (totals) => Object.keys(totals).sort().map((currency) =>
+              currency + ' ' + totals[currency].toFixed(2)).join(', ') || 'none recorded';
+            const labourText = fmt(labourCostByCurrency);
+            const supplierInvoiceText = fmt(supplierInvoicedByCurrency);
+            const supplierCommitmentText = fmt(supplierCommittedByCurrency);
+            const expenseText = fmt(expensesByCurrency);
+            const commitmentText = fmt(commitmentsByCurrency);
+            result = { ok: true, jobId, workstreamTaskId: work.task.taskId,
+              labourHours: labourMinutes / 60, labourCostByCurrency,
+              labourUncostedHours: labourUncostedMinutes / 60,
+              supplierInvoicedByCurrency, unInvoicedPurchaseOrdersByCurrency: supplierCommittedByCurrency,
+              otherActualExpensesByCurrency: expensesByCurrency, otherCommitmentsByCurrency: commitmentsByCurrency,
+              acceptedVariationAdjustmentZar, acceptedVariationCount: acceptedVariations.length,
+              baseQuoteRevenue: null, profitability: null,
+              revenueStatus: 'NOT_STRUCTURED_IN_ACCEPTED_QUOTE',
+              verificationStatus: 'USER_REPORTED_INPUTS_NOT_INDEPENDENTLY_VERIFIED',
+              externalActionsPerformed: false };
+            message = 'Job cost summary for ' + jobId + ': labour ' + (labourMinutes / 60).toFixed(2) +
+              ' hours; labour cost ' + labourText + '; supplier invoices ' + supplierInvoiceText +
+              '; purchase-order drafts not yet invoiced ' + supplierCommitmentText +
+              '; other reported actual expenses ' + expenseText +
+              '; other recorded commitments ' + commitmentText +
+              '; accepted variation price adjustments ZAR ' + acceptedVariationAdjustmentZar.toFixed(2) +
+              '. Amounts remain separated by currency. The accepted quote stores its customer price as free text, so revenue, profit and margin cannot yet be calculated reliably. These are user-entered records, not verified accounts or tax figures.';
+            preparedActionRef = { kind: 'TRADES_JOB_PROFITABILITY_SUMMARY', jobId,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_SUPPLIER_RFQ_PREPARE') {
             if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
             const title = readEntity(task, ['title', 'materials', 'material', 'item']);
             const description = readEntityValues(task, ['description', 'specification', 'materials', 'notes'], 2800);
