@@ -331,3 +331,16 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Denied and unavailable checks fail closed. No action is performed by the authorization check itself.
 - This is the enforcement primitive for future client submissions, uploads, messages, appointment coordination and client decision acknowledgements. Those action handlers must call it immediately before their respective write or external side effect; those handlers are not yet connected.
 - No tests/builds run; migration 0089 remains unapplied; no deployment.
+
+## Shared Engagement Room — secure browser access foundation
+
+- Reused the existing actor-owned client/engagement records, explicit CLIENT_VISIBLE share register, filtered client workspace projection, WhatsApp member identity and role links. No parallel client record or duplicate workspace was created.
+- Added Worker-D1 migration 0090_mrai_professional_client_room_access.sql and professionalClientRoomAccessStore.js.
+- Room grants are scoped to one professional, workstream, client, engagement and already-active team member. Only SHA-256 digests are stored; raw bearer tokens are returned once.
+- Grant exchange is POST-based and single-use, avoiding consumption by ordinary GET link-preview crawlers. It creates a short-lived browser session whose digest is stored; the default session lifetime is 30 minutes and is bounded to four hours.
+- Every session lookup joins the current active WhatsApp member relationship. Revoking a team member also revokes their room sessions; a revoked or missing membership fails closed.
+- The bridge now exposes professional-authenticated grant issuance after verifying the exact consented client workspace. Individual member revocation also invalidates that member's room access.
+- The grant currently returns deliveryStatus: NOT_SENT. The browser room page/API, cookie exchange endpoint, live refresh, room-link delivery, and full client-side AI conversation remain to be implemented. The grant is possession-based; a recipient should treat the private link as confidential.
+- Migration 0090 is source-only and NOT applied. No tests/builds run. No merge, deployment or production activation.
+
+**Status: MEMBER-BOUND ROOM ACCESS GRANT + SESSION SERVICE IMPLEMENTED IN SOURCE — BROWSER EXPERIENCE NOT YET CONNECTED OR VERIFIED.**
