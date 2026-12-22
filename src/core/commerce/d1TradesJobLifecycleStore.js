@@ -114,29 +114,12 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       ? job.request.providerMatches.find((item) => item.providerId === job.providerActorId) : null;
     if (!candidate || !Number.isSafeInteger(candidate.profileVersion)) return false;
     const provider = await db.prepare(`
-      SELECT actor_id,profile_version,trade,specialisations_json,verification_scopes_json,
-        verification_status,verification_valid_until,availability_status
+      SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,
+        verification_status,verification_valid_until,availability_status,public_listing_consent
       FROM core_trades_providers WHERE actor_id=? LIMIT 1
     `).bind(job.providerActorId).first();
-    if (!provider || provider.profile_version !== candidate.profileVersion ||
-        provider.verification_status !== 'VERIFIED' ||
-        !Number.isFinite(provider.verification_valid_until) || provider.verification_valid_until <= timestamp ||
-        !['AVAILABLE','LIMITED'].includes(provider.availability_status)) return false;
-    let scopes, specialisations;
-    try {
-      scopes = JSON.parse(provider.verification_scopes_json || '[]');
-      specialisations = JSON.parse(provider.specialisations_json);
-    } catch (_) { return false; }
-    if (!Array.isArray(scopes) || !Array.isArray(specialisations) || !scopes.length) return false;
-    const trade = norm(job.request.trade), specialisation = norm(job.request.specialisation);
-    const tradeMatch = trade && norm(provider.trade) === trade &&
-      scopes.some((scope) => norm(scope) === trade);
-    const specialisationMatch = specialisation &&
-      specialisations.some((scope) => norm(scope) === specialisation) &&
-      scopes.some((scope) => norm(scope) === specialisation);
-    return trade && specialisation
-      ? Boolean(tradeMatch && specialisationMatch)
-      : Boolean(tradeMatch || specialisationMatch);
+    return Boolean(provider && provider.profile_version === candidate.profileVersion &&
+      eligible(provider, job.request, timestamp));
   }
   return Object.freeze({
     async selectProvider({ customerActorId, jobId, providerActorId, expectedVersion } = {}) {
@@ -858,10 +841,6 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
         const appointment = decodeAppointment(await getAppointmentRow(jobId));
         if (!appointment || appointment.appointmentId !== appointmentId) return fail('TRADES_APPOINTMENT_NOT_FOUND');
-        if (decision === 'CONFIRM' && !(await currentProviderEligibleForJob(job, timestamp))) {
-          return fail('TRADES_PROVIDER_VERIFICATION_OR_SCOPE_CHANGED_BEFORE_BOOKING');
-        }
-
         if (decision === 'CANCEL') {
           if (appointment.status === 'CANCELLED' && job.status === 'QUOTE_ACCEPTED') {
             return { ok: true, outcome: 'TRADES_APPOINTMENT_CANCELLATION_ALREADY_RECORDED', job, appointment, replay: true };
