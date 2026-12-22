@@ -84,6 +84,15 @@ The codebase has useful pieces, but they are not yet one end-to-end education se
 
 ## Implementation status
 
+## Current Core 2.0 foundation update
+
+- `src/education/d1EducationStore.js` provides actor-scoped AES-GCM encrypted profile/application persistence.
+- `migrations-education/0001_secure_education_records.sql` defines the same schema for a dedicated education D1 database, separate from Core task/journey state and the legacy Worker database.
+- Core runtime exposes the store only when both `EDUCATION_DB` and `EDUCATION_DATA_ENCRYPTION_KEY` are configured. Supplying only one is a startup configuration error; supplying neither leaves the education capability unavailable.
+- The education database must have `migrations-education/0001_secure_education_records.sql` applied before the store is used. No migration is applied by this code change.
+- The existing `migrations/0063_secure_education_records.sql` remains part of the legacy migration history; it is not evidence that a newly provisioned dedicated education database has been migrated.
+- The education task/journey adapter is not yet connected. `EDUCATION_APPLICATION` therefore remains disabled in Core until the dedicated-store workflow, guardian consent path, provider discovery and per-application approval are implemented.
+
 The source registry added in this PR is a coverage catalogue only. The new school-admissions, school-leaver and tertiary-admissions entries are deliberately marked `PLANNED`. They must remain so until actual source connectors, user journeys, tests, consent controls and provider-confirmed outcomes exist.
 
 Recommended implementation order:
