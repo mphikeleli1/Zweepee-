@@ -33,6 +33,14 @@ function validDocument(bytes, fileName, contentType) {
   if (extension === 'docx') return contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && starts(0x50, 0x4b, 0x03, 0x04);
   if (extension === 'jpg' || extension === 'jpeg') return contentType === 'image/jpeg' && starts(0xff, 0xd8, 0xff);
   if (extension === 'png') return contentType === 'image/png' && starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  if (extension === 'md' || extension === 'txt') {
+    const expectedType = extension === 'md' ? 'text/markdown' : 'text/plain';
+    if (contentType !== expectedType || bytes.length === 0) return false;
+    try {
+      const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return decoded.trim().length > 0 && !decoded.includes('\u0000');
+    } catch (_) { return false; }
+  }
   return false;
 }
 async function deriveKey(secret) {
