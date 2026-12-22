@@ -217,6 +217,49 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           ? { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_INFORMATION_REQUIRED', task: synced.task, journey: created.journey }
           : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
+      if (task.intent === 'TRADES_PROVIDER_WITHDRAW_LISTING') {
+        if (!providerStore || typeof providerStore.getOwned !== 'function' ||
+            typeof providerStore.withdrawPublicListingConsent !== 'function') {
+          return fail('TRADES_PROVIDER_CONSENT_CONTROLS_NOT_CONFIGURED');
+        }
+        const owned = await providerStore.getOwned(actorId);
+        if (!owned.ok) return owned;
+        if (!owned.provider || owned.provider.publicListingConsent !== true) {
+          return { ok: true, outcome: 'TRADES_PROVIDER_LISTING_ALREADY_PRIVATE',
+            message: 'There is no active public listing consent on your provider profile.' };
+        }
+        const journeyId = 'trades-provider-withdraw-' + task.taskId;
+        const existing = await getJourney(journeyStore, actorId, journeyId);
+        if (existing.ok) {
+          const journey = existing.journey;
+          if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+              journey.data?.adapter !== ADAPTER || journey.data?.mode !== 'PROVIDER_WITHDRAW') {
+            return fail('TRADES_PROVIDER_WITHDRAW_JOURNEY_IDENTITY_CONFLICT');
+          }
+          if (journey.status !== 'ACTIVE') return fail('TRADES_PROVIDER_WITHDRAW_JOURNEY_NOT_ACTIVE');
+          const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_WITHDRAW_CONFIRMATION_REQUIRED',
+                task: synced.task, journey, replay: true }
+            : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        const currentQuestion = {
+          questionId: 'trades-provider:withdraw-listing',
+          text: 'Do you want me to remove your business from public tradesperson search? Your private provider record will remain. Reply yes to confirm or no to keep it listed.',
+          answerContract: { type: 'free_text', maxLength: 12 }
+        };
+        const created = await createJourney(journeyStore, {
+          actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+          currentQuestion,
+          data: { adapter: ADAPTER, mode: 'PROVIDER_WITHDRAW', stepIndex: 0 }
+        }, now);
+        if (!created.ok) return created;
+        const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_WITHDRAW_CONFIRMATION_REQUIRED',
+              task: synced.task, journey: created.journey }
+          : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+      }
       if (task.intent === 'TRADES_QUOTE') {
         const journeyId = 'trades-quote-' + task.taskId;
         const existingQuote = await getJourney(journeyStore, actorId, journeyId);
@@ -395,6 +438,48 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (!taskResult.ok) return taskResult;
       const schema = resolveTradesIntakeAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('TRADES_ANSWER_REJECTED');
+      if (journey.data.mode === 'PROVIDER_WITHDRAW') {
+        if (journey.currentQuestion.questionId !== 'trades-provider:withdraw-listing') {
+          return fail('TRADES_PROVIDER_WITHDRAW_QUESTION_STATE_MISMATCH');
+        }
+        const decision = clean(answer, 12).toLowerCase();
+        if (!['yes', 'no'].includes(decision)) {
+          return { ok: false, code: 'TRADES_PROVIDER_WITHDRAW_ANSWER_INVALID',
+            message: 'Please reply yes or no. Nothing has been changed.' };
+        }
+        if (decision === 'yes') {
+          const withdrawn = await providerStore.withdrawPublicListingConsent(actorId);
+          if (!withdrawn.ok) return { ...withdrawn, retrySafe: true };
+        }
+        const advanced = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: decision,
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion: null,
+          nextData: { ...journey.data, decision, stepIndex: 1 }
+        }, now);
+        if (!advanced.ok) return advanced;
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_LISTING_CONSENT_DECISION',
+            outcome: decision === 'yes' ? 'PUBLIC_LISTING_WITHDRAWN' : 'PUBLIC_LISTING_RETAINED',
+            publicListingConsent: decision !== 'yes',
+            externalActionsPerformed: false
+          } }
+        }, now);
+        if (!prepared.ok) return fail('TRADES_PROVIDER_WITHDRAW_TASK_PERSISTENCE_PENDING',
+          { retrySafe: true, reason: prepared.code });
+        return {
+          ok: true,
+          outcome: decision === 'yes' ? 'TRADES_PROVIDER_LISTING_WITHDRAWN' : 'TRADES_PROVIDER_LISTING_RETAINED',
+          task: prepared.task, journey: advanced.journey,
+          message: decision === 'yes'
+            ? 'Your business has been removed from public tradesperson search. Your private provider record and verification history remain.'
+            : 'Your public listing consent remains unchanged. Nothing was removed.'
+        };
+      }
       if (journey.data.mode === 'PROVIDER_REGISTER') {
         const providerItem = PROVIDER_QUESTIONS[journey.data.stepIndex];
         if (!providerItem || journey.currentQuestion.questionId !== 'trades-provider:' + providerItem.key) {
