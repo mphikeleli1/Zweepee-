@@ -397,7 +397,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     }));
 
     const sourceStatuses = [];
-    const sourceReceipts = [];
     const collected = [];
     for (let index = 0; index < outcomes.length; index += 1) {
       const settled = outcomes[index];
@@ -435,10 +434,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
         status: 'SEARCH_COMPLETED', resultCount: acceptedResultCount, invalidResultCount });
-      if (source.providerReceipt) sourceReceipts.push({
-        providerId: selected.providerId, toolId: selected.toolId,
-        receipt: source.providerReceipt
-      });
     }
 
     // Collapse only exact duplicate offers. Keep every source attribution so
@@ -471,7 +466,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       sideEffects: false
     };
     return {
-      ok: true, results: results.slice(0, limit), sourceStatuses, sourceReceipts,
+      ok: true, results: results.slice(0, limit), sourceStatuses,
       providerIds: [...new Set(successfulSources.map((item) => item.providerId))],
       toolIds: [...new Set(successfulSources.map((item) => item.toolId))],
       searchedSourceCount: successfulSources.length,
