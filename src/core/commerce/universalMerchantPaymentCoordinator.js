@@ -131,7 +131,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
       return fail('PAYMENT_SETTLEMENT_AMOUNT_OR_CURRENCY_MISMATCH', { sideEffects: false });
     }
     if (order.payment_status === 'PAID' &&
-        ['MERCHANT_PENDING','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
+        ['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
       return { ok: true, outcome: 'MERCHANT_PAYMENT_ALREADY_CONFIRMED', orderId: order.order_id };
     }
     if (order.lifecycle_status !== 'PAYMENT_PENDING' || order.payment_status !== 'PENDING') {
