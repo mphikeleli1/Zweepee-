@@ -703,7 +703,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }, now);
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_WORK_LIFECYCLE_UPDATED', task: updated.task,
-            lifecycle: updated.task.preparedActionRef.lifecycle }
+            lifecycle: updated.task.preparedActionRef.lifecycle,
+            stage: updated.task.preparedActionRef.lifecycle.stages.find((stage) => stage.id === stageId) || null }
         : updated;
     },
 
