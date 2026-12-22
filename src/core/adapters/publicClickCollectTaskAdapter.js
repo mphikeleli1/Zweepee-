@@ -103,7 +103,7 @@ export function createPublicClickCollectTaskAdapter({
     const journeyId = 'merchant-basket-' + task.taskId;
     const question = {
       questionId: 'merchant-basket-selection',
-      text: 'What would you like from this shop? Name the item and quantity. I will check it against the verified catalogue.',
+      text: 'What would you like from this shop? List each exact catalogue item and quantity, for example: “2 x milk, 1 x bread”. I will check every item and show your subtotal before any order approval.',
       answerContract: { type: 'free_text', maxLength: 500 }
     };
     let journey = await createJourney(journeyStore, {
@@ -124,21 +124,34 @@ export function createPublicClickCollectTaskAdapter({
 
   function resolveBasketSelection(answer, catalogue) {
     const raw = String(answer || '').trim();
-    const quantityMatch = raw.match(/^([1-9]\d?)\s*(?:x|×)\s*(.+)$/i);
-    const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
-    const requested = (quantityMatch ? quantityMatch[2] : raw).trim().toLocaleLowerCase();
-    const matches = catalogue.filter((entry) => {
-      const id = String(entry.id || entry.itemId || '').trim().toLocaleLowerCase();
-      const name = String(entry.name || entry.itemName || '').trim().toLocaleLowerCase();
-      return requested === id || requested === name;
-    });
-    if (matches.length !== 1) return fail(matches.length ? 'MERCHANT_BASKET_ITEM_AMBIGUOUS' : 'MERCHANT_BASKET_ITEM_NOT_IN_VERIFIED_CATALOGUE');
-    const item = matches[0];
-    const itemId = String(item.id || item.itemId || '').trim();
-    const name = String(item.name || item.itemName || '').trim();
-    const lineTotalCents = item.priceCents * quantity;
-    if (!itemId || !name || !Number.isSafeInteger(lineTotalCents) || lineTotalCents <= 0) return fail('MERCHANT_BASKET_SELECTION_INVALID');
-    return { ok: true, basket: [{ itemId, quantity, name, unitPriceCents: item.priceCents, lineTotalCents }] };
+    const requests = raw.split(/[\\n;,]+/).map((part) => part.trim()).filter(Boolean);
+    if (!requests.length || requests.length > 20) return fail('MERCHANT_BASKET_SELECTION_LIMIT_EXCEEDED');
+    const basket = [];
+    const seen = new Set();
+    for (const request of requests) {
+      const quantityMatch = request.match(/^([1-9]\\d?)\\s*(?:x|×)\\s*(.+)$/i);
+      const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+      const requested = (quantityMatch ? quantityMatch[2] : request).trim().toLocaleLowerCase();
+      const matches = catalogue.filter((entry) => {
+        const id = String(entry.id || entry.itemId || '').trim().toLocaleLowerCase();
+        const name = String(entry.name || entry.itemName || '').trim().toLocaleLowerCase();
+        return requested === id || requested === name;
+      });
+      if (matches.length !== 1) return fail(matches.length ? 'MERCHANT_BASKET_ITEM_AMBIGUOUS' : 'MERCHANT_BASKET_ITEM_NOT_IN_VERIFIED_CATALOGUE');
+      const item = matches[0];
+      const itemId = String(item.id || item.itemId || '').trim();
+      const name = String(item.name || item.itemName || '').trim();
+      const lineTotalCents = item.priceCents * quantity;
+      if (!itemId || !name || !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+          !Number.isSafeInteger(lineTotalCents) || lineTotalCents <= 0 || seen.has(itemId)) {
+        return fail('MERCHANT_BASKET_SELECTION_INVALID');
+      }
+      seen.add(itemId);
+      basket.push({ itemId, quantity, name, unitPriceCents: item.priceCents, lineTotalCents });
+    }
+    const subtotalCents = basket.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0) return fail('MERCHANT_BASKET_TOTAL_INVALID');
+    return { ok: true, basket, subtotalCents, currency: 'ZAR' };
   }
 
   async function askForMissingInput({ actorId, task, merchant, area, address, fulfilment, now }) {
@@ -458,6 +471,7 @@ export function createPublicClickCollectTaskAdapter({
         return {
           ok: true, outcome: 'UNIVERSAL_MERCHANT_BASKET_SELECTED',
           taskId: task.taskId, basket: selection.basket,
+          goodsSubtotalCents: selection.subtotalCents, currency: selection.currency,
           merchantName: journey.data.merchant,
           nextStep: 'ORDER_APPROVAL_PREPARATION_REQUIRED',
           orderSubmissionEnabled: false
