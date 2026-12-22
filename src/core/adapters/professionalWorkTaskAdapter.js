@@ -220,6 +220,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 title: toolResult.title,
                 type: toolResult.documentType,
                 content: toolResult.content,
+                evidence: toolResult.evidence || [],
                 requestContext: []
               });
               if (!saved.ok) return saved;
