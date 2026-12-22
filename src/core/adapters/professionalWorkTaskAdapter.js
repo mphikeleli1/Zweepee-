@@ -1252,6 +1252,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (typeof enabled !== 'boolean' || !Number.isSafeInteger(expectedVersion)) {
         return fail('PROFESSIONAL_REMINDER_PREFERENCE_INPUT_INVALID');
       }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.version !== expectedVersion) return fail('TASK_VERSION_CONFLICT');
+      const preview = setProfessionalReminderPreference(structuredClone(found.task.preparedActionRef), {
+        actorId, enabled, consentConfirmed, leadTimesMs, timeZone, now
+      });
+      if (!preview.ok) return preview;
       const updated = await updatePreparedTaskRecord(taskStore, {
         actorId, taskId, expectedVersion,
         update: (record) => {
