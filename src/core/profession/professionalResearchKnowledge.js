@@ -5,7 +5,7 @@
  */
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const tokens = (value) => String(value || '').toLocaleLowerCase()
-  .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .split(/[^a-z0-9]+/).filter((item) => item.length > 1);
 
 function sourceCurrentness(source, now) {
