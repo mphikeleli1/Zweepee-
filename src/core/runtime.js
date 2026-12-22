@@ -461,7 +461,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
       const task = found.task;
-      if (task.status !== 'AWAITING_APPROVAL' || task.approvalId !== approvalId ||
+      if (!['AWAITING_APPROVAL', 'EXECUTING'].includes(task.status) || task.approvalId !== approvalId ||
           typeof task.executionId !== 'string' || !task.executionId) {
         return { ok: false, code: 'TASK_APPROVAL_BINDING_MISMATCH' };
       }
@@ -470,10 +470,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         executionId: task.executionId, approvalId, assertWriteOwnership, now,
         onExecutionClaim: async () => {
           const latest = await getTask(taskStore, actorId, taskId);
-          if (!latest.ok || latest.task.status !== 'AWAITING_APPROVAL' ||
+          if (!latest.ok || !['AWAITING_APPROVAL', 'EXECUTING'].includes(latest.task.status) ||
               latest.task.approvalId !== approvalId || latest.task.executionId !== task.executionId) {
             return { ok: false, code: 'TASK_EXECUTION_CLAIM_CONFLICT' };
           }
+          if (latest.task.status === 'EXECUTING') return { ok: true, task: latest.task };
           return transitionTask(taskStore, {
             actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'EXECUTING',
             patch: { executionId: task.executionId, approvalId }
@@ -520,6 +521,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!['EXECUTING', 'UNCERTAIN'].includes(task.status) ||
           typeof task.executionId !== 'string' || !task.executionId) {
         return { ok: false, code: 'TASK_NOT_RECOVERABLE' };
+      }
+      const executionRecord = await executionService.store?.get?.(task.executionId);
+      if (executionRecord?.userId !== actorId) return { ok: false, code: 'EXECUTION_NOT_FOUND' };
+      if (executionRecord.state === 'PREPARED') {
+        // The task was fenced as EXECUTING, but the process stopped before
+        // ExecutionService claimed PREPARED -> APPROVED. Resume only through
+        // the same consumed, task-bound approval; the service CAS is the gate.
+        return this.executeTaskAction({ actorId, taskId, approvalId: task.approvalId, now });
       }
       const recovered = await executionService.recoverUnknown({ executionId: task.executionId, userId: actorId });
       if (!recovered || !['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(recovered.state)) {
