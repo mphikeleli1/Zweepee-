@@ -1,17 +1,6 @@
+import { createGreenApiMediaReferenceRegistry } from '../whatsapp/greenApiMediaReferenceRegistry.js';
+
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net'];
-
-function trustedMediaUrl(raw) {
-  try {
-    const url = new URL(raw);
-    const host = url.hostname.toLowerCase();
-    const trusted = TRUSTED_MEDIA_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain));
-    return url.protocol === 'https:' && !url.username && !url.password && !url.port && trusted ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 function extensionOf(name) {
   const match = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
   return match?.[1] || '';
@@ -370,14 +359,11 @@ async function digestHex(value) {
  * Stores a user-sent CV privately in the existing Cloudflare KV namespace.
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
-export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch, vaultStore = null) {
+export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch, vaultStore = null, eventId = null) {
   const ownerId = String(waId || '').trim();
   if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
   const store = env?.RESUMES_KV;
   if (!vaultStore?.put && !store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
-  const url = trustedMediaUrl(media?.url);
-  if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
-
   const fileName = String(media?.fileName || 'resume').slice(0, 120);
   const extension = extensionOf(fileName);
   if (!['pdf', 'doc', 'docx'].includes(extension)) {
@@ -385,29 +371,26 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
   }
 
   try {
-    const response = await fetchImpl(url.toString(), { redirect: 'error' });
-    if (!response.ok) return { success: false, status: 'RESUME_DOWNLOAD_FAILED' };
-    const declaredSize = Number(response.headers.get('content-length') || 0);
-    if (declaredSize > MAX_RESUME_BYTES) return { success: false, status: 'RESUME_TOO_LARGE' };
-    if (!response.body) return { success: false, status: 'RESUME_DOWNLOAD_FAILED' };
-    const reader = response.body.getReader();
-    const chunks = [];
-    let totalBytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > MAX_RESUME_BYTES) {
-        await reader.cancel();
-        return { success: false, status: 'RESUME_TOO_LARGE' };
-      }
-      chunks.push(value);
+    const stableEventId = typeof eventId === 'string' && eventId.trim()
+      ? eventId.trim().slice(0, 256) : 'candidate-cv-' + crypto.randomUUID();
+    const resolver = createGreenApiMediaReferenceRegistry({ fetchImpl, maxBytes: MAX_RESUME_BYTES });
+    const mediaRef = resolver.register({
+      provider: 'GREEN_API', eventId: stableEventId, url: media?.url, fileName
+    });
+    if (!mediaRef) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
+    const downloaded = await resolver.resolve({
+      provider: 'GREEN_API', eventId: stableEventId, mediaRef, expectedType: 'DOCUMENT'
+    });
+    resolver.clear();
+    if (!downloaded?.ok) {
+      return { success: false, status: downloaded?.code === 'GREEN_API_MEDIA_SIZE_OR_READ_INVALID'
+        ? 'RESUME_TOO_LARGE' : 'RESUME_DOWNLOAD_FAILED' };
     }
-    if (!totalBytes) return { success: false, status: 'RESUME_FILE_INVALID' };
-    const bytes = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    if (!validFileSignature(bytes, extension)) {
+    const bytes = downloaded.bytes;
+    const expectedContentType = extension === 'pdf' ? 'application/pdf'
+      : extension === 'doc' ? 'application/msword'
+        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (downloaded.mimeType !== expectedContentType || !validFileSignature(bytes, extension)) {
       const oleSignature = [0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1].every((v, i) => bytes[i] === v);
       if (extension === 'docx' && oleSignature) return { success: false, status: 'RESUME_PASSWORD_PROTECTED' };
       return { success: false, status: 'RESUME_FILE_INVALID' };
