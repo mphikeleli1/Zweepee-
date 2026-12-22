@@ -273,12 +273,14 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         }};
       } catch (_) { return fail('TRADES_PROVIDER_RECORD_INVALID'); }
     },
-    async listVerified({ trade, location, limit = 10 } = {}) {
+    async listVerified({ trade = '', specialisation = '', location, limit = 10 } = {}) {
       const wantedTrade = clean(trade, 120).toLocaleLowerCase();
+      const wantedSpecialisation = clean(specialisation, 160).toLocaleLowerCase();
       const wantedLocation = clean(location, 120).toLocaleLowerCase();
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
-      if (!wantedTrade || !wantedLocation || !Number.isInteger(limit) || limit < 1 || limit > 25) {
+      if ((!wantedTrade && !wantedSpecialisation) || !wantedLocation ||
+          !Number.isInteger(limit) || limit < 1 || limit > 25) {
         return fail('TRADES_PROVIDER_SEARCH_INVALID');
       }
       const result = await db.prepare(`
@@ -287,13 +289,20 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         FROM core_trades_providers
         WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
           AND availability_status IN ('AVAILABLE','LIMITED')
-          AND lower(trade)=?
+          AND (
+            (? <> '' AND lower(trim(trade))=?)
+            OR (? <> '' AND EXISTS (
+              SELECT 1 FROM json_each(core_trades_providers.specialisations_json) AS skill
+              WHERE lower(trim(skill.value))=?
+            ))
+          )
           AND EXISTS (
             SELECT 1 FROM json_each(core_trades_providers.service_areas_json) AS area
             WHERE lower(trim(area.value))=?
           )
         ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
-      `).bind(timestamp, wantedTrade, wantedLocation, limit).all();
+      `).bind(timestamp, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation,
+        wantedLocation, limit).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
       for (const row of rows) {
