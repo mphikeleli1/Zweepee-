@@ -255,6 +255,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       ok: false, code: candidates.length
         ? 'TRADES_SUPPLIER_SOURCE_SELECTION_REQUIRED'
         : 'TRADES_SUPPLIER_DISCOVERY_NOT_CONNECTED',
+      ...(candidates.length ? { availableSources: candidates.map((item) => ({ providerId: item.providerId, toolId: item.toolId, name: item.name })) } : {}),
       sideEffects: false
     };
     const selected = candidates[0];
