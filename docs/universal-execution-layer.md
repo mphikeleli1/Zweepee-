@@ -88,6 +88,10 @@ rather than claim that retry is complete.
 4. Bookings, job applications and forms: official APIs first; controlled browser automation only where provider terms and user permissions allow it.
 5. Travel and commerce: live quote/availability, preview, approval, booking/payment confirmation, tracking and servicing.
 
+## Core task lifecycle integration status
+
+The Core 2.0 runtime currently exposes the guarded `prepareAction` and `executeAction` gateway methods, but the inbound task coordinator does not yet orchestrate the full task lifecycle around them. In particular, task-level `preparedActionRef`, `approvalId`, `executionId`, `providerReceipt` and `completionEvidence` persistence, plus task transitions through `AWAITING_APPROVAL`, `EXECUTING`, `UNCERTAIN` and reconciliation, are not yet wired end to end. The execution-service recovery described above is therefore a service-level safety capability, not proof that a Core task can currently recover an interrupted provider action through WhatsApp. This integration remains a launch gate.
+
 ## Production gates
 The shared lifecycle is not itself a live provider integration. Each provider still requires credentials, OAuth scope review, rate-limit handling, reconciliation/webhooks, durable Cloudflare storage, audit retention, sandbox tests and end-to-end WhatsApp tests. Do not advertise a provider as connected until those gates pass.
 
