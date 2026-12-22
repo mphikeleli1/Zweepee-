@@ -50,22 +50,23 @@ The production store must provide durable, atomic compare-and-set transitions. T
 
 ## Safe recovery of uncertain outcomes
 
-The shared execution service exposes `recoverUnknown({ executionId, userId })`.
-It never treats a timeout as proof of failure and never replays an UNKNOWN action
+The shared execution service exposes `recoverUnknown({ executionId, userId })` for the interrupted `APPROVED`, `SUBMITTED` and `UNKNOWN` states.
+It never treats a timeout as proof of failure and never replays an action
 unless the provider adapter explicitly declares `supportsIdempotencyKey = true`
 and implements `lookupByIdempotencyKey(operation, context)`.
 
 The lookup contract is:
 - `{ status: 'FOUND', submission }`: verify the original provider result; do not resubmit.
-- `{ status: 'NOT_FOUND', definitive: true }`: resubmit only with the exact original idempotency key.
+- `{ status: 'NOT_FOUND', definitive: true }`: resubmit only from `APPROVED` or `UNKNOWN`, with the exact original idempotency key. A `SUBMITTED` record is never resubmitted.
+- A durable `SUBMITTED` record is verified from its persisted submission; it is not sent through `execute` again.
 - Any ambiguous, unavailable, or unsupported lookup: retain UNKNOWN and do not resubmit.
 
 Recovery ownership is persisted in D1 as a random token plus a five-minute lease.
-The row stays UNKNOWN while reconciliation runs; it is never changed to APPROVED
-just to claim it. D1 claims are atomic and only the current token can complete or
-release a lease. If a worker dies, another worker can reclaim the lease after expiry.
-A stale worker cannot overwrite the newer worker's result. The same lease contract
-is implemented by the in-memory test store.
+The row retains its original `APPROVED`, `SUBMITTED` or `UNKNOWN` state while reconciliation runs.
+D1 claims are atomic and fenced by both the expected state and current token. Only
+the current token can complete or release a lease. If a worker dies, another worker
+can reclaim the lease after expiry. A stale worker cannot overwrite the newer
+worker's result. The same lease contract is implemented by the in-memory test store.
 
 The WhatsApp flow preserves the execution ID when an approved action becomes UNKNOWN.
 The user can send RETRY to reconcile the original action; RETRY is not a second approval
