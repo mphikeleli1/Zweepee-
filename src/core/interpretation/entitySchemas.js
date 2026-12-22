@@ -18,6 +18,8 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TRADES_JOB_REVIEW_VARIATION: ['job_id', 'variation_id', 'decision'],
   TRADES_JOB_RECORD_PROCUREMENT: ['job_id', 'procurement_type', 'title', 'item', 'material', 'description', 'materials', 'supplier', 'amount', 'price', 'currency', 'quantity', 'unit', 'capacity_unit', 'scope_reference', 'variation_id', 'status', 'notes', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_JOB_PROCUREMENT_STATUS: ['job_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
+  TRADES_SUPPLIER_DISCOVER: ['job_id', 'materials', 'material', 'item', 'supplier_search', 'location', 'delivery_location', 'suburb', 'currency', 'scope_reference', 'variation_id', 'provider_id', 'tool_id'],
+  TRADES_SUPPLIER_COMPARE: ['discovery_task_id', 'supplier_search_reference', 'source_task_id', 'item_name', 'material', 'item'],
   TRADES_PROVIDER_REGISTER: ['business', 'business_name', 'trade', 'specialisation', 'specialization', 'service_area', 'areas_served', 'location', 'experience', 'qualification', 'registration', 'licence', 'license', 'insurance', 'public_listing_consent', 'consent'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
