@@ -2031,7 +2031,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }, now);
       return saved.ok
         ? { ok: true, outcome: submittedQuote ? 'TRADES_JOB_QUOTE_SUBMITTED' : 'TRADES_QUOTE_DRAFT_PREPARED',
-            task: saved.task, quote: prepared, journey,
+            task: saved.task, quote: prepared, job: submittedQuote?.job || null, journey,
             message: submittedQuote
               ? 'Your quote is saved against job ' + data.jobId + ' for the customer to review. Quote reference: ' + submittedQuote.quote.quoteId + '. No WhatsApp message has been sent and no booking has been made.'
               : 'Your quotation draft is ready. It has not been sent to the customer.' }
