@@ -34,7 +34,7 @@ Official source links:
 
 Each authority connector must return an issuer/provider-confirmed status, exact actor and profile version, authority ID, evidence references, attestation ID and expiry. A screenshot or uploaded card alone is not a successful authority check.
 
-If a trade has no mapping, or its authority connector is not configured, the provider remains pending and hidden. The code does not scrape authority websites or infer a public API.
+Trades with a mapped statutory authority must use that authority's connector; a generic partner cannot replace a statutory register check. Trades without a mapped statutory register may use the separately contracted general-trade verification partner. If the required connector or partner is not configured, the provider remains pending and hidden. The code does not scrape authority websites or infer a public API.
 
 ## Expiry
 
@@ -62,7 +62,7 @@ A configured authority connector must not return a positive result merely becaus
 - `authorityId`, `attestationId`, `authorityReference`, and evidence references
 - The connector must preserve the exact issuer-confirmed scope in `verifiedScopes` where the source provides it.
 
-The runtime rejects missing issuer confirmation, scope mismatch, stale checks, missing authority references, expired results, actor mismatch, or profile-version mismatch. An internal staff member cannot replace the issuer confirmation by simply approving a document.
+The runtime rejects missing issuer confirmation, scope mismatch, stale checks, missing authority references, expired results, actor mismatch, or profile-version mismatch. For non-statutory trade categories, the contracted verification partner must return its own partner ID, attestation, evidence references, scope match and expiry. An internal staff member cannot replace external confirmation by simply approving a document.
 
 Public-register checks are currently manual/portal-based for the mapped sources. For example, SAQCC Gas tells users to verify by its portal or contact the body; its public search supports registration number, surname, gas type, province and area. PIRB's public verification page searches by plumber name or registration number. No undocumented API is presumed.
 
@@ -128,7 +128,7 @@ The job lifecycle store now supports a customer selecting one of the provider id
 
 A selection is recorded as awaiting provider response; it does not send a WhatsApp message or otherwise contact the provider. The assigned provider can read only their own incoming requests and accept or decline against the current job version. Both decisions are recorded in a separate append-only lifecycle event stream. A provider acceptance changes the job to `PROVIDER_ACCEPTED`; it is not a quote, agreed price, appointment or booking. A decline leaves the customer free to select another eligible provider.
 
-Runtime methods and Core adapter intents expose customer selection, provider-owned incoming requests and provider response through the shared natural-language task path. Outbound WhatsApp notifications are not wired: recording a selection or response does not itself send a message or create a live customer/provider conversation. The provider-response schema gap was subsequently closed in source by migration `0015_core_trades_quotes_and_lifecycle.sql`; it remains unapplied.
+Runtime methods and Core adapter intents expose customer selection, provider-owned incoming requests and provider response through the shared natural-language task path. Cross-party event notices are now queued in the existing durable WhatsApp response outbox after lifecycle changes, including provider selection, provider response, quote submission/decision, appointment proposal/decision, progress/evidence, completion and variation events. A notice is queued only when the recipient has a current verified WhatsApp actor link. Queued is not sent: actual delivery still depends on the existing outbox dispatcher and configured WhatsApp sender. No live customer/provider chat is claimed. The provider-response schema gap was subsequently closed in source by migration `0015_core_trades_quotes_and_lifecycle.sql`; it remains unapplied.
 
 
 ## Customer provider choice and provider response (source implementation)
@@ -149,7 +149,7 @@ A provider can prepare a quotation using the existing Trades Rule Book and attac
 
 The customer can request the status of their own job to read the submitted quote and its exact quote reference. The customer decision journey requires the exact job reference, quote reference and an explicit accept or decline decision. A generic yes/no or acknowledgement is not treated as quote approval. The decision is checked against the customer-owned job, current job version and current submitted quote.
 
-Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date, collect payment or notify either party externally. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, external calendar sync, payment and work-progress/completion remain separate work. Internal appointment proposal and mutual booking confirmation are handled in the next lifecycle stage.
+Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date or collect payment. A cross-party notice is queued for a currently verified recipient link, but is not sent until the response outbox is dispatched. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, external calendar sync, payment and work-progress/completion remain separate work. Internal appointment proposal and mutual booking confirmation are handled in the next lifecycle stage.
 
 Migration `0015_core_trades_quotes_and_lifecycle.sql` adds the provider-response column, lifecycle event table and quote table required by the existing provider-selection code and this quote stage. It is source-only and has not been applied. No tests, builds, deployments or production changes are claimed.
 
@@ -160,14 +160,14 @@ After the customer accepts a quote, the assigned provider can propose an exact a
 
 The customer can inspect the exact appointment reference and time through their own job status, then explicitly confirm or decline that appointment. A generic yes/no is not treated as confirmation. Only the owning customer's explicit confirmation changes the internal job status to `BOOKED`; declining leaves the accepted quote in place so the provider can propose another time. Appointment and decision history is append-only.
 
-This is an internal mrAI booking record only. It does not create an external calendar event, send either party a WhatsApp message, collect payment or prove the provider attended. External notifications/calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
+This is an internal mrAI booking record only. It does not create an external calendar event, collect payment or prove the provider attended. A cross-party WhatsApp notice is queued when the recipient has a current verified actor link; actual delivery remains a separate outbox-dispatch step. External notifications/calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
 
 
 ## Job progress, evidence and customer completion sign-off
 
 A booked job can move into `IN_PROGRESS` when its assigned provider records the start of work. The provider can append progress notes and evidence descriptions or user-supplied references. These are job-specific delivery milestones only: references are not fetched or independently verified, and this flow does not upload files. The append-only job work history is visible to the customer and assigned provider.
 
-The assigned provider can submit a completion summary only after at least one evidence record exists. Submission moves the job to `COMPLETION_SUBMITTED`; it does not mark the job complete. The customer must identify the exact completion reference and explicitly accept, request changes or raise a dispute. Acceptance moves the internal job to `COMPLETED` as customer sign-off, not independent technical certification. A change request returns the job to `IN_PROGRESS`; a dispute is recorded as `DISPUTED` and is not automatically resolved.
+The assigned provider can submit a completion summary only after at least one evidence record exists. Submission moves the job to `COMPLETION_SUBMITTED`; it does not mark the job complete. The customer must identify the exact completion reference and explicitly accept, request changes or raise a dispute. Acceptance moves the internal job to `COMPLETED` as customer sign-off, not independent technical certification. A change request returns the job to `IN_PROGRESS`; a dispute is recorded as `DISPUTED` and is not automatically resolved. Lifecycle notices are queued for verified recipients but are not sent until the outbox is dispatched.
 
 ## Supplier RFQ and response lifecycle
 
