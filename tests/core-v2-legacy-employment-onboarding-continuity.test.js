@@ -6,6 +6,7 @@ function snapshot(state) {
   return {
     ok: true,
     source: 'job_onboard_kv',
+    key: 'job_onboard:27821234567@c.us',
     rawValue: JSON.stringify(state)
   };
 }
@@ -17,7 +18,7 @@ test('prepares a Core employment journey from the exact active legacy KV intervi
   };
   const result = await inspectLegacyEmploymentOnboardingState({
     snapshot: snapshot(state),
-    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' },
+    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1', senderAddress: '27821234567@c.us' },
     taskId: 'task-123'
   });
   assert.equal(result.ok, true);
@@ -75,7 +76,7 @@ test('paused, upload-dependent and completed employment states remain with legac
 
 test('rejects malformed or unrecognised employment state without exposing a partial import', async () => {
   const malformed = await inspectLegacyEmploymentOnboardingState({
-    snapshot: { ok: true, source: 'job_onboard_kv', rawValue: '{bad json' },
+    snapshot: { ok: true, source: 'job_onboard_kv', key: 'job_onboard:27821234567@c.us', rawValue: '{bad json' },
     identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-999'
   });
   assert.equal(malformed.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
@@ -93,9 +94,25 @@ test('rejects an employment snapshot without provider-verified actor identity', 
     snapshot: snapshot({ step: 'AWAITING_INTENT', data: {} }),
     identity: {
       actorId: 'actor:unverified', verified: false,
-      provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1'
+      provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1',
+      senderAddress: '27821234567@c.us'
     },
     taskId: 'task-identity'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_EMPLOYMENT_SNAPSHOT_REQUIRED');
+});
+
+
+test('rejects a KV snapshot whose key does not match the verified WhatsApp sender', async () => {
+  const result = await inspectLegacyEmploymentOnboardingState({
+    snapshot: snapshot({ step: 'AWAITING_INTENT', data: {} }),
+    identity: {
+      actorId: 'actor:verified-123', verified: true,
+      provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1',
+      senderAddress: '27829999999@c.us'
+    },
+    taskId: 'task-key'
   });
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LEGACY_EMPLOYMENT_SNAPSHOT_REQUIRED');
