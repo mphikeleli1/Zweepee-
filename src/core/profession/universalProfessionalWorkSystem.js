@@ -64,16 +64,17 @@ function chooseSource(context = {}) {
       ? userDefinedSource
       : null);
   if (!source) return null;
+  const merge = (...values) => [...new Set(values.flatMap(list))];
   return {
     profession: industrial?.profession || context.profession?.title || null,
     specialisation: context.requestedSpecialisation || null,
-    knowledge: list(source.knowledge || source.methods || source.capabilities),
-    workflow: list(source.workflow || source.workflows || source.processes),
-    deliverables: list(source.deliverables || source.outputs),
-    evidence: list(source.evidence || source.requiredEvidence),
-    risks: list(source.risks || source.riskFactors),
-    tools: list(source.tools || source.toolCategories),
-    standardsToVerify: list(source.standardsToVerify || source.standards || source.requirementsToVerify),
+    knowledge: merge(source.knowledge || source.methods || source.capabilities, userDefinedSource.knowledge),
+    workflow: merge(source.workflow || source.workflows || source.processes, userDefinedSource.workflow),
+    deliverables: merge(source.deliverables || source.outputs, userDefinedSource.deliverables),
+    evidence: merge(source.evidence || source.requiredEvidence, userDefinedSource.evidence),
+    risks: merge(source.risks || source.riskFactors, userDefinedSource.risks),
+    tools: merge(source.tools || source.toolCategories, userDefinedSource.tools),
+    standardsToVerify: merge(source.standardsToVerify || source.standards || source.requirementsToVerify, userDefinedSource.standardsToVerify),
     sourceId: source.id || null
   };
 }
