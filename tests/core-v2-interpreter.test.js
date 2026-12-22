@@ -431,3 +431,29 @@ test('does not make a second model call after a valid interpretation', async () 
   assert.equal(result.value.tasks[0].intent, 'FOOD_GROCERY_ORDER');
   assert.equal(calls, 1);
 });
+
+for (const [message, workAction] of [
+  ['Turn on WhatsApp reminders for my professional work', 'ENABLE_REMINDERS'],
+  ['Stop sending me professional work reminders', 'DISABLE_REMINDERS'],
+  ['Show me my current reminder plan', 'SHOW_REMINDER_PLAN']
+]) {
+  test('validates natural-language professional reminder command: ' + workAction, async () => {
+    const interpretation = responseFor(message, {
+      tasks: [{
+        taskId: 'reminder-command-' + workAction.toLowerCase(),
+        intent: 'WORK_ASSISTANT',
+        workAction,
+        evidence: [{ start: 0, end: message.length, text: message }],
+        entities: [],
+        missing: [],
+        confidence: 0.96
+      }],
+      journey: { disposition: 'NONE' }
+    });
+    const env = { AI: { run: async () => interpretation } };
+    const result = await interpretInboundMessage(env, message);
+    assert.equal(result.ok, true);
+    assert.equal(result.value.tasks[0].intent, 'WORK_ASSISTANT');
+    assert.equal(result.value.tasks[0].workAction, workAction);
+  });
+}
