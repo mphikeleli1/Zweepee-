@@ -210,6 +210,54 @@ export class WhatsAppTransportAdapter {
   }
 
 
+  async sendInteractiveButtonsReply(toPhoneNumber, payload) {
+    if (this.providerType !== 'GREEN_API') {
+      throw new Error('Interactive reply buttons are currently supported only by Green-API.');
+    }
+    const bodyText = typeof payload?.text === 'string' ? payload.text.trim() : '';
+    const buttons = Array.isArray(payload?.buttons) ? payload.buttons : [];
+    if (!bodyText || bodyText.length > 20000 || buttons.length < 1 || buttons.length > 3) {
+      throw new TypeError('Interactive approval message must contain text and between one and three buttons.');
+    }
+    const safeButtons = buttons.map((button) => {
+      const buttonId = button?.buttonId;
+      const buttonText = button?.buttonText;
+      if (typeof buttonId !== 'string' || !/^[A-Za-z0-9:_-]{1,160}$/.test(buttonId) ||
+          typeof buttonText !== 'string' || !buttonText.trim() || buttonText.length > 25) {
+        throw new TypeError('Interactive reply button is invalid.');
+      }
+      return { buttonId, buttonText: buttonText.trim() };
+    });
+    const instanceId = this.env?.GREEN_API_INSTANCE_ID;
+    const token = this.env?.GREEN_API_TOKEN;
+    const apiUrl = this.env?.GREEN_API_URL;
+    if (!instanceId || !token || !apiUrl) {
+      throw new Error('Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables.');
+    }
+    const baseUrl = String(apiUrl).replace(/\\/+$/, '');
+    const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendInteractiveButtonsReply/${encodeURIComponent(token)}`;
+    const response = await this.fetchWithDeadline(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chatId: toChatId(toPhoneNumber),
+        body: brandWhatsAppText(bodyText),
+        ...(typeof payload.header === 'string' && payload.header.trim() ? { header: payload.header.trim().slice(0, 60) } : {}),
+        ...(typeof payload.footer === 'string' && payload.footer.trim() ? { footer: payload.footer.trim().slice(0, 60) } : {}),
+        buttons: safeButtons
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`Green-API interactive button send failed (HTTP ${response.status}). Check the instance status and API settings.`);
+    }
+    const result = await readGreenApiSendReceipt(response);
+    return {
+      success: true, provider: 'GREEN_API',
+      messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null,
+      timestamp: Date.now(), interactive: true
+    };
+  }
+
   async sendGreenApiFile(toPhoneNumber, urlFile, fileName, caption) {
     const instanceId = this.env?.GREEN_API_INSTANCE_ID;
     const token = this.env?.GREEN_API_TOKEN;
@@ -302,6 +350,7 @@ export function parseGreenApiIncoming(body) {
   const quotedMessage = asObject(messageData.quotedMessage);
   const buttonsResponse = asObject(messageData.buttonsResponseMessage);
   const templateReply = asObject(messageData.templateButtonReplyMessage);
+  const interactiveResponse = asObject(messageData.interactiveButtonsResponse);
   const locationData = asObject(messageData.locationMessageData);
   const fileData = asObject(messageData.fileMessageData);
   const typeMessage = String(messageData.typeMessage || '');
@@ -322,7 +371,10 @@ export function parseGreenApiIncoming(body) {
     quotedMessage.textMessage,
     quotedMessage.text
   );
-  const buttonPayload = firstString(buttonsResponse.buttonId, buttonsResponse.selectedButtonId, templateReply.selectedId) || null;
+  const buttonPayload = firstString(
+    buttonsResponse.buttonId, buttonsResponse.selectedButtonId,
+    templateReply.selectedId, interactiveResponse.selectedId
+  ) || null;
 
   const latitude = Number(locationData.latitude);
   const longitude = Number(locationData.longitude);
