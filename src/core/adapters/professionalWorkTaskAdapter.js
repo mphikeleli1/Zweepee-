@@ -211,7 +211,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             if (toolId === 'professional.document_assemble') {
               const saved = await this.saveWorkProduct({
                 ...input,
-                productId: makeId('document'),
+                productId: target.task.preparedActionRef.workProducts?.slice(-1)[0]?.title === toolResult.title
+                  ? target.task.preparedActionRef.workProducts.slice(-1)[0].productId
+                  : makeId('document'),
                 sourceCommandTaskId: task.taskId,
                 title: toolResult.title,
                 type: toolResult.documentType,
