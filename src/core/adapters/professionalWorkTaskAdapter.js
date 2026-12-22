@@ -523,6 +523,24 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               successCriteria: entity('success_criteria')
             });
             break;
+          case 'RECORD_PROCUREMENT':
+            commandResult = await this.recordProcurement({
+              ...input, recordId: makeId('procurement'),
+              procurementType: (entity('procurement_type') || '').toUpperCase(),
+              procurementId: entity('procurement_id') || null,
+              title: entity('title') || entity('item'),
+              description: entity('description') || null,
+              supplier: entity('supplier') || entity('counterparty') || null,
+              amount: entity('amount'),
+              currency: entity('currency'),
+              quantity: entity('quantity'),
+              unit: entity('capacity_unit') || null,
+              scopeReference: entity('scope_reference') || null,
+              relatedReference: entity('related_reference') || entity('transaction_reference') || null,
+              status: entity('status') || null,
+              notes: entity('notes') || null
+            });
+            break;
           case 'RECORD_FINANCIAL_ENTRY':
             commandResult = await this.recordFinancialEntry({
               ...input, entryId: makeId('finance'),
@@ -1190,6 +1208,58 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordProcurement({ actorId, taskId, expectedVersion, recordId,
+      procurementType, procurementId = null, title, description = null, supplier = null,
+      amount = null, currency = null, quantity = null, unit = null,
+      scopeReference = null, relatedReference = null, status = null, notes = null,
+      now = Date.now() } = {}) {
+      const types = ['REQUISITION', 'QUOTATION', 'COMPARISON', 'APPROVAL_REQUEST',
+        'PURCHASE_ORDER_DRAFT', 'DELIVERY_RECORD', 'INVOICE_RECORD', 'MATCH_REVIEW'];
+      const optionalText = (value, max) => value == null ||
+        (typeof value === 'string' && value.trim().length > 0 && value.length <= max);
+      const numeric = (value) => value == null || value === '' ? null :
+        (typeof value === 'number' ? value : Number(value));
+      const price = numeric(amount), qty = numeric(quantity);
+      if (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(recordId) ||
+          !types.includes(procurementType) || typeof title !== 'string' || !title.trim() || title.length > 240 ||
+          !optionalText(description, 3000) || !optionalText(supplier, 180) ||
+          !optionalText(currency, 3) || (currency != null && !/^[A-Za-z]{3}$/.test(currency)) ||
+          (price != null && (!Number.isFinite(price) || price < 0)) ||
+          (qty != null && (!Number.isFinite(qty) || qty <= 0)) ||
+          !optionalText(unit, 40) || !optionalText(scopeReference, 180) ||
+          !optionalText(relatedReference, 180) || !optionalText(status, 80) ||
+          !optionalText(notes, 2000) || !optionalText(procurementId, 100)) {
+        return fail('PROFESSIONAL_PROCUREMENT_RECORD_INVALID');
+      }
+      const allowedStatuses = {
+        REQUISITION: ['DRAFT', 'SUBMITTED_FOR_REVIEW'],
+        QUOTATION: ['RECEIVED'],
+        COMPARISON: ['DRAFT'],
+        APPROVAL_REQUEST: ['REQUESTED'],
+        PURCHASE_ORDER_DRAFT: ['DRAFT'],
+        DELIVERY_RECORD: ['USER_REPORTED_RECEIVED', 'PARTIALLY_RECEIVED', 'DAMAGED_OR_DISCREPANT'],
+        INVOICE_RECORD: ['RECEIVED'],
+        MATCH_REVIEW: ['DRAFT_REVIEW']
+      };
+      const requestedStatus = status ? status.toUpperCase() : null;
+      if (requestedStatus && !allowedStatuses[procurementType].includes(requestedStatus)) {
+        return fail('PROFESSIONAL_PROCUREMENT_STATUS_NOT_ALLOWED');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'procurementRecords',
+        entry: { recordId, procurementId: procurementId?.trim() || recordId,
+          procurementType, title: title.trim(), description: description?.trim() || null,
+          supplier: supplier?.trim() || null, amount: price,
+          currency: currency?.toUpperCase() || null, quantity: qty, unit: unit?.trim() || null,
+          scopeReference: scopeReference?.trim() || null,
+          relatedReference: relatedReference?.trim() || null,
+          status: requestedStatus || allowedStatuses[procurementType][0],
+          notes: notes?.trim() || null, recordedAt: now,
+          provenance: 'USER_RECORDED_PROCUREMENT_INPUT',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          externalActionPerformed: false, approvalGranted: false,
+          purchaseOrderIssued: false, deliveryVerified: false, invoicePaid: false }, now });
     },
 
     async recordFinancialEntry({ actorId, taskId, expectedVersion, entryId, entryType,
