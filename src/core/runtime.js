@@ -160,7 +160,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'services.sa_administration': saServicePreparation,
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
-    'services.health_navigation': healthNavigation
+    'services.health_navigation': healthNavigation,
+    'services.insurance_navigation': insuranceNavigation
   };
   for (const [capabilityId, adapter] of Object.entries(capabilityAdapters)) {
     if (!DEFAULT_CAPABILITY_REGISTRY.list().some((item) => item.capabilityId === capabilityId)) {
@@ -824,7 +825,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
