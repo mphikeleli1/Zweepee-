@@ -22,7 +22,10 @@ function senders(phone) { return [phone, phone+'@c.us', phone+'@s.whatsapp.net']
  * Never call this from live routing until both migrations and recovery runner
  * have been separately verified.
  */
-export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
+export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWriteOwnership } = {}) {
+  if (typeof assertWriteOwnership !== 'function') {
+    throw new TypeError('A live Worker sender-fence verifier is required');
+  }
   for (const [name, db] of [['workerDb',workerDb],['coreDb',coreDb]]) {
     if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
       throw new TypeError(name+' must be a D1 database binding');
@@ -30,6 +33,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
   }
 
   async function prepare(input = {}) {
+    try { await assertWriteOwnership(); } catch (_) { return {ok:false,code:'CROSS_DB_SENDER_FENCE_INVALID',retrySafe:true}; }
     const { intentId, legacyPhoneNumber, sourceVersion, sourcePayload, identity,
       inboundClaim, coreJourney, messageHash, now } = input;
     if (!ID.test(intentId || '') || !PHONE.test(legacyPhoneNumber || '') ||
@@ -101,6 +105,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
   }
 
   async function commitCore(intentId) {
+    try { await assertWriteOwnership(); } catch (_) { return {ok:false,code:'CROSS_DB_SENDER_FENCE_INVALID',retrySafe:true}; }
     if (!ID.test(intentId || '')) return {ok:false,code:'CROSS_DB_INTENT_ID_INVALID'};
     const intent = await workerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
       WHERE intent_id=? AND status IN ('PREPARED','CORE_COMMITTED','RECOVERY_REQUIRED') LIMIT 1`)
@@ -147,6 +152,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
   }
 
   async function finalize({ intentId } = {}, now) {
+    try { await assertWriteOwnership(); } catch (_) { return {ok:false,code:'CROSS_DB_SENDER_FENCE_INVALID',retrySafe:true}; }
     if (!ID.test(intentId || '') || !timeOk(now)) {
       return {ok:false,code:'CROSS_DB_CORE_RECEIPT_REQUIRED'};
     }
