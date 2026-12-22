@@ -210,14 +210,28 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
   const current = lifecycle.stages[index];
   if (!isRecord(evidence)) return { ok: false, code: 'PROFESSIONAL_WORK_TRANSITION_EVIDENCE_INVALID' };
   const terminal = new Set(['APPROVED', 'COMPLETED', 'NOT_APPLICABLE']);
+  const dependencies = {
+    mandate: ['intake'],
+    requirements: ['mandate'],
+    evidence: ['requirements'],
+    analysis: ['evidence'],
+    planning: ['analysis'],
+    'execution-support': ['planning'],
+    quality: ['execution-support'],
+    'professional-review': ['quality'],
+    approval: ['professional-review'],
+    delivery: ['approval'],
+    records: ['delivery'],
+    'follow-up': ['records']
+  };
   if (['IN_PROGRESS', 'READY_FOR_REVIEW', 'APPROVED', 'COMPLETED'].includes(nextStatus)) {
-    const unfinished = lifecycle.stages.slice(0, index).filter((stage) => !terminal.has(stage.status));
+    const required = dependencies[current.id] || [];
+    const unfinished = required.filter((id) => {
+      const prerequisite = lifecycle.stages.find((stage) => stage.id === id);
+      return prerequisite && !terminal.has(prerequisite.status);
+    });
     if (unfinished.length) {
-      return {
-        ok: false,
-        code: 'PRIOR_PROFESSIONAL_WORK_STAGE_NOT_CLOSED',
-        details: unfinished.map((stage) => stage.id)
-      };
+      return { ok: false, code: 'PROFESSIONAL_WORK_DEPENDENCIES_NOT_CLOSED', details: unfinished };
     }
   }
   if (nextStatus === 'READY_FOR_REVIEW' &&
@@ -249,6 +263,11 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
   }
   if (nextStatus === 'NOT_APPLICABLE' && current.id === 'professional-review' && current.reviewRequired) {
     return { ok: false, code: 'COMPETENT_PROFESSIONAL_REVIEW_CANNOT_BE_BYPASSED' };
+  }
+  if (current.id === 'execution-support' && nextStatus === 'IN_PROGRESS' &&
+      (!hasValue(evidence.verifiedCapability) || !hasValue(evidence.permissionRecord) ||
+       (evidence.approvalRequired === true && !hasValue(evidence.approvalRecord)))) {
+    return { ok: false, code: 'VERIFIED_CAPABILITY_PERMISSION_AND_REQUIRED_APPROVAL_NEEDED' };
   }
   if (nextStatus === 'IN_PROGRESS' && current.status !== 'NOT_STARTED' &&
       !['BLOCKED', 'DEFERRED'].includes(current.status)) {
