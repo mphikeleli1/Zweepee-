@@ -523,6 +523,15 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               successCriteria: entity('success_criteria')
             });
             break;
+          case 'LINK_VAULT_DOCUMENT':
+            commandResult = await this.linkProfessionalVaultDocument({
+              ...input, vaultItemId: entity('vault_item_id'),
+              documentId: entity('document_id') || null,
+              clientReference: entity('client_reference') || null,
+              engagementId: entity('engagement_id') || null,
+              classification: (entity('classification') || '').toUpperCase() || 'INTERNAL'
+            });
+            break;
           case 'RECORD_DOCUMENT':
             commandResult = await this.recordProfessionalDocument({
               ...input, recordId: makeId('document-record'),
