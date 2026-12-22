@@ -11,6 +11,7 @@ import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
 import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
 import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
 import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
+import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -115,11 +116,8 @@ export function createWorkerCoreBridge({
     // Do not reinterpret here: only forward its validator-branded envelope,
     // and only when it is bound to the exact text the Worker interpreted.
     const envelope = frontDoorInterpretation?.coreEnvelope;
-    if (frontDoorInterpretation?.ok !== true || !envelope ||
-        envelope.schemaVersion !== '2.0' ||
-        envelope.content?.type !== 'TEXT' ||
-        typeof envelope.content.text !== 'string' ||
-        envelope.content.text !== messageText) {
+    if (frontDoorInterpretation?.ok !== true ||
+        !isValidatedInterpretationForMessage(envelope, messageText)) {
       return { ok:false, code:'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED' };
     }
     return handle({
