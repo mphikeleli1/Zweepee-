@@ -30,7 +30,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   TRADES_PROVIDER_STATUS: 'commerce.trades',
   TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST: 'commerce.trades',
   TRADES_PROVIDER_WITHDRAW_LISTING: 'commerce.trades',
-  TRADES_PROVIDER_UPDATE_AVAILABILITY: 'commerce.trades',
+  TRADES_PROVIDER_UPDATE_AVAILABILITY: 'commerce.trades',\n  TRADES_JOB_SELECT_PROVIDER: 'commerce.trades',\n  TRADES_PROVIDER_INBOX: 'commerce.trades',\n  TRADES_PROVIDER_RESPOND_TO_JOB: 'commerce.trades',
   LEGAL_HELP: 'services.legal_navigation',
   HEALTH_REFERRAL: 'services.health_navigation',
   TRAVEL_BOOKING: 'travel.booking',
