@@ -66,6 +66,11 @@ export function createTradesAuthorityVerificationProvider({
       // Other trades can use a contracted verification partner; mrAI itself
       // never verifies credentials or substitutes its own judgement.
       const authority = resolveSouthAfricanTradeAuthority(trade);
+      if (!authority.supported && authority.requiresStatutoryAuthorityReview) {
+        return fail('TRADE_STATUTORY_AUTHORITY_MAPPING_REQUIRED', {
+          authorityKeys: authority.authorityKeys || []
+        });
+      }
       const statutoryAuthority = authority.supported ? authority.authority : null;
       const connector = statutoryAuthority ? authorityConnectors[statutoryAuthority.id] : null;
       const usesContractedPartner = !statutoryAuthority;
