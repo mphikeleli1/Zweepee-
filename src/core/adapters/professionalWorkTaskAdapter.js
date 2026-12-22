@@ -523,6 +523,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               successCriteria: entity('success_criteria')
             });
             break;
+          case 'RECORD_RESOURCE':
+            commandResult = await this.recordResource({
+              ...input, resourceId: makeId('resource'),
+              name: entity('resource_name') || entity('title'),
+              resourceType: (entity('resource_type') || 'OTHER').toUpperCase(),
+              capacity: entity('capacity_amount'),
+              allocated: entity('allocated_amount'),
+              unit: entity('capacity_unit'),
+              period: entity('allocation_period'),
+              cost: entity('cost_amount'),
+              currency: entity('currency'),
+              notes: entity('availability_notes') || entity('notes'),
+              projectReference: entity('project_name') || null
+            });
+            break;
           case 'RECORD_PROJECT':
             commandResult = await this.recordProject({
               ...input, projectId: makeId('project'),
@@ -1160,6 +1175,37 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordResource({ actorId, taskId, expectedVersion, resourceId, name, resourceType = 'OTHER',
+      capacity = null, allocated = null, unit = null, period = null, cost = null,
+      currency = null, notes = null, projectReference = null, now = Date.now() } = {}) {
+      const numeric = (value) => value == null || value === '' ? null :
+        (typeof value === 'number' ? value : Number(value));
+      const cap = numeric(capacity), used = numeric(allocated), amount = numeric(cost);
+      const types = ['PERSON', 'ROLE', 'EQUIPMENT', 'MATERIAL', 'BUDGET', 'OTHER'];
+      if (typeof resourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(resourceId) ||
+          typeof name !== 'string' || !name.trim() || name.length > 180 ||
+          !types.includes(resourceType) ||
+          (cap != null && (!Number.isFinite(cap) || cap < 0)) ||
+          (used != null && (!Number.isFinite(used) || used < 0)) ||
+          (amount != null && (!Number.isFinite(amount) || amount < 0)) ||
+          ((cap != null || used != null) && (typeof unit !== 'string' || !unit.trim() || unit.length > 40)) ||
+          (period != null && (typeof period !== 'string' || period.length > 80)) ||
+          (currency != null && (typeof currency !== 'string' || currency.length > 8)) ||
+          (notes != null && (typeof notes !== 'string' || notes.length > 2000)) ||
+          (projectReference != null && (typeof projectReference !== 'string' || projectReference.length > 180))) {
+        return fail('PROFESSIONAL_RESOURCE_INVALID');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'resources',
+        entry: { resourceId, name: name.trim(), resourceType, capacity: cap, allocated: used,
+          unit: unit?.trim() || null, period: period?.trim() || null, cost: amount,
+          currency: currency?.trim().toUpperCase() || null, notes: notes?.trim() || null,
+          projectReference: projectReference?.trim() || null,
+          capacityStatus: cap == null || used == null ? 'INSUFFICIENT_DATA' :
+            (used > cap ? 'OVER_ALLOCATED' : 'WITHIN_RECORDED_CAPACITY'),
+          provenance: 'USER_SUPPLIED_RESOURCE_ESTIMATE',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' }, now });
     },
 
     async recordProject({ actorId, taskId, expectedVersion, projectId, name, objective, status = 'ACTIVE', owner = null, dueAt = null, now = Date.now() } = {}) {
