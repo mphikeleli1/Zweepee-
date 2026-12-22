@@ -93,6 +93,49 @@ export async function getTask(store, actorId, taskId) {
   }
 }
 
+/**
+ * Versioned update for a prepared internal work record. This cannot change
+ * the Core task execution state or authorize external actions.
+ */
+export async function updatePreparedTaskRecord(store, {
+  actorId, taskId, expectedVersion, update
+}, now = Date.now()) {
+  if (typeof update !== 'function') return fail('PREPARED_TASK_UPDATE_FUNCTION_REQUIRED');
+  const found = await getTask(store, actorId, taskId);
+  if (!found.ok) return found;
+  const current = found.task;
+  if (current.version !== expectedVersion) return fail('TASK_VERSION_CONFLICT');
+  if (current.status !== 'PREPARED' ||
+      current.capabilityId !== 'productivity.work_assistant' ||
+      current.intent !== 'WORK_ASSISTANT' ||
+      current.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+      current.preparedActionRef.actorId !== actorId ||
+      current.preparedActionRef.taskId !== taskId) {
+    return fail('PREPARED_PROFESSIONAL_WORK_RECORD_REQUIRED');
+  }
+  let preparedActionRef;
+  try {
+    preparedActionRef = update(structuredClone(current.preparedActionRef));
+  } catch (_) {
+    return fail('PROFESSIONAL_WORK_UPDATE_INVALID');
+  }
+  if (!isRecord(preparedActionRef) ||
+      preparedActionRef.kind !== current.preparedActionRef.kind ||
+      preparedActionRef.actorId !== actorId || preparedActionRef.taskId !== taskId ||
+      preparedActionRef.externalActionsPerformed !== false ||
+      preparedActionRef.professionalApprovalGranted !== false ||
+      preparedActionRef.professionalSignOffGranted !== false) {
+    return fail('PROFESSIONAL_WORK_RECORD_INVARIANT_VIOLATION');
+  }
+  const next = { ...current, preparedActionRef, version: current.version + 1, updatedAt: now };
+  try {
+    const saved = await store.compareAndSwap(actorId, taskId, current.version, current.status, next);
+    return saved ? { ok: true, task: next } : fail('TASK_VERSION_CONFLICT');
+  } catch (_) {
+    return fail('TASK_PERSISTENCE_FAILED');
+  }
+}
+
 export async function transitionTask(store, {
   actorId,
   taskId,
