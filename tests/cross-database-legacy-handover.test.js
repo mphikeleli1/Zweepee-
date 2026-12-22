@@ -5,11 +5,7 @@ import { createCrossDatabaseLegacyHandover } from '../src/core/compatibility/cro
 function db() {
   return {
     prepare() {
-      return {
-        bind() { return this; },
-        async first() { return null; },
-        async run() { return { meta: { changes: 0 } }; }
-      };
+      return { bind() { return this; }, async first() { return null; } };
     },
     async batch() { return []; }
   };
@@ -47,6 +43,47 @@ test('prepare rejects incomplete identity, claim and source proof before any dat
   });
   const result = await coordinator.prepare({});
   assert.deepEqual(result, { ok: false, code: 'CROSS_DB_HANDOVER_INPUT_INVALID' });
+  assert.equal(writes, 0);
+});
+
+test('manual-review legacy state cannot enter automatic cross-database transfer', async () => {
+  let writes = 0;
+  const tracked = {
+    prepare() {
+      writes += 1;
+      return { bind() { return this; }, async first() { return null; } };
+    },
+    async batch() { writes += 1; return []; }
+  };
+  const coordinator = createCrossDatabaseLegacyHandover({
+    workerDb: tracked, coreDb: db(), assertWriteOwnership: async () => true
+  });
+  const now = 1700000000000;
+  const phone = '27820000000';
+  const result = await coordinator.prepare({
+    intentId: 'handover-1',
+    legacyPhoneNumber: phone,
+    sourceVersion: now,
+    sourcePayload: JSON.stringify({ heavyweightJourney: { stage: 'WAITING' } }),
+    identity: {
+      actorId: 'actor-1', verified: true, channel: 'WHATSAPP',
+      provider: 'GREEN_API', address: phone + '@c.us', identityVersion: '1'
+    },
+    inboundClaim: {
+      ok: true, status: 'PROCESSING', authority: 'SHARED_INBOUND_EVENT_STORE',
+      actorId: 'actor-1', provider: 'GREEN_API', messageId: 'message-1',
+      eventId: 'GREEN_API:message-1', fencingToken: 'fence-token-123456789'
+    },
+    coreJourney: {
+      schemaVersion: 1, actorId: 'actor-1', journeyId: 'journey-1',
+      taskId: 'task-1', status: 'ACTIVE', version: 1,
+      createdAt: now, updatedAt: now
+    },
+    messageHash: 'a'.repeat(64),
+    now
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
   assert.equal(writes, 0);
 });
 
