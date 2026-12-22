@@ -144,12 +144,28 @@ export function createTravelPreparationTaskAdapter({ taskStore, journeyStore } =
         : /ACCOMMODATION|HOTEL|STAY|LODGING/.test(declaredMode) ? MODES.ACCOMMODATION : null;
       const answers = {};
       const fields = mode === MODES.ACCOMMODATION
-        ? { destination: read(task, ['destination', 'location', 'area']) }
+        ? {
+            destination: read(task, ['destination', 'location', 'area']),
+            checkIn: read(task, ['check_in', 'checkin', 'arrival_date']),
+            checkOut: read(task, ['check_out', 'checkout', 'departure_date']),
+            guests: read(task, ['guests', 'guest_count', 'travellers']),
+            budget: read(task, ['budget', 'total_budget']),
+            requirements: read(task, ['requirements', 'amenities'])
+          }
         : mode === MODES.FLIGHT
-          ? { origin: read(task, ['origin', 'departure_city', 'departure_airport']), destination: read(task, ['destination', 'arrival_city', 'arrival_airport']) }
+          ? {
+              origin: read(task, ['origin', 'departure_city', 'departure_airport']),
+              destination: read(task, ['destination', 'arrival_city', 'arrival_airport']),
+              departureDate: read(task, ['departure_date', 'travel_date']),
+              returnDate: read(task, ['return_date']),
+              travellers: read(task, ['travellers', 'passengers', 'guest_count']),
+              budget: read(task, ['budget', 'total_budget']),
+              requirements: read(task, ['requirements', 'baggage', 'preferences'])
+            }
           : {};
       for (const [key, value] of Object.entries(fields)) if (value) answers[key] = value;
       const index = mode ? stepsFor(mode).findIndex(([key]) => !answers[key]) : 0;
+      if (mode && index === -1) return prepare(actorId, found.task, mode, answers, now);
       const currentQuestion = questionFor(mode, mode ? Math.max(0, index) : 0);
       const created = await createJourney(journeyStore, {
         actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
