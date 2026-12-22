@@ -58,6 +58,25 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         ? professionalWorkContext.context : (professionalWorkContext || {});
       const active = Array.isArray(context.activeProfessionalWork)
         ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
+      if (action === 'LIST_WORK') {
+        const listed = await this.list({ actorId });
+        if (!listed.ok) return listed;
+        const receipt = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'PROFESSIONAL_WORK_COMMAND_RECEIPT',
+            actorId, taskId: task.taskId, targetTaskId: null,
+            action, resultOutcome: listed.outcome, recordedAt: now,
+            externalActionsPerformed: false,
+            professionalApprovalGranted: false,
+            professionalSignOffGranted: false
+          } }
+        }, now);
+        return receipt.ok
+          ? { ok: true, outcome: 'PROFESSIONAL_WORK_LISTED', tasks: listed.tasks, task: receipt.task }
+          : fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING', { retrySafe: true, reason: receipt.code });
+      }
       if (action !== 'START_WORK' && active.length > 0) {
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
         const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
@@ -184,14 +203,14 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             });
             break;
           case 'REQUEST_CHANGE':
-            commandResult = await this.requestProfessionalChange({
+            commandResult = await this.recordChangeRequest({
               ...input, changeId: makeId('change'),
               description: entity('description') || task.evidence?.map((item) => item.text).join(' '),
               reason: entity('reason') || 'Reason not yet supplied'
             });
             break;
           case 'RECORD_CLIENT_CONTEXT':
-            commandResult = await this.recordProfessionalClientContext({
+            commandResult = await this.recordClientContext({
               ...input, clientRef: entity('client_reference') || makeId('client'),
               displayLabel: entity('title') || entity('recipient') || 'Client',
               consentStatus: (entity('consent_status') || 'NOT_RECORDED').toUpperCase(),
