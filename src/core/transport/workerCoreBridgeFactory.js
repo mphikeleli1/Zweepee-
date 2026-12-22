@@ -518,6 +518,7 @@ export function createWorkerCoreBridge({
           if (leads.length===1) recipients=leads;
           else if (leads.length===0 && active.length===1) recipients=active;
         }
+        if (recipients.length > 20) return {ok:false,code:'PROFESSIONAL_CLIENT_REPLY_TEAM_BATCH_LIMIT',recipientCount:recipients.length,maxBatch:20};
         if (!recipients.length) {
           await assertWriteOwnership();
           const sent=await sendResponseMessage(senderPhoneNumber,{text:'I could not identify one authorised client recipient. Tell me to reply to the client lead or to the whole team; nothing was sent.'});
@@ -587,6 +588,7 @@ export function createWorkerCoreBridge({
         if (!listed?.ok) return listed;
         const members = (listed.members || []).filter((member) => member.status === 'ACTIVE');
         if (!members.length) return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_NO_ACTIVE_MEMBERS' };
+        if (members.length > 20) return {ok:false,code:'PROFESSIONAL_CLIENT_ROOM_TEAM_BATCH_LIMIT',memberCount:members.length,maxBatch:20};
         const outcomes = [];
         for (const member of members) {
           let grant = null;
