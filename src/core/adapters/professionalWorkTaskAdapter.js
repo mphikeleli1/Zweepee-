@@ -19,7 +19,7 @@ import { renderProfessionalPdf, renderProfessionalDocx } from '../profession/pro
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, professionalProfiles = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
@@ -242,6 +242,103 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         };
       }
 
+      const profileEntity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
+      const profileEntities = (name) => (task.entities || []).filter((item) => item.type === name).map((item) => item.value);
+      if (action === 'CREATE_PROFESSIONAL_PROFILE') {
+        if (!professionalProfiles) return fail('PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED');
+        const professionTitle = profileEntity('profession_title');
+        if (!professionTitle) return saveClarification('What profession should I create this profile for?');
+        const listed = await professionalProfiles.list({ actorId });
+        if (!listed.ok) return listed;
+        const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const existing = listed.profiles.find((item) => normalise(item.profession.title) === normalise(professionTitle));
+        const specialisations = profileEntities('specialisation').map((name) => ({ name, level:'PRIMARY' }));
+        const yearsText = profileEntity('experience_years');
+        const years = yearsText != null && /^\\d{1,2}$/.test(yearsText) ? Number(yearsText) : undefined;
+        const allowedLevels = ['LEARNER','JUNIOR','INTERMEDIATE','SENIOR','LEAD','EXPERT','UNSPECIFIED'];
+        const statedLevel = String(profileEntity('experience_level') || '').toUpperCase();
+        const profile = {
+          version:1,
+          profileId:existing?.profileId || 'profile-' + crypto.randomUUID(),
+          ownerId:actorId,
+          displayName:profileEntity('display_name') || existing?.displayName || professionTitle,
+          profession:{ title:professionTitle, ...(profileEntity('profession_family') ? { family:profileEntity('profession_family') } : existing?.profession?.family ? { family:existing.profession.family } : {}) },
+          specialisations:[...(existing?.specialisations || []),...specialisations]
+            .filter((item,index,all)=>all.findIndex((candidate)=>normalise(candidate.name)===normalise(item.name))===index),
+          work:{
+            responsibilities:[...(existing?.work?.responsibilities || []),...profileEntities('responsibility')],
+            deliverables:[...(existing?.work?.deliverables || []),...profileEntities('deliverable')],
+            workflows:[...(existing?.work?.workflows || []),...profileEntities('workflow')]
+          },
+          standards:{ required:[...(existing?.standards?.required || []),...profileEntities('standard_required')],internal:existing?.standards?.internal || [] },
+          tools:{ inUse:[...(existing?.tools?.inUse || []),...profileEntities('tool_in_use')],requested:existing?.tools?.requested || [] },
+          experience:{
+            level:allowedLevels.includes(statedLevel) ? statedLevel : existing?.experience?.level || 'UNSPECIFIED',
+            ...(years !== undefined ? { years } : existing?.experience?.years !== undefined ? { years:existing.experience.years } : {}),
+            ...(profileEntity('experience_notes') ? { notes:profileEntity('experience_notes') } : existing?.experience?.notes ? { notes:existing.experience.notes } : {})
+          },
+          team:{ roles:[...(existing?.team?.roles || []),...profileEntities('team_role')], ...(existing?.team?.structure ? { structure:existing.team.structure } : {}) },
+          jurisdiction:{
+            ...(profileEntity('jurisdiction_country') ? { country:profileEntity('jurisdiction_country') } : existing?.jurisdiction?.country ? { country:existing.jurisdiction.country } : {}),
+            ...(profileEntity('jurisdiction_region') ? { region:profileEntity('jurisdiction_region') } : existing?.jurisdiction?.region ? { region:existing.jurisdiction.region } : {}),
+            regulators:existing?.jurisdiction?.regulators || []
+          },
+          preferences:{
+            communicationStyle:['PLAIN_LANGUAGE','TECHNICAL','MIXED'].includes(String(profileEntity('communication_style') || '').toUpperCase())
+              ? String(profileEntity('communication_style')).toUpperCase() : existing?.preferences?.communicationStyle || 'PLAIN_LANGUAGE',
+            detailLevel:['GUIDED','STANDARD','DEEP'].includes(String(profileEntity('detail_level') || '').toUpperCase())
+              ? String(profileEntity('detail_level')).toUpperCase() : existing?.preferences?.detailLevel || 'STANDARD'
+          },
+          status:'ACTIVE'
+        };
+        const saved = await professionalProfiles.save({ actorId, profile });
+        if (!saved.ok) return saved;
+        let activated = false;
+        if (!existing && listed.profiles.length === 0) {
+          const selected = await professionalProfiles.activate({ actorId, profileId:profile.profileId });
+          if (!selected.ok) return { ...selected, profileSaved:true, profileId:profile.profileId };
+          activated = true;
+        }
+        const receipt = await transitionTask(taskStore,{
+          actorId,taskId:task.taskId,expectedVersion:found.task.version,nextStatus:'PREPARED',
+          patch:{preparedActionRef:{kind:'PROFESSIONAL_WORK_COMMAND_RECEIPT',actorId,taskId:task.taskId,
+            targetTaskId:null,action,resultOutcome:'PROFESSIONAL_PROFILE_SAVED',
+            profileId:profile.profileId,profileActivated:activated,recordedAt:now,
+            externalActionsPerformed:false,professionalApprovalGranted:false,professionalSignOffGranted:false}}
+        },now);
+        return receipt.ok
+          ? {ok:true,outcome:'PROFESSIONAL_PROFILE_SAVED',profileId:profile.profileId,
+              profession:professionTitle,updatedExisting:Boolean(existing),activated,
+              message:activated?'Your professional profile is saved and active.':'Your profile is saved. Your current active professional profile has not been changed.',task:receipt.task}
+          : fail('PROFESSIONAL_PROFILE_COMMAND_RECEIPT_PENDING',{retrySafe:true,reason:receipt.code,profileSaved:true});
+      }
+      if (action === 'ACTIVATE_PROFESSIONAL_PROFILE') {
+        if (!professionalProfiles) return fail('PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED');
+        const listed = await professionalProfiles.list({ actorId });
+        if (!listed.ok) return listed;
+        const reference = profileEntity('profile_id') || profileEntity('display_name') || profileEntity('profession_title');
+        if (!reference) return saveClarification('Which saved profession should I switch to?');
+        const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const matches = listed.profiles.filter((item) =>
+          item.profileId === reference || normalise(item.displayName) === normalise(reference) ||
+          normalise(item.profession.title) === normalise(reference));
+        if (matches.length !== 1) return saveClarification(matches.length
+          ? 'More than one saved profile matches. Which profession or profile name do you mean?'
+          : 'I could not find that saved professional profile. Which profession should I use?');
+        const activated = await professionalProfiles.activate({ actorId, profileId:matches[0].profileId });
+        if (!activated.ok) return activated;
+        const receipt = await transitionTask(taskStore,{
+          actorId,taskId:task.taskId,expectedVersion:found.task.version,nextStatus:'PREPARED',
+          patch:{preparedActionRef:{kind:'PROFESSIONAL_WORK_COMMAND_RECEIPT',actorId,taskId:task.taskId,
+            targetTaskId:null,action,resultOutcome:'PROFESSIONAL_PROFILE_ACTIVATED',
+            profileId:matches[0].profileId,recordedAt:now,
+            externalActionsPerformed:false,professionalApprovalGranted:false,professionalSignOffGranted:false}}
+        },now);
+        return receipt.ok
+          ? {ok:true,outcome:'PROFESSIONAL_PROFILE_ACTIVATED',profileId:matches[0].profileId,
+              profession:matches[0].profession.title,message:'Your active professional profile has been switched.',task:receipt.task}
+          : fail('PROFESSIONAL_PROFILE_COMMAND_RECEIPT_PENDING',{retrySafe:true,reason:receipt.code});
+      }
       if (action === 'CAPTURE_VOICE_NOTE' && active.length === 0) {
         return saveClarification('Which professional project or workstream should I attach this voice note to?');
       }
