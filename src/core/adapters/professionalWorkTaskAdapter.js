@@ -2626,6 +2626,41 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         : updated;
     },
 
+    async recordClientMessageFromMember({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, messageText, now = Date.now() } = {}) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          !/^[a-f0-9]{64}$/.test(memberId || '') ||
+          !['CLIENT_LEAD','CONTRIBUTOR','CLIENT_DECISION_MAKER'].includes(memberRole) ||
+          !['GREEN_API','META_WEBHOOK'].includes(provider) ||
+          typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
+          typeof messageText !== 'string' || !messageText.trim() || messageText.length > 5000) {
+        return fail('PROFESSIONAL_CLIENT_MEMBER_MESSAGE_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_MEMBER_MESSAGE_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement || client.consentStatus !== 'CONSENTED') {
+        return fail('PROFESSIONAL_CLIENT_MEMBER_MESSAGE_RELATIONSHIP_NOT_ACTIVE');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion:found.task.version,
+        register:'clientInteractions',
+        entry:{
+          interactionId:'clientmsg-' + crypto.randomUUID(),
+          clientReference:clientRef,engagementId,
+          interactionType:'CLIENT_MESSAGE',channel:'WHATSAPP',direction:'INBOUND',
+          summary:messageText.trim(),status:'RECEIVED',
+          senderMemberId:memberId,senderRole:memberRole,
+          provider,inboundMessageId,
+          consentStatus:'VERIFIED_CLIENT_WHATSAPP_RELATIONSHIP'
+        },now });
+    },
+
     async shareClientItem({ actorId, taskId, expectedVersion, clientRef, engagementId, shareId = 'share-' + crypto.randomUUID(), itemType, title, content, now = Date.now() } = {}) {
       const allowedTypes = ['UPDATE', 'DOCUMENT_REQUEST', 'APPOINTMENT', 'DELIVERABLE', 'DECISION', 'GENERAL_MESSAGE'];
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
