@@ -375,7 +375,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             note, eventId: 'trades-progress:' + task.taskId, expectedVersion: owned.job.version });
           if (!result.ok) return result;
           message = 'Progress recorded for job ' + requested + '. The job is now ' + result.job.status +
-            '. This updates the job record only; it does not notify the customer.';
+            '. This records progress only; any customer notice is queued separately only if the customer has a current verified WhatsApp link.';
           preparedActionRef = { kind: 'TRADES_JOB_PROGRESS', jobId: requested,
             eventId: 'trades-progress:' + task.taskId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_ATTACH_EVIDENCE') {
