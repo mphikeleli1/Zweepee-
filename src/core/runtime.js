@@ -310,6 +310,31 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       const adapter = activeJourneyAdapters?.[journey.capability];
       if (!adapter) return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
+
+      // The event ID in confirmedAnswers is the durable proof that this exact
+      // answer already changed journey state. Never call advance() again for
+      // that event. Only a separately idempotent reconciliation may finish a
+      // known post-completion profile save.
+      if (alreadyApplied &&
+          !(journey.status === 'COMPLETED' &&
+            journey.data?.candidateProfileSaved !== true &&
+            typeof adapter.reconcile === 'function')) {
+        let followOnDispatch = null;
+        if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved === true) {
+          followOnDispatch = await dispatchPlannedTasks({
+            actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now
+          });
+          if (!followOnDispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+            reason: followOnDispatch.code, retrySafe: true
+          };
+        }
+        return {
+          ok: true, outcome: 'INBOUND_EVENT_ANSWER_ALREADY_APPLIED',
+          journeyId: journey.journeyId, followOnDispatch
+        };
+      }
+
       let advanced;
       if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
           typeof adapter.reconcile === 'function') {
