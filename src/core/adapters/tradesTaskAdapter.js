@@ -136,7 +136,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       source: data.inputModality === 'VOICE_TRANSCRIPT' ? 'VOICE_TRANSCRIPT_THROUGH_SHARED_AI_GATE' : 'WHATSAPP_TEXT',
       status: 'READY_FOR_PROVIDER_DISCOVERY',
       providerDiscoveryStatus: matches.ok ? (matches.providers.length ? 'VERIFIED_MATCHES_FOUND' : 'NO_VERIFIED_MATCHES') : 'PROVIDER_SEARCH_UNAVAILABLE',
-      providerMatches: matches.ok ? matches.providers.map(({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion, verificationAuthorityId, verificationRoute }) => ({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion, verificationAuthorityId, verificationRoute })) : [],
+      providerMatches: matches.ok ? matches.providers.map(({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion, verificationAuthorityId, verificationRoute, verifiedScopes }) => ({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion, verificationAuthorityId, verificationRoute, verifiedScopes })) : [],
       providerAvailabilityStatus: matches.ok && matches.providers.length ? 'PROFILE_AVAILABILITY_DECLARED_NOT_LIVE_CONFIRMED' : 'NOT_CHECKED',
       quoteStatus: 'NOT_REQUESTED',
       bookingStatus: 'NOT_BOOKED',
@@ -322,6 +322,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           message = 'Your choice of ' + (matches[0].businessName || 'the selected provider') +
             ' is recorded. Verification route: ' + (matches[0].verificationRoute || 'not recorded') +
             (matches[0].verificationAuthorityId ? ' (' + matches[0].verificationAuthorityId + ')' : '') +
+            (Array.isArray(matches[0].verifiedScopes) && matches[0].verifiedScopes.length ? '; verified scope: ' + matches[0].verifiedScopes.join(', ') : '') +
             '. The provider has not yet accepted and this is not a booking. A separate notice may be queued only through the verified notification path.';
           preparedActionRef = { kind: 'TRADES_JOB_PROVIDER_SELECTION', jobId: job.jobId,
             providerActorId: matches[0].providerId, lifecycleStatus: result.job.status,
@@ -1733,6 +1734,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'Trade: ' + provider.trade,
           'Verification: ' + verificationText + '.',
           verificationBasisText,
+          Array.isArray(provider.verifiedScopes) && provider.verifiedScopes.length
+            ? 'Verified trade scope(s): ' + provider.verifiedScopes.join(', ') : null,
           expiry ? 'Verification valid until: ' + expiry + '.' : null,
           lastReview ? 'Last review decision recorded: ' + lastReview + '.' : null,
           provider.verificationStatus === 'MORE_EVIDENCE_REQUIRED'
