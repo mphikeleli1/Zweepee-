@@ -181,6 +181,8 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
             credential.businessVerified !== true || credential.credentialsCurrent !== true ||
             credential.issuerConfirmed !== true || credential.scopeMatch !== true || !verifiedScopeMatch ||
             !clean(credential.authorityId, 160) || !clean(credential.verificationRoute, 100) ||
+            (credential.verificationRoute === 'CONTRACTED_VERIFICATION_PARTNER' && credential.statutoryAuthorityStatus !== 'NON_STATUTORY') ||
+            (credential.verificationRoute !== 'CONTRACTED_VERIFICATION_PARTNER' && credential.statutoryAuthorityStatus !== 'STATUTORY_AUTHORITY_CONFIRMED') ||
             !clean(credential.authorityReference, 300) ||
             !Array.isArray(credential.verifiedScopes) || credential.verifiedScopes.length < 1 ||
             credential.verifiedScopes.length > 30 || credential.verifiedScopes.some((scope) => !clean(scope, 160)) ||
