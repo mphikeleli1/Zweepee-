@@ -1252,6 +1252,39 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             });
             break;
           }
+          case 'REPLY_TO_CLIENT': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item)=>
+              item.consentStatus==='CONSENTED' &&
+              (clientReference ? item.clientRef===clientReference
+                : clientName ? normalise(item.displayLabel)===normalise(clientName) : false));
+            const engagements = (record.engagementRecords || []).filter((item)=>
+              clients.some((client)=>client.clientRef===item.clientReference) &&
+              (engagementReference ? item.engagementId===engagementReference : true));
+            if (clients.length!==1 || engagements.length!==1) {
+              return saveClarification(clients.length===0
+                ? 'Which consented client should receive this reply?'
+                : clients.length>1 ? 'Which client should receive this reply?'
+                  : 'Which engagement should this reply relate to?');
+            }
+            const messageText = entity('content') || entity('description');
+            if (typeof messageText!=='string' || !messageText.trim()) {
+              return saveClarification('What exact message should I send to the client?');
+            }
+            const recipientText = normalise(entity('recipient'));
+            const recipientScope = /team|all members|everyone|whole group/.test(recipientText) ? 'TEAM' : 'CLIENT_LEAD';
+            commandResult = {
+              ok:true,outcome:'PROFESSIONAL_CLIENT_REPLY_REQUESTED',
+              taskId:target.task.taskId,clientReference:clients[0].clientRef,
+              engagementId:engagements[0].engagementId,
+              messageText:messageText.trim(),recipientScope
+            };
+            break;
+          }
           case 'SHARE_CLIENT_DOCUMENT': {
             const record = target.task.preparedActionRef;
             const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -2167,6 +2200,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       interactionType, channel, direction = 'NOT_STATED', clientReference = null,
       engagementId = null, interactionDate = null, summary, outcome = null,
       nextFollowUp = null, followUpDate = null, consentStatus = 'NOT_RECORDED',
+      messageSentBySystem = false, providerMessageId = null, status = 'USER_RECORDED',
+      provenance = 'USER_RECORDED_CLIENT_INTERACTION', verificationStatus = 'NOT_INDEPENDENTLY_VERIFIED',
       now = Date.now() } = {}) {
       const types = ['CALL', 'EMAIL', 'WHATSAPP', 'MEETING', 'IN_PERSON', 'SERVICE_NOTE', 'OTHER'];
       const channels = ['PHONE', 'EMAIL', 'WHATSAPP', 'VIDEO', 'IN_PERSON', 'OTHER', 'NOT_STATED'];
@@ -2178,6 +2213,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       if (typeof interactionId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(interactionId) ||
           !types.includes(interactionType) || !channels.includes(channel) ||
           !directions.includes(direction) || !consents.includes(consentStatus) ||
+          typeof messageSentBySystem !== 'boolean' ||
+          !['USER_RECORDED','SENT','DELIVERY_UNCERTAIN','NOT_SENT'].includes(status) ||
+          (providerMessageId != null && (typeof providerMessageId !== 'string' || providerMessageId.length > 256)) ||
+          typeof provenance !== 'string' || !provenance.trim() || provenance.length > 120 ||
+          typeof verificationStatus !== 'string' || !verificationStatus.trim() || verificationStatus.length > 120 ||
           optional.some((value) => value != null && (typeof value !== 'string' || value.length > 1000)) ||
           typeof summary !== 'string' || !summary.trim() || summary.length > 4000 ||
           !validDate(interactionDate) || !validDate(followUpDate)) {
@@ -2187,10 +2227,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         entry: { interactionId, interactionType, channel, direction, clientReference,
           engagementId, interactionDate, summary: summary.trim(), outcome: outcome?.trim() || null,
           nextFollowUp: nextFollowUp?.trim() || null, followUpDate: followUpDate || null,
-          consentStatus, status: 'USER_RECORDED',
-          provenance: 'USER_RECORDED_CLIENT_INTERACTION',
-          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
-          messageSentBySystem: false, clientAgreementVerified: false }, now });
+          consentStatus, status, provenance,
+          verificationStatus, messageSentBySystem, providerMessageId:providerMessageId || null,
+          clientAgreementVerified: false }, now });
     },
 
     async recordBilling({ actorId, taskId, expectedVersion, recordId, billingType,
@@ -2847,6 +2886,39 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_CONSENT_RECORDED', task: updated.task }
         : updated;
+    },
+
+    async recordProfessionalClientReply({ actorId, taskId, clientRef, engagementId, memberId, provider, sourceEventId, messageText, deliveryStatus, providerMessageId = null, now = Date.now() } = {}) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          !/^[a-f0-9]{64}$/.test(memberId || '') ||
+          !['GREEN_API','META_WEBHOOK'].includes(provider) ||
+          typeof sourceEventId!=='string' || !sourceEventId.trim() || sourceEventId.length>256 ||
+          typeof messageText!=='string' || !messageText.trim() || messageText.length>4000 ||
+          !['SENT','DELIVERY_UNCERTAIN','NOT_SENT'].includes(deliveryStatus)) {
+        return fail('PROFESSIONAL_CLIENT_REPLY_RECORD_INVALID');
+      }
+      const found=await getTask(taskStore,actorId,taskId);
+      if(!found.ok)return found;
+      const work=found.task.preparedActionRef;
+      if(found.task.status!=='PREPARED'||found.task.capabilityId!==this.capabilityId||
+        found.task.intent!=='WORK_ASSISTANT'||work?.kind!=='UNIVERSAL_PROFESSIONAL_WORK_RECORD'||
+        work.actorId!==actorId)return fail('PROFESSIONAL_CLIENT_REPLY_WORKSTREAM_NOT_AVAILABLE');
+      const client=(work.clientRecords||[]).find((item)=>item.clientRef===clientRef&&item.consentStatus==='CONSENTED');
+      const engagement=(work.engagementRecords||[]).find((item)=>item.engagementId===engagementId&&item.clientReference===clientRef);
+      if(!client||!engagement)return fail('PROFESSIONAL_CLIENT_REPLY_RELATIONSHIP_NOT_ACTIVE');
+      const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider+':'+sourceEventId+':'+memberId)));
+      const interactionId='clientreply-'+Array.from(digest.slice(0,18),(byte)=>byte.toString(16).padStart(2,'0')).join('');
+      return this.recordClientInteraction({
+        actorId,taskId,expectedVersion:found.task.version,interactionId,
+        interactionType:'WHATSAPP',channel:'WHATSAPP',direction:'OUTBOUND',
+        clientReference:clientRef,engagementId,summary:messageText,
+        consentStatus:'CONSENTED',messageSentBySystem:deliveryStatus==='SENT',
+        providerMessageId,status:deliveryStatus,
+        provenance:'PROFESSIONAL_WHATSAPP_REPLY',
+        verificationStatus:deliveryStatus==='SENT'?'PROVIDER_CONFIRMED':'NOT_CONFIRMED',
+        now
+      });
     },
 
     async recordClientDecisionAcknowledgement({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, decisionReference, decisionOutcome, messageText, now = Date.now() } = {}) {
