@@ -276,7 +276,13 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
     async listVerified({ trade = '', specialisation = '', location, limit = 10 } = {}) {
       const wantedTrade = clean(trade, 120).toLocaleLowerCase();
       const wantedSpecialisation = clean(specialisation, 160).toLocaleLowerCase();
-      const wantedLocation = clean(location, 120).toLocaleLowerCase();
+      const wantedLocation = clean(location, 120);
+      const normaliseArea = (value) => clean(value, 120).toLocaleLowerCase()
+        .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+      // A customer may provide a suburb and its parent town/city, e.g. "Sandton, Johannesburg".
+      // Match only declared area names/components; never infer a radius or neighbouring suburb.
+      const requestedAreas = wantedLocation.split(',').map(normaliseArea).filter(Boolean);
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
       if ((!wantedTrade && !wantedSpecialisation) || !wantedLocation ||
@@ -296,29 +302,31 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
               WHERE lower(trim(skill.value))=?
             ))
           )
-          AND EXISTS (
-            SELECT 1 FROM json_each(core_trades_providers.service_areas_json) AS area
-            WHERE lower(trim(area.value))=?
-          )
-        ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
-      `).bind(timestamp, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation,
-        wantedLocation, limit).all();
+        ORDER BY business_name COLLATE NOCASE ASC LIMIT 250
+      `).bind(timestamp, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
       for (const row of rows) {
         try {
           const areas = JSON.parse(row.service_areas_json);
-          if (!Array.isArray(areas) || !areas.some((area) =>
-            clean(area, 120).toLocaleLowerCase() === wantedLocation)) continue;
+          const declaredAreas = Array.isArray(areas)
+            ? areas.flatMap((area) => String(area).split(',')).map(normaliseArea).filter(Boolean)
+            : [];
+          const matchedAreas = declaredAreas.filter((area) => requestedAreas.includes(area));
+          if (!matchedAreas.length) continue;
+          const specificity = Math.max(...matchedAreas.map((area) => area.length));
           providers.push({
             providerId: row.actor_id, businessName: row.business_name, trade: row.trade,
             specialisations: JSON.parse(row.specialisations_json), serviceAreas: areas,
-            experience: JSON.parse(row.experience_json), availabilityStatus: row.availability_status,
-            profileVersion: row.profile_version
+            matchedServiceArea: matchedAreas.sort((a, b) => b.length - a.length)[0],
+            availabilityStatus: row.availability_status, profileVersion: row.profile_version,
+            _locationSpecificity: specificity
           });
         } catch (_) { /* Invalid provider records are excluded from discovery. */ }
       }
-      return { ok: true, providers: providers.slice(0, limit) };
+      providers.sort((a, b) => b._locationSpecificity - a._locationSpecificity ||
+        a.businessName.localeCompare(b.businessName));
+      return { ok: true, providers: providers.slice(0, limit).map(({ _locationSpecificity, ...provider }) => provider) };
     }
   });
 }
