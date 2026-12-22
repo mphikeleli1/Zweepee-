@@ -624,7 +624,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const amount = Number(amountText);
             if (!amountText || !Number.isFinite(amount) || amount <= 0 ||
                 !/^[A-Za-z]{3}$/.test(currency) || !dueDate ||
-                !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)) {
+                !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
               return { ok: false, code: 'TRADES_CUSTOMER_INVOICE_DETAILS_REQUIRED',
                 message: 'Give the exact invoice amount, three-letter currency, and due date (YYYY-MM-DD). The amount will not be inferred from the quote. Nothing was drafted.' };
             }
