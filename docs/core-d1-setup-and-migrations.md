@@ -28,6 +28,7 @@ The Worker D1 migration chain in `migrations/` is not the Core D1 migration chai
 20. `0019_core_trades_appointment_cancellations.sql`
 21. `0020_core_trades_verification_provenance.sql`
 22. `0021_core_trades_job_cancellations.sql`
+23. `0022_core_trades_verified_scopes.sql`
 
 The two `0015` files are distinct ordered migrations: provider selection creates the shared lifecycle ledger first; the quote migration then creates the quote table. The quote migration must not recreate or alter the lifecycle ledger.
 
