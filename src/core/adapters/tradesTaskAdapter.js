@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -479,8 +479,14 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             }
             const period = workDate + 'T' + startTime + ':00+02:00/' + workDate + 'T' + endTime + ':00+02:00';
             const member = matchingAssignments[0];
-            const scheduledShifts = (work.task.resources || []).filter((item) =>
+            const shiftResources = work.task.resources || [];
+            const cancelledShiftIds = new Set(shiftResources.filter((item) =>
+              String(item.resourceId || '').startsWith('trades-shift-cancel-'))
+              .map((item) => String(item.notes || '').match(/shiftId=([A-Za-z0-9_-]+)/)?.[1]).filter(Boolean));
+            const scheduledShifts = shiftResources.filter((item) =>
               item.resourceId && String(item.resourceId).startsWith('trades-shift-') &&
+              !String(item.resourceId).startsWith('trades-shift-cancel-') &&
+              !cancelledShiftIds.has(item.resourceId) &&
               String(item.name || '').trim().toLocaleLowerCase() === String(member.name || '').trim().toLocaleLowerCase());
             const overlap = scheduledShifts.some((item) => {
               const parts = String(item.period || '').split('/');
@@ -512,10 +518,13 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               assignmentId: member.resourceId, shiftId, workstreamTaskId: work.task.taskId,
               externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_CREW_SCHEDULE_SUMMARY') {
-            const shifts = Array.isArray(work.task.resources)
-              ? work.task.resources.filter((item) =>
-                  item.relatedReference === jobId && String(item.resourceId || '').startsWith('trades-shift-'))
-              : [];
+            const resourceEntries = Array.isArray(work.task.resources) ? work.task.resources : [];
+            const cancelledShiftIds = new Set(resourceEntries.filter((item) =>
+              String(item.resourceId || '').startsWith('trades-shift-cancel-'))
+              .map((item) => String(item.notes || '').match(/shiftId=([A-Za-z0-9_-]+)/)?.[1]).filter(Boolean));
+            const shifts = resourceEntries.filter((item) =>
+              item.relatedReference === jobId && String(item.resourceId || '').startsWith('trades-shift-') &&
+              !String(item.resourceId).startsWith('trades-shift-cancel-') && !cancelledShiftIds.has(item.resourceId));
             result = { ok: true, jobId, shifts, count: shifts.length,
               timezone: 'Africa/Johannesburg', availabilityVerified: false,
               attendanceVerified: false, externalActionsPerformed: false };
@@ -526,6 +535,34 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 '. Times are South African time. This plan does not confirm live availability or attendance.'
               : 'No crew shifts are scheduled for job ' + jobId + '.';
             preparedActionRef = { kind: 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', jobId,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_CANCEL_CREW_SHIFT') {
+            if (!professionalWork || typeof professionalWork.recordResource !== 'function') return fail('TRADES_PROFESSIONAL_RESOURCE_REGISTER_NOT_CONFIGURED');
+            const shiftId = readEntity(task, ['shift_reference', 'shift_id', 'crew_shift_id']);
+            const entries = Array.isArray(work.task.resources) ? work.task.resources : [];
+            const cancelledShiftIds = new Set(entries.filter((item) =>
+              String(item.resourceId || '').startsWith('trades-shift-cancel-'))
+              .map((item) => String(item.notes || '').match(/shiftId=([A-Za-z0-9_-]+)/)?.[1]).filter(Boolean));
+            const target = entries.find((item) => item.resourceId === shiftId &&
+              String(item.resourceId || '').startsWith('trades-shift-') &&
+              !String(item.resourceId).startsWith('trades-shift-cancel-') &&
+              item.relatedReference === jobId && !cancelledShiftIds.has(item.resourceId));
+            if (!shiftId || !target) return { ok: false, code: 'TRADES_CREW_SHIFT_NOT_FOUND_OR_ALREADY_CANCELLED',
+              message: 'Give the exact active shift reference for this job. No schedule record was changed.' };
+            const cancellationId = 'trades-shift-cancel-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const savedCancellation = await professionalWork.recordResource({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              resourceId: cancellationId, name: target.name, resourceType: 'OTHER',
+              projectReference: jobId, relatedReference: jobId, period: target.period,
+              notes: 'TRADES_CREW_SHIFT_CANCELLED; shiftId=' + shiftId +
+                '; cancellation recorded by provider. Original shift retained for audit history.'
+            });
+            if (!savedCancellation.ok) return savedCancellation;
+            result = { ok: true, jobId, shiftId, cancellation: savedCancellation.entry,
+              originalShiftRetained: true, externalActionsPerformed: false };
+            message = 'Cancelled the internal crew shift for ' + target.name + ' on job ' + jobId +
+              '. The original schedule record remains in history. No crew member was notified.';
+            preparedActionRef = { kind: 'TRADES_JOB_SHIFT_CANCELLED', jobId, shiftId,
               workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
             if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
