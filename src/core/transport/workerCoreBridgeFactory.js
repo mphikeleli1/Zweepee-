@@ -1,0 +1,77 @@
+/**
+ * Compose Core 2.0 behind the Worker's existing WhatsApp transport boundary.
+ *
+ * Core-owned records use env.CORE_DB. Inbound event identity/result fields are
+ * bound to the Worker's already-claimed env.DB event using its processing token.
+ * No event is re-claimed and no production Worker DB fallback is permitted.
+ */
+import { createCoreV2Runtime } from '../runtime.js';
+import { createWorkerInboundEventBinding } from '../orchestration/workerInboundEventBinding.js';
+import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
+
+export function createWorkerCoreBridge({
+  env,
+  senderLock,
+  deliverApplicationPack,
+  executionService = null,
+  capabilityAdapters = {},
+  modalityAdapters = {},
+  interpretInbound = null
+} = {}) {
+  if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
+      !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
+    throw new TypeError('A verified Worker sender lock with token and fence is required');
+  }
+  if (!env?.DB || typeof env.DB.prepare !== 'function') {
+    throw new TypeError('The existing Worker D1 binding is required for inbound event binding');
+  }
+  if (!env?.CORE_DB || typeof env.CORE_DB.prepare !== 'function' ||
+      typeof env.CORE_DB.batch !== 'function') {
+    throw new TypeError('A separately provisioned CORE_DB binding is required');
+  }
+
+  const assertWriteOwnership = async () => {
+    if (senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+    const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: senderLock.token })
+    });
+    if (!verified.ok) {
+      senderLock.lost = true;
+      throw new Error('SENDER_LOCK_OWNERSHIP_INVALID');
+    }
+    const current = await verified.json();
+    if (current?.fence !== senderLock.fence) {
+      senderLock.lost = true;
+      throw new Error('SENDER_LOCK_FENCE_MISMATCH');
+    }
+  };
+
+  const inboundEventStore = createWorkerInboundEventBinding(env.DB);
+  const runtime = createCoreV2Runtime({
+    env,
+    deliverApplicationPack,
+    executionService,
+    capabilityAdapters,
+    modalityAdapters,
+    interpretInbound,
+    assertWriteOwnership,
+    inboundEventStore
+  });
+  const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
+
+  return Object.freeze({
+    runtime,
+    async handle(input = {}) {
+      if (typeof input.workerClaimToken !== 'string' ||
+          input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
+        return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
+      }
+      return bridge.handle({
+        ...input,
+        workerClaimToken: input.workerClaimToken
+      });
+    }
+  });
+}
