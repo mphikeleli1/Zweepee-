@@ -214,10 +214,85 @@ test('expired recovery lease can be reclaimed after a crashed worker', async () 
   const service = new ExecutionService({ registry, store, clock: () => now, idFactory: () => 'new-worker-token' });
   const item = await service.prepare({ userId: 'u1', provider: 'calendar', domain: 'calendar', action: 'create', input: {} });
   await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
-  assert.equal(await store.claimRecovery(item.id, 'crashed-worker-token', now, '2026-12-16T10:05:00.000Z'), true);
+  assert.equal(await store.claimRecovery(item.id, EXECUTION_STATES.UNKNOWN, 'crashed-worker-token', now, '2026-12-16T10:05:00.000Z'), true);
   assert.equal((await service.recoverUnknown({ executionId: item.id, userId: 'u1' })).state, EXECUTION_STATES.UNKNOWN);
   assert.equal(lookups, 0);
   now = '2026-12-16T10:05:01.000Z';
   assert.equal((await service.recoverUnknown({ executionId: item.id, userId: 'u1' })).state, EXECUTION_STATES.SUCCEEDED);
   assert.equal(lookups, 1);
+});
+
+
+test('APPROVED execution interrupted before provider call is recovered by provider lookup', async () => {
+  let executeCalls = 0, lookups = 0, verifies = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Send' }, operation: { body: 'hello' } }; },
+    async execute() { executeCalls++; return { id: 'new-submission' }; },
+    async lookupByIdempotencyKey() { lookups++; return { status: 'FOUND', submission: { id: 'original-submission' } }; },
+    async verify(submission) { verifies++; return { verified: submission.id === 'original-submission', evidence: { id: submission.id } }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'mail', domains: ['email'], adapter });
+  const service = new ExecutionService({ registry, store, idFactory: () => 'approved-recovery-token' });
+  const item = await service.prepare({ userId: 'u1', provider: 'mail', domain: 'email', action: 'send', input: {} });
+  await store.compareAndSet(item.id, EXECUTION_STATES.PREPARED, { state: EXECUTION_STATES.APPROVED });
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 1);
+  assert.equal(executeCalls, 0);
+  assert.equal(verifies, 1);
+});
+
+test('SUBMITTED execution interrupted before verification verifies its durable submission without resubmitting', async () => {
+  let executeCalls = 0, lookups = 0, verifies = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Create event' }, operation: { event: 'meeting' } }; },
+    async execute() { executeCalls++; return { id: 'unexpected' }; },
+    async lookupByIdempotencyKey() { lookups++; return { status: 'NOT_FOUND', definitive: true }; },
+    async verify(submission) { verifies++; return { verified: submission.id === 'persisted-submission', evidence: { id: submission.id } }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'calendar', domains: ['calendar'], adapter });
+  const service = new ExecutionService({ registry, store, idFactory: () => 'submitted-recovery-token' });
+  const item = await service.prepare({ userId: 'u1', provider: 'calendar', domain: 'calendar', action: 'create', input: {} });
+  await store.compareAndSet(item.id, EXECUTION_STATES.PREPARED, { state: EXECUTION_STATES.APPROVED });
+  await store.compareAndSet(item.id, EXECUTION_STATES.APPROVED, {
+    state: EXECUTION_STATES.SUBMITTED, submission: { id: 'persisted-submission' }
+  });
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 0);
+  assert.equal(executeCalls, 0);
+  assert.equal(verifies, 1);
+});
+
+test('APPROVED execution is resubmitted only after definitive absence using the same key', async () => {
+  const keys = [];
+  let lookups = 0;
+  const adapter = {
+    supportsIdempotencyKey: true,
+    async prepare() { return { preview: { action: 'Send' }, operation: { body: 'hello' } }; },
+    async execute(operation, context) { keys.push(context.idempotencyKey); return { id: 'resubmitted' }; },
+    async lookupByIdempotencyKey(operation, context) {
+      lookups++;
+      assert.equal(context.idempotencyKey, 'approved-not-found');
+      return { status: 'NOT_FOUND', definitive: true };
+    },
+    async verify(submission) { return { verified: submission.id === 'resubmitted' }; }
+  };
+  const store = new MemoryExecutionStore();
+  const registry = new ConnectorRegistry().register({ provider: 'mail', domains: ['email'], adapter });
+  const service = new ExecutionService({ registry, store, idFactory: () => 'recovery-token' });
+  const item = await service.prepare({ userId: 'u1', provider: 'mail', domain: 'email', action: 'send', input: {} });
+  await store.compareAndSet(item.id, EXECUTION_STATES.PREPARED, { state: EXECUTION_STATES.APPROVED });
+  // Use a deterministic execution ID so the retry proves it reuses the original key.
+  const record = await store.get(item.id);
+  record.id = 'approved-not-found';
+  // The store key remains the original ID; provider context must use that exact ID.
+  const recovered = await service.recoverUnknown({ executionId: item.id, userId: 'u1' });
+  assert.equal(recovered.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(lookups, 1);
+  assert.deepEqual(keys, [item.id]);
 });
