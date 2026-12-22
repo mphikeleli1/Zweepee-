@@ -33,7 +33,20 @@ function chooseSource(context = {}) {
   const discipline = context.disciplineBlueprint;
   const workspace = context.professionalWorkspacePack;
   const industrial = context.industrialPsychologyWorkSystem;
-  const source = industrial || specialist || discipline || workspace;
+  const industrialArea = context.industrialPsychologyPracticeArea;
+  const industrialPlan = context.industrialPsychologyWorkPlan;
+  const industrialSource = industrial && industrialArea ? {
+    id: industrial.id + ':' + industrialArea.id,
+    profession: industrial.profession,
+    knowledge: industrialArea.knowledge,
+    workflow: industrialPlan?.workflow?.map((step) => step.instruction) || industrialArea.workflow,
+    deliverables: industrialArea.deliverables,
+    evidence: industrialArea.evidence,
+    risks: industrialArea.risks,
+    tools: industrial.toolCategories,
+    standardsToVerify: industrial.southAfricaRequirementsToVerify
+  } : null;
+  const source = industrialSource || specialist || discipline || workspace;
   if (!source) return null;
   return {
     profession: industrial?.profession || context.profession?.title || null,
