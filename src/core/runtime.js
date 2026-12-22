@@ -910,6 +910,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     recordProfessionalPracticeOperation(input) {
       return professionalWork.recordPracticeOperation(input);
     },
+    updateProfessionalAction(input) {
+      return professionalWork.updateProfessionalAction(input);
+    },
+    requestProfessionalChange(input) {
+      return professionalWork.recordChangeRequest(input);
+    },
+    recordProfessionalClientContext(input) {
+      return professionalWork.recordClientContext(input);
+    },
     validateProfessionalProfile(profile, expected = {}) {
       return validateProfessionalProfile(profile, expected);
     },
