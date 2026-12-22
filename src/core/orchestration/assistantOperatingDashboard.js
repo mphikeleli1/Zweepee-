@@ -24,13 +24,13 @@ export function buildAssistantOperatingDashboard({ tasks = [], journeys = [], no
     return { ok:false,code:'ASSISTANT_DASHBOARD_INPUT_INVALID' };
   }
   const activeTasks = tasks.filter(task => task && typeof task.taskId === 'string' &&
-    !TERMINAL.has(task.status)).slice(-100).map(cleanTask);
+    !TERMINAL.has(task.status)).slice(-40).map(cleanTask);
   const activeJourneys = journeys.filter(item => item && item.status === 'ACTIVE').slice(0,20).map(item => ({
     journeyId:item.journeyId,capability:item.capability,status:item.status,
     question:item.currentQuestion?.text || null,updatedAt:Number.isSafeInteger(item.updatedAt)?item.updatedAt:null
   }));
   const attention = activeTasks.filter(task => ATTENTION.has(task.status))
-    .sort((a,b)=>(a.updatedAt||0)-(b.updatedAt||0)).slice(0,20);
+    .sort((a,b)=>(a.updatedAt||0)-(b.updatedAt||0)).slice(0,12);
   const counts = {};
   for (const task of activeTasks) counts[task.status]=(counts[task.status]||0)+1;
   const nextSteps = attention.map(task => ({
