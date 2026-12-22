@@ -4,6 +4,7 @@ import {
   buildProfessionalDailyBriefing,
   buildProfessionalOpportunitySignals
 } from '../src/core/profession/professionalGrowthIntelligence.js';
+import { buildProfessionalOperatingDashboard } from '../src/core/profession/professionalWorkOperations.js';
 
 const base = {
   kind: 'UNIVERSAL_PROFESSIONAL_WORK_RECORD',
@@ -51,4 +52,12 @@ test('growth signals cite recorded client follow-ups and milestones only', () =>
 test('briefing and opportunity engine reject another record shape', () => {
   assert.equal(buildProfessionalDailyBriefing({}).code, 'PROFESSIONAL_WORK_RECORD_INVALID');
   assert.equal(buildProfessionalOpportunitySignals({}).code, 'PROFESSIONAL_WORK_RECORD_INVALID');
+});
+
+test('professional operating dashboard exposes the daily briefing and opportunity signals', () => {
+  const dashboard = buildProfessionalOperatingDashboard(base);
+  assert.equal(dashboard.ok, true);
+  assert.equal(dashboard.dailyBriefing.ok, true);
+  assert.equal(dashboard.growthOpportunities.ok, true);
+  assert.equal(dashboard.growthOpportunities.totalSignals, 2);
 });
