@@ -273,3 +273,17 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests/builds were run. Migration 0088 remains unapplied. No merge, deployment or production activation.
 
 **Status: IDENTITY-PROOF QUERY CORRECTED IN SOURCE — NOT CONNECTED OR VERIFIED.**
+
+
+### Client WhatsApp identity connected to the guarded professional service boundary
+
+- The Worker Core bridge now conditionally constructs the client WhatsApp identity store on the existing ownership-guarded Worker D1 connection.
+- The store is enabled only when the dedicated `MRAI_CLIENT_PHONE_HASH_SECRET` binding is present and at least 32 characters. Without it, the client identity capability returns an explicit not-configured result; the bridge does not fail open or invent a secret.
+- Core runtime injects the store into the existing professional work adapter.
+- Added professional-side invitation issuance. It checks the authenticated actor's exact prepared professional workstream, client record, matching engagement, and declined/withdrawn consent before issuing an invitation.
+- Added bridge methods to resolve a client's active professional relationships and accept/decline a pending invitation. Both methods use the sender phone already authenticated by the Worker and the exact inbound provider/message/processing-token proof. They recheck the sender ownership fence.
+- Corrected and re-inspected the phone-number validation expression in the professional invitation operation.
+- Invitation creation currently returns a one-time token with `deliveryStatus: NOT_SENT`. No invitation message is sent, and no AI client-mode routing or client workspace is active yet.
+- The invitation/relationship schema migration 0088 remains unapplied. The dedicated secret is not configured or verified. No tests/builds run; no merge/deployment/production activation.
+
+**Status: GUARDED IDENTITY SERVICE AND PROFESSIONAL INVITATION API CONNECTED IN SOURCE — CLIENT CONVERSATION EXPERIENCE NOT YET CONNECTED OR VERIFIED.**
