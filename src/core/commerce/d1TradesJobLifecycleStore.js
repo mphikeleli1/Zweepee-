@@ -366,6 +366,9 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (job.version !== expectedVersion || job.status !== 'QUOTE_SUBMITTED' || quote.status !== 'SUBMITTED') {
           return fail('TRADES_JOB_QUOTE_RESPONSE_STALE');
         }
+        if (decision === 'ACCEPT' && !(await currentProviderEligibleForJob(job, timestamp))) {
+          return fail('TRADES_PROVIDER_VERIFICATION_OR_SCOPE_CHANGED_BEFORE_QUOTE_ACCEPTANCE');
+        }
         const nextJobStatus = decision === 'ACCEPT' ? 'QUOTE_ACCEPTED' : 'PROVIDER_ACCEPTED';
         const eventId = 'trades-job-quote-response:' + crypto.randomUUID();
         const results = await db.batch([
