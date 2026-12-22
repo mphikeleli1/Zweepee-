@@ -95,3 +95,46 @@ test('recovery cannot proceed without a durable Worker handover intent', async (
   const result = await coordinator.recover('missing-intent', 1700000000000);
   assert.deepEqual(result, { ok: false, code: 'CROSS_DB_INTENT_NOT_FOUND' });
 });
+
+
+test('pending recovery listing is sender-scoped and bounded', async () => {
+  let selectedSql = '';
+  let selectedArgs = [];
+  let fenceChecks = 0;
+  const workerDb = {
+    prepare(sql) {
+      selectedSql = sql;
+      return {
+        bind(...args) { selectedArgs = args; return this; },
+        async all() { return { results: [{ intent_id: 'intent-1', status: 'PREPARED' }] }; }
+      };
+    },
+    async batch() { return []; }
+  };
+  const coordinator = createCrossDatabaseLegacyHandover({
+    workerDb, coreDb: db(),
+    assertWriteOwnership: async () => { fenceChecks += 1; }
+  });
+  const result = await coordinator.listRecoverable({ phoneNumber: '27820000000', limit: 5 });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.intents, [{ intent_id: 'intent-1', status: 'PREPARED' }]);
+  assert.equal(fenceChecks, 1);
+  assert.match(selectedSql, /WHERE phone_number=\? AND status IN \('PREPARED','CORE_COMMITTED'\)/);
+  assert.deepEqual(selectedArgs, ['27820000000', 5]);
+});
+
+test('pending recovery listing rejects invalid or unbounded sender queries before database access', async () => {
+  let reads = 0;
+  const workerDb = {
+    prepare() { reads += 1; return { bind() { return this; }, async all() { return { results: [] }; } }; },
+    async batch() { return []; }
+  };
+  const coordinator = createCrossDatabaseLegacyHandover({
+    workerDb, coreDb: db(), assertWriteOwnership: async () => true
+  });
+  assert.equal((await coordinator.listRecoverable({ phoneNumber: 'not-a-phone' })).code,
+    'CROSS_DB_RECOVERY_QUERY_INVALID');
+  assert.equal((await coordinator.listRecoverable({ phoneNumber: '27820000000', limit: 1000 })).code,
+    'CROSS_DB_RECOVERY_QUERY_INVALID');
+  assert.equal(reads, 0);
+});
