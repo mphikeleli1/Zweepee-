@@ -498,11 +498,14 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             for (const quotation of quotations) {
               const currency = String(quotation.currency || '').toUpperCase();
               if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(quotation.amount)) continue;
-              if (!groups.has(currency)) groups.set(currency, []);
-              groups.get(currency).push(quotation);
+              const quantityKey = quotation.quantity == null ? 'UNSPECIFIED' : String(quotation.quantity);
+              const unitKey = quotation.unit || 'UNSPECIFIED';
+              const groupKey = [currency, quantityKey, unitKey].join('|');
+              if (!groups.has(groupKey)) groups.set(groupKey, { currency, quantity: quotation.quantity ?? null, unit: quotation.unit || null, entries: [] });
+              groups.get(groupKey).entries.push(quotation);
             }
-            const comparisons = [...groups.entries()].map(([currency, entries]) => ({
-              currency, quotes: entries.sort((left, right) => left.amount - right.amount).map((item) => ({
+            const comparisons = [...groups.values()].map(({ currency, quantity, unit, entries }) => ({
+              currency, quantity, unit, quotes: entries.sort((left, right) => left.amount - right.amount).map((item) => ({
                 supplier: item.supplier, title: item.title, amount: item.amount,
                 description: item.description, quantity: item.quantity, unit: item.unit,
                 recordedAt: item.recordedAt, verificationStatus: item.verificationStatus
@@ -513,7 +516,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               recordId: 'trades-rfq-comparison-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-36),
               procurementId: rfqId, procurementType: 'COMPARISON',
               title: 'Supplier quote comparison for ' + rfqId,
-              description: 'Compared ' + quotations.length + ' provider-recorded supplier quotations for the same RFQ. Prices are ranked only within the same currency.',
+              description: 'Compared ' + quotations.length + ' provider-recorded supplier quotations for the same RFQ. Prices are ranked only within matching currency, quantity and unit.',
               scopeReference, relatedReference: jobId, status: 'DRAFT',
               notes: 'Price-only comparison. Verify exact specification, quantities, VAT, delivery, warranty, quote validity and supplier identity before any decision. No supplier selected; no spend approved; no order issued.'
             });
@@ -521,7 +524,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             result = { ok: true, rfqId, comparisons, comparison: comparisonRecord.entry,
               workstreamTaskId: work.task.taskId, privateToProvider: true, externalActionsPerformed: false };
             message = 'Supplier quote comparison for RFQ ' + rfqId + ':\n' + comparisons.map((group) =>
-              'Currency ' + group.currency + ':\n' + group.quotes.map((item, index) =>
+              'Currency ' + group.currency + (group.quantity == null ? '' : '; quantity ' + group.quantity + (group.unit ? ' ' + group.unit : '')) + ':\n' + group.quotes.map((item, index) =>
                 (index + 1) + '. ' + item.supplier + ' — ' + group.currency + ' ' + item.amount +
                 (item.description ? '; details: ' + item.description : '')).join('\n')
             ).join('\n') +
