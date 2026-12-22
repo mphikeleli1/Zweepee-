@@ -1098,6 +1098,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     issueProfessionalClientWhatsAppInvitation(input) {
       return professionalWork.issueClientWhatsAppInvitation(input);
     },
+    listProfessionalClientTeamMembers(input) {
+      return professionalWork.listClientTeamMembers(input);
+    },
+    revokeProfessionalClientTeamMember(input) {
+      return professionalWork.revokeClientTeamMember(input);
+    },
     issueProfessionalClientIntakeToken(input) {
       return professionalWork.issueClientIntakeToken(input);
     },
