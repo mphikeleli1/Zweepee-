@@ -1,3 +1,4 @@
+import { buildProfessionalDailyBriefing, buildProfessionalOpportunitySignals } from './professionalGrowthIntelligence.js';
 /**
  * Shared operating layer for professional projects, practices and teams.
  * All entries are user-supplied records. This module never invents dates,
@@ -211,6 +212,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     ok: true,
     schemaVersion: 1,
     taskId: record.taskId,
+    dailyBriefing: buildProfessionalDailyBriefing(record),
+    growthOpportunities: buildProfessionalOpportunitySignals(record),
     profession: work.profession || null,
     task: work.task?.summary || null,
     plans: list(record.plans, 30).map((plan) => ({
