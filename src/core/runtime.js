@@ -348,25 +348,106 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       item.readOnly === true && item.requiresApproval === false);
     if (providerId) candidates = candidates.filter((item) => item.providerId === providerId);
     if (toolId) candidates = candidates.filter((item) => item.toolId === toolId);
-    if (candidates.length !== 1) return {
-      ok: false, code: candidates.length
-        ? 'TRADES_SUPPLIER_SOURCE_SELECTION_REQUIRED'
-        : 'TRADES_SUPPLIER_DISCOVERY_NOT_CONNECTED',
-      ...(candidates.length ? { availableSources: candidates.map((item) => ({ providerId: item.providerId, toolId: item.toolId, name: item.name })) } : {}),
-      ...(candidates.length ? { message: 'More than one read-only supplier source is connected. Choose the exact source and tool reference before searching.' } : { message: 'No read-only supplier source is connected. No supplier or price has been invented.' }),
+    if (!candidates.length) return {
+      ok: false, code: 'TRADES_SUPPLIER_DISCOVERY_NOT_CONNECTED',
+      sourceStatuses: discovery.connections || [], sideEffects: false
+    };
+
+    // Federate every connected, read-only supplier source. A source failure or
+    // malformed offer must not erase valid offers returned by other sources.
+    const outcomes = await Promise.allSettled(candidates.map(async (selected) => {
+      const invoked = await professionalToolRegistry.run({
+        actorId, providerId: selected.providerId, toolId: selected.toolId,
+        input: { query, location, currency, limit }
+      });
+      if (!invoked.ok) return { ok: false, providerId: selected.providerId,
+        toolId: selected.toolId, code: invoked.code || 'SUPPLIER_SEARCH_FAILED' };
+      if (!invoked.result || !Array.isArray(invoked.result.results)) {
+        return { ok: false, providerId: selected.providerId,
+          toolId: selected.toolId, code: 'TRADES_SUPPLIER_SOURCE_RESULT_INVALID' };
+      }
+      return { ok: true, providerId: selected.providerId, toolId: selected.toolId,
+        providerReceipt: invoked.providerReceipt || null, results: invoked.result.results };
+    }));
+
+    const sourceStatuses = [];
+    const sourceReceipts = [];
+    const collected = [];
+    for (let index = 0; index < outcomes.length; index += 1) {
+      const settled = outcomes[index];
+      const selected = candidates[index];
+      const source = settled.status === 'fulfilled' ? settled.value : {
+        ok: false, providerId: selected.providerId, toolId: selected.toolId,
+        code: 'TRADES_SUPPLIER_SOURCE_EXECUTION_FAILED'
+      };
+      if (!source.ok) {
+        sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
+          status: 'SEARCH_FAILED', code: source.code || 'SUPPLIER_SEARCH_FAILED',
+          resultCount: 0, invalidResultCount: 0 });
+        continue;
+      }
+      let acceptedResultCount = 0;
+      let invalidResultCount = 0;
+      for (const item of source.results) {
+        if (!item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.supplierName !== 'string' || !item.supplierName.trim() || item.supplierName.length > 180 ||
+            typeof item.itemName !== 'string' || !item.itemName.trim() || item.itemName.length > 240 ||
+            typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0 ||
+            typeof item.currency !== 'string' || !/^[A-Z]{3}$/.test(item.currency) ||
+            typeof item.unit !== 'string' || !item.unit.trim() || item.unit.length > 60 ||
+            !['IN_STOCK', 'LIMITED', 'OUT_OF_STOCK', 'UNKNOWN'].includes(item.availabilityStatus) ||
+            typeof item.sourceUrl !== 'string' || !/^https:\/\//i.test(item.sourceUrl) || item.sourceUrl.length > 2000 ||
+            (item.specification != null && (typeof item.specification !== 'string' || item.specification.length > 1000)) ||
+            (item.location != null && (typeof item.location !== 'string' || item.location.length > 180)) ||
+            (item.deliveryEstimateDays != null && (!Number.isInteger(item.deliveryEstimateDays) || item.deliveryEstimateDays < 0 || item.deliveryEstimateDays > 365))) {
+          invalidResultCount += 1;
+          continue;
+        }
+        acceptedResultCount += 1;
+        collected.push({ ...item, sourceProviderId: selected.providerId,
+          sourceToolId: selected.toolId });
+      }
+      sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
+        status: 'SEARCH_COMPLETED', resultCount: acceptedResultCount, invalidResultCount });
+      if (source.providerReceipt) sourceReceipts.push({
+        providerId: selected.providerId, toolId: selected.toolId,
+        receipt: source.providerReceipt
+      });
+    }
+
+    // Collapse only exact duplicate offers. Keep every source attribution so
+    // deduplication never hides which connected providers returned an offer.
+    const results = [];
+    const byIdentity = new Map();
+    for (const item of collected) {
+      const identity = [
+        item.sourceUrl.trim().toLowerCase().replace(/#.*$/, ''),
+        item.supplierName.trim().toLowerCase(), item.itemName.trim().toLowerCase(),
+        String(item.specification || '').trim().toLowerCase(),
+        item.currency, item.unit.trim().toLowerCase(), String(item.price)
+      ].join('|');
+      const existing = byIdentity.get(identity);
+      if (existing) {
+        if (!existing.sourceProviderIds.includes(item.sourceProviderId)) existing.sourceProviderIds.push(item.sourceProviderId);
+        if (!existing.sourceToolIds.includes(item.sourceToolId)) existing.sourceToolIds.push(item.sourceToolId);
+        continue;
+      }
+      const offer = { ...item, sourceProviderIds: [item.sourceProviderId],
+        sourceToolIds: [item.sourceToolId] };
+      byIdentity.set(identity, offer);
+      results.push(offer);
+    }
+    const successfulSources = sourceStatuses.filter((item) => item.status === 'SEARCH_COMPLETED');
+    return {
+      ok: true, results: results.slice(0, limit), sourceStatuses, sourceReceipts,
+      providerIds: [...new Set(successfulSources.map((item) => item.providerId))],
+      toolIds: [...new Set(successfulSources.map((item) => item.toolId))],
+      searchedSourceCount: successfulSources.length,
+      failedSourceCount: sourceStatuses.filter((item) => item.status === 'SEARCH_FAILED').length,
+      invalidResultCount: sourceStatuses.reduce((sum, item) => sum + item.invalidResultCount, 0),
+      externalSearchPerformed: successfulSources.length > 0,
       sideEffects: false
     };
-    const selected = candidates[0];
-    const invoked = await professionalToolRegistry.run({
-      actorId, providerId: selected.providerId, toolId: selected.toolId,
-      input: { query, location, currency, limit }
-    });
-    if (!invoked.ok) return invoked;
-    if (!invoked.result || !Array.isArray(invoked.result.results)) {
-      return { ok: false, code: 'TRADES_SUPPLIER_SOURCE_RESULT_INVALID', sideEffects: false };
-    }
-    return { ok: true, providerId: selected.providerId, toolId: selected.toolId,
-      results: invoked.result.results.slice(0, limit), providerReceipt: invoked.providerReceipt || null };
   };
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
