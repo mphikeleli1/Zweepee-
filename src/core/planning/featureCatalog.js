@@ -117,7 +117,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/trust/antiAbuse.js', 'src/trust/scamPrevention.js', 'src/trust/disputes.js', 'src/trust/p2pFeatures.js', 'src/privacy/accountErasure.js', 'src/security/apiRateLimit.js', 'src/sentinel/sentinel.js', 'src/lib/professionalAdvicePolicy.js', 'src/lib/sentinelGate.js'],
     ['tests/privacy-account-erasure.test.js', 'tests/api-rate-limit.test.js', 'tests/browser-run-ssrf-containment.test.js']),
   entry('platform.conversation_ux_and_state', 'Language, text polish, AI optimisation, shared state and routing support', [],
-    ['src/lib/aiOptimizer.js', 'src/lib/i18n.js', 'src/lib/money.js', 'src/lib/pricing.js', 'src/lib/router.js', 'src/lib/stateMachine.js', 'src/lib/textPolish.js'],
+    ['src/lib/aiOptimizer.js', 'src/lib/i18n.js', 'src/lib/money.js', 'src/lib/pricing.js', 'src/lib/router.js', 'src/lib/stateMachine.js', 'src/lib/textPolish.js', 'src/core/communication/userFacingLanguagePolicy.js', 'src/whatsapp/transport.js'],
     ['tests/ai.test.js', 'tests/orchestration-truth.test.js'],
     'NO_DIRECT_EXTERNAL_ACTION', 'FOUNDATIONAL_PLATFORM_CAPABILITY'),
   entry('execution.audit_reconciliation', 'Idempotency, action ledger, execution audit and reconciliation', ['MONEY_PAYMENTS', 'BUSINESS_HELP'],
