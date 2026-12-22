@@ -63,9 +63,21 @@ const TRADE_ALIASES = Object.freeze({
   GAS: 'GAS',
   'GAS INSTALLATION': 'GAS',
   'GAS FITTING': 'GAS',
+  'GAS PRACTITIONER': 'GAS',
+  'GAS INSTALLER': 'GAS',
+  'GAS FITTER': 'GAS',
+  'LPG INSTALLER': 'GAS',
+  'LPG GAS INSTALLER': 'GAS',
+  'REFRIGERANT GAS PRACTITIONER': 'GAS',
   PLUMBER: 'PLUMBING',
   PLUMBING: 'PLUMBING',
+  'PLUMBING CONTRACTOR': 'PLUMBING',
+  'LICENSED PLUMBER': 'PLUMBING',
+  'REGISTERED PLUMBER': 'PLUMBING',
   'ELECTRICAL CONTRACTOR': 'ELECTRICAL',
+  'ELECTRICAL INSTALLATION CONTRACTOR': 'ELECTRICAL',
+  'REGISTERED ELECTRICAL CONTRACTOR': 'ELECTRICAL',
+  'ELECTRICAL INSTALLER': 'ELECTRICAL',
   ELECTRICIAN: 'ELECTRICAL',
   ELECTRICAL: 'ELECTRICAL',
   'CONSTRUCTION MANAGER': 'CONSTRUCTION_MANAGEMENT',
@@ -74,15 +86,35 @@ const TRADE_ALIASES = Object.freeze({
 
 export function resolveSouthAfricanTradeAuthority(trade) {
   const key = String(trade || '').trim().replace(/\s+/g, ' ').toUpperCase();
-  const authorityKey = TRADE_ALIASES[key];
-  if (!authorityKey) return {
-    supported: false,
-    code: 'TRADE_AUTHORITY_NOT_MAPPED',
-    jurisdiction: 'ZA',
-    requiresManualAuthorityMapping: true
+  const normalized = key.replace(/[^A-Z0-9]+/g, ' ').trim();
+  const authorityKey = TRADE_ALIASES[key] || TRADE_ALIASES[normalized];
+  if (authorityKey) {
+    const authority = SOUTH_AFRICAN_TRADE_AUTHORITIES[authorityKey];
+    return { supported: true, authorityKey, authority };
+  }
+
+  // Do not let an unrecognised spelling or composite trade description bypass
+  // a statutory authority check by falling through to a general partner.
+  const statutorySignals = [
+    { key: 'GAS', pattern: /\b(GAS PRACTITIONER|GAS INSTALLER|GAS FITTER|GAS INSTALLATION|GAS FITTING|LPG|NATURAL GAS|REFRIGERANT GAS|COMPRESSED GAS)\b/ },
+    { key: 'PLUMBING', pattern: /\b(PLUMBER|PLUMBING)\b/ },
+    { key: 'ELECTRICAL', pattern: /\b(ELECTRICIAN|ELECTRICAL)\b/ },
+    { key: 'CONSTRUCTION_MANAGEMENT', pattern: /\bCONSTRUCTION (PROJECT )?MANAGER\b/ }
+  ];
+  const detected = statutorySignals.filter((signal) => signal.pattern.test(normalized)).map((signal) => signal.key);
+  if (detected.length === 1) {
+    const mappedAuthority = SOUTH_AFRICAN_TRADE_AUTHORITIES[detected[0]];
+    return { supported: true, authorityKey: detected[0], authority: mappedAuthority, matchedBy: 'STATUTORY_SCOPE_SIGNAL' };
+  }
+  if (detected.length > 1) return {
+    supported: false, code: 'TRADE_MULTIPLE_STATUTORY_AUTHORITIES_REQUIRE_MAPPING',
+    jurisdiction: 'ZA', requiresStatutoryAuthorityReview: true,
+    authorityKeys: detected
   };
-  const authority = SOUTH_AFRICAN_TRADE_AUTHORITIES[authorityKey];
-  return { supported: true, authorityKey, authority };
+  return {
+    supported: false, code: 'TRADE_AUTHORITY_NOT_MAPPED',
+    jurisdiction: 'ZA', requiresStatutoryAuthorityReview: false
+  };
 }
 
 export function listSouthAfricanTradeAuthorities() {
