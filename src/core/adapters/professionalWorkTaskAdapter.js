@@ -25,12 +25,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'clientDocuments', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', clientDocuments: 'submissionId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -2819,6 +2819,45 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_CONSENT_RECORDED', task: updated.task }
         : updated;
+    },
+
+    async recordClientDocumentSubmission({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, vaultItemId, fileName, contentType, size, now = Date.now() } = {}) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          !/^[a-f0-9]{64}$/.test(memberId || '') ||
+          !['CLIENT_LEAD','CONTRIBUTOR','CLIENT_DECISION_MAKER'].includes(memberRole) ||
+          !['GREEN_API','META_WEBHOOK'].includes(provider) ||
+          typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
+          typeof vaultItemId !== 'string' || !/^[A-Za-z0-9_-]{1,180}$/.test(vaultItemId) ||
+          typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 ||
+          !['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(contentType) ||
+          !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024) {
+        return fail('PROFESSIONAL_CLIENT_DOCUMENT_SUBMISSION_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_DOCUMENT_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement || client.consentStatus !== 'CONSENTED') {
+        return fail('PROFESSIONAL_CLIENT_DOCUMENT_RELATIONSHIP_NOT_ACTIVE');
+      }
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(provider + ':' + inboundMessageId)));
+      const stableId = Array.from(digest.slice(0,20),(byte)=>byte.toString(16).padStart(2,'0')).join('');
+      return appendRegister({ actorId, taskId, expectedVersion:found.task.version,
+        register:'clientDocuments',
+        entry:{
+          submissionId:'clientdoc-' + stableId,clientReference:clientRef,engagementId,
+          vaultItemId,vaultOwnerId:actorId,fileName:fileName.trim(),contentType,size,
+          senderMemberId:memberId,senderRole:memberRole,provider,inboundMessageId,
+          status:'RECEIVED',provenance:'CLIENT_WHATSAPP_UPLOAD',
+          verificationStatus:'NOT_INDEPENDENTLY_VERIFIED',
+          professionalReviewStatus:'NOT_REVIEWED'
+        },now });
     },
 
     async recordClientMessageFromMember({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, messageText, now = Date.now() } = {}) {
