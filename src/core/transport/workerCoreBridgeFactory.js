@@ -92,7 +92,7 @@ export function createWorkerCoreBridge({
         eventId: input.eventId,
         workerClaimToken: input.workerClaimToken,
         senderAddress: input.senderAddress,
-        now: input.now?.()
+        now: typeof input.now === 'function' ? input.now() : Date.now()
       });
       if (!identity.ok) return identity;
       return bridge.handle({
