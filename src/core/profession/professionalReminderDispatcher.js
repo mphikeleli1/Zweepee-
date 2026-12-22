@@ -80,7 +80,7 @@ export async function dispatchProfessionalReminders({
   }
   const actorLinks = createD1WhatsAppActorLinkStore(workerDb);
   const staleSending = await coreDb.prepare(`UPDATE mrai_professional_reminder_outbox
-    SET status='UNCERTAIN',failure_code='DISPATCH_INTERRUPTED_AFTER_SEND_STARTED',updated_at=?
+    SET status='UNCERTAIN',claim_token=NULL,claim_expires_at=NULL,failure_code='DISPATCH_INTERRUPTED_AFTER_SEND_STARTED',updated_at=?
     WHERE status='SENDING' AND side_effect_started_at IS NOT NULL AND side_effect_started_at<=?`)
     .bind(now,now-10*60*1000).run();
   await coreDb.prepare(`UPDATE mrai_professional_reminder_outbox
