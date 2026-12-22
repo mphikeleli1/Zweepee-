@@ -501,6 +501,67 @@ export function createWorkerCoreBridge({
           return { ok:false,code:'CLIENT_INVITATION_DELIVERY_FAILED',retrySafe:true };
         }
       }
+      const clientReplyRequest = result?.startedTask?.result;
+      if (result?.ok && clientReplyRequest?.outcome === 'PROFESSIONAL_CLIENT_REPLY_REQUESTED') {
+        if (previewOnly || !professionalClientWhatsAppIdentityStore ||
+            typeof sendResponseMessage !== 'function') return {ok:false,code:'PROFESSIONAL_CLIENT_REPLY_NOT_CONFIGURED'};
+        const listed = await runtime.listProfessionalClientTeamMembers({
+          actorId:identity.actorId,taskId:clientReplyRequest.taskId,
+          clientRef:clientReplyRequest.clientReference,engagementId:clientReplyRequest.engagementId
+        });
+        if (!listed?.ok) return listed;
+        const active=(listed.members||[]).filter((member)=>member.status==='ACTIVE');
+        let recipients=[];
+        if (clientReplyRequest.recipientScope==='TEAM') recipients=active;
+        else {
+          const leads=active.filter((member)=>member.memberRole==='CLIENT_LEAD');
+          if (leads.length===1) recipients=leads;
+          else if (leads.length===0 && active.length===1) recipients=active;
+        }
+        if (!recipients.length) {
+          await assertWriteOwnership();
+          const sent=await sendResponseMessage(senderPhoneNumber,{text:'I could not identify one authorised client recipient. Tell me to reply to the client lead or to the whole team; nothing was sent.'});
+          return sent?.success===true
+            ? {ok:true,outcome:'PROFESSIONAL_CLIENT_REPLY_RECIPIENT_CLARIFICATION'}
+            : {ok:false,code:'PROFESSIONAL_CLIENT_REPLY_CLARIFICATION_UNCERTAIN'};
+        }
+        let delivered=0,failed=0,auditFailed=0;
+        for (const member of recipients) {
+          let deliveryStatus='NOT_SENT',providerMessageId=null;
+          try {
+            await assertWriteOwnership();
+            const address=await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
+              actorId:identity.actorId,workTaskId:clientReplyRequest.taskId,
+              clientRef:clientReplyRequest.clientReference,
+              engagementId:clientReplyRequest.engagementId,memberId:member.memberId
+            });
+            if (!address?.ok || address.provider!==input.provider) {
+              failed++; deliveryStatus='NOT_SENT';
+            } else {
+              const receipt=await sendResponseMessage(address.phone,{text:clientReplyRequest.messageText});
+              if (receipt?.success===true) {
+                delivered++; deliveryStatus='SENT'; providerMessageId=receipt.messageId || null;
+              } else { failed++; deliveryStatus='DELIVERY_UNCERTAIN'; }
+            }
+          } catch (_) { failed++; deliveryStatus='DELIVERY_UNCERTAIN'; }
+          try {
+            const audit=await runtime.recordProfessionalClientReply({
+              actorId:identity.actorId,taskId:clientReplyRequest.taskId,
+              clientRef:clientReplyRequest.clientReference,engagementId:clientReplyRequest.engagementId,
+              memberId:member.memberId,provider:input.provider,sourceEventId:input.eventId,
+              messageText:clientReplyRequest.messageText,deliveryStatus,providerMessageId
+            });
+            if (!audit?.ok) auditFailed++;
+          } catch (_) { auditFailed++; }
+        }
+        return {ok:delivered>0,outcome:delivered===recipients.length
+          ? 'PROFESSIONAL_CLIENT_REPLY_DELIVERED'
+          : delivered>0 ? 'PROFESSIONAL_CLIENT_REPLY_PARTIALLY_DELIVERED'
+            : 'PROFESSIONAL_CLIENT_REPLY_NOT_DELIVERED',
+          deliveredCount:delivered,failedCount:failed,auditFailedCount:auditFailed,
+          recipientCount:recipients.length,
+          ...(delivered===0?{code:'PROFESSIONAL_CLIENT_REPLY_DELIVERY_FAILED'}:{})};
+      }
       const roomRequest = result?.startedTask?.result;
       if (result?.ok && roomRequest?.outcome === 'PROFESSIONAL_CLIENT_ROOM_INVITATION_REQUESTED') {
         if (previewOnly || typeof sendResponseMessage !== 'function' || !(env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL)) {
