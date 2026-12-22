@@ -56,7 +56,18 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     }),
     actions: { open: openActions.length, overdue: overdue.length, items: openActions.slice(0, 30) },
     decisions: { awaitingDecision: unresolvedDecisions.length, items: unresolvedDecisions.slice(0, 20) },
-    research: { sourceCount: sources.length, sources: sources.slice(-20) },
+    research: {
+      sourceCount: sources.length,
+      sources: sources.slice(-20).map((source) => ({
+        sourceId: source.sourceId, title: source.title, publisher: source.publisher || null,
+        url: source.url || null, sourceType: source.sourceType || 'UNSPECIFIED',
+        jurisdiction: source.jurisdiction || null, topic: source.topic || null,
+        publishedAt: source.publishedAt ?? null, accessedAt: source.accessedAt ?? null,
+        effectiveFrom: source.effectiveFrom || null, effectiveTo: source.effectiveTo || null,
+        sourceStatus: source.sourceStatus || 'STATUS_UNKNOWN',
+        verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'
+      }))
+    },
     meetings: latestMeeting,
     handovers: list(record.handovers, 10).map((item) => {
       const product = products.filter((candidate) =>
@@ -88,6 +99,11 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       description: item.description,
       sourceTitle: item.sourceTitle || null,
       reference: item.reference || null,
+      jurisdiction: item.jurisdiction || null,
+      topic: item.topic || null,
+      effectiveFrom: item.effectiveFrom || null,
+      effectiveTo: item.effectiveTo || null,
+      sourceStatus: item.sourceStatus || 'STATUS_UNKNOWN',
       provenance: item.provenance || 'UNSPECIFIED',
       verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
       recordedAt: item.recordedAt || null,
