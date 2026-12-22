@@ -146,7 +146,7 @@ export function createD1WhatsAppActorLinkStore(db) {
     async resolveActorForInbound({ provider, messageId, processingToken, senderAddress, now } = {}) {
       const supportedProvider = provider === 'GREEN_API' || provider === 'META_WEBHOOK';
       const senderMatch = typeof senderAddress === 'string'
-        ? senderAddress.match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/)
+        ? senderAddress.match(/^(\d{7,15})(?:@c\.us|@s\.whatsapp\.net)?$/)
         : null;
       if (!supportedProvider || typeof messageId !== 'string' || !messageId.trim() ||
           typeof processingToken !== 'string' || !processingToken.trim() ||
