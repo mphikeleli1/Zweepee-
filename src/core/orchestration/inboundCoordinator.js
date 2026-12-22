@@ -280,12 +280,19 @@ async function coordinateClaimedInboundMessage({
         now: now()
       });
       if (!assistantOperatingDashboard.ok) return fail('ASSISTANT_OPERATING_DASHBOARD_UNAVAILABLE');
+      const assistantCapabilities = capabilityRegistry.list().map(item => ({
+        capabilityId:item.capabilityId,
+        intents:item.intents,
+        supportedIntents:item.supportedIntents,
+        availability:item.availability,
+        requiresApproval:item.requiresApproval
+      }));
       const base = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context }
         : { ...(professionalWorkContext || {}) };
       professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
-        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork, assistantOperatingDashboard } }
-        : { ...base, activeProfessionalWork, assistantOperatingDashboard };
+        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork, assistantOperatingDashboard, assistantCapabilities } }
+        : { ...base, activeProfessionalWork, assistantOperatingDashboard, assistantCapabilities };
       const toolBase = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context, connectedProfessionalTools: professionalToolContext.tools,
             professionalToolDiscoveryStatus: professionalToolContext.status,
