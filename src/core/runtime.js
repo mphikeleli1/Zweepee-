@@ -44,6 +44,7 @@ import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonA
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
+import { createUniversalMerchantCollectionConfirmationAdapter } from './transport/universalMerchantCollectionConfirmationAdapter.js';
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
@@ -156,6 +157,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const merchantOrderApprovalAdapter = createUniversalMerchantOrderApprovalAdapter({
     approvalStore, orderStore: universalMerchantOrders, assertWriteOwnership
+  });
+  const merchantCollectionConfirmationAdapter = createUniversalMerchantCollectionConfirmationAdapter({
+    orderStore: universalMerchantOrders, assertWriteOwnership
   });
   async function completeTaskAndQueueResponse({ actorId, task, patch, source, deliveryContext, now }) {
     if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
@@ -789,6 +793,26 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantPayments.startOrRecover(input);
     },
+    async getUniversalMerchantCollectionConfirmationPrompt({ actorId, orderId } = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const found = await universalMerchantOrders.getOwnedOrder(actorId, orderId);
+      if (!found.ok) return found;
+      const order = found.order;
+      if (order.fulfilment_method !== 'CLICK_AND_COLLECT' ||
+          order.lifecycle_status !== 'READY_FOR_COLLECTION' ||
+          order.payment_status !== 'PAID' || order.merchant_status !== 'ACCEPTED' ||
+          order.collection_handover_status !== 'NOT_COLLECTED') {
+        return { ok: false, code: 'MERCHANT_COLLECTION_NOT_READY_FOR_CUSTOMER_CONFIRMATION' };
+      }
+      return {
+        ok: true, orderId, merchantName: order.merchant_name,
+        branchName: order.branch_name || null, collectionAddress: order.collection_address,
+        merchantOrderReference: order.merchant_order_reference,
+        basket: JSON.parse(order.basket_json), customerTotalCents: order.customer_total_cents,
+        currency: order.currency, buttonId: 'core:v1:merchant-collected:' + order.order_id,
+        handoverStatus: order.collection_handover_status
+      };
+    },
     async getUniversalMerchantOrderApprovalPrompt({ actorId, orderId } = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       const found = await universalMerchantOrders.getOwnedOrder(actorId, orderId);
@@ -1348,6 +1372,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       const buttonId = input?.envelope?.content?.buttonId;
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
         return merchantOrderApprovalAdapter[method](input);
+      }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-collected:')) {
+        return merchantCollectionConfirmationAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:approve:') && taskButtonAdapter) {
         return taskButtonAdapter[method](input);
