@@ -65,3 +65,30 @@ test('professional operating dashboard exposes the daily briefing and opportunit
   assert.equal(dashboard.growthOpportunities.ok, true);
   assert.equal(dashboard.growthOpportunities.totalSignals, 2);
 });
+
+test('growth intelligence surfaces unbilled billable time and unissued invoice drafts without claiming revenue', () => {
+  const record = {
+    ...base,
+    serviceActivities: [
+      { activityId: 'time-1', activityType: 'TIME_ENTRY', title: 'Site inspection',
+        clientReference: 'client-2', engagementId: 'engagement-2',
+        durationMinutes: 120, billingStatus: 'BILLABLE', hourlyRate: 500,
+        currency: 'ZAR', invoiceCreated: false }
+    ],
+    billingRecords: [
+      { recordId: 'invoice-1', billingType: 'INVOICE_DRAFT', title: 'Survey invoice',
+        clientReference: 'client-1', engagementId: 'e-1', amount: 1200,
+        currency: 'ZAR', status: 'DRAFT_NOT_ISSUED' }
+    ]
+  };
+  const result = buildProfessionalOpportunitySignals(record, { now: Date.parse('2026-12-24T08:00:00Z') });
+  assert.ok(result.signals.some((item) => item.type === 'RECORDED_BILLABLE_TIME_NOT_LINKED_TO_INVOICE'));
+  assert.ok(result.signals.some((item) => item.type === 'DRAFT_INVOICE_REQUIRES_REVIEW'));
+  const unbilled = result.signals.find((item) => item.type === 'RECORDED_BILLABLE_TIME_NOT_LINKED_TO_INVOICE');
+  assert.equal(unbilled.estimatedValue, 1000);
+  assert.equal(unbilled.currency, 'ZAR');
+  const dashboard = buildProfessionalOperatingDashboard(record);
+  assert.equal(dashboard.commercialHealth.invoiceDraftsAwaitingReview, 1);
+  assert.equal(dashboard.commercialHealth.profitabilityStatus,
+    'NOT_ASSESSED_INCOMPLETE_VERIFIED_COST_AND_REVENUE_DATA');
+});
