@@ -1196,6 +1196,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             if (currencies.length !== 1) {
               return saveClarification('These billable time entries use more than one currency. Please prepare separate invoices for each currency.');
             }
+            if (unbilled.length > 100) {
+              return saveClarification('There are more than 100 unbilled time entries. Please split this into smaller invoice periods.');
+            }
+            const dueDateRaw = entity('due_date');
+            if (dueDateRaw && !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDateRaw)) {
+              return saveClarification('What exact invoice due date should I use? Please give it as YYYY-MM-DD.');
+            }
             const total = Math.round(unbilled.reduce((sum, item) =>
               sum + (Number(item.durationMinutes) / 60) * Number(item.hourlyRate), 0) * 100) / 100;
             if (!Number.isFinite(total) || total <= 0) {
@@ -1208,7 +1215,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               clientReference:clientRef,engagementId,
               invoiceReference:entity('invoice_reference') || makeId('invoice-ref'),
               amount:total,currency:currencies[0],
-              dueDate:entity('due_date') || null,
+              dueDate:dueDateRaw || null,
               sourceActivityIds:unbilled.map((item)=>item.activityId),
               notes:'Prepared from recorded billable time entries only. Expenses excluded. Tax not calculated.'
             });
