@@ -223,6 +223,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId: job.jobId });
           if (!quoteResult.ok) return quoteResult;
           const currentQuote = quoteResult.quote;
+          const cancellationResult = job.status === 'CANCELLED'
+            ? await jobLifecycleStore.getCancellation({ actorId, jobId: job.jobId })
+            : { ok: true, cancellation: null };
+          if (!cancellationResult.ok) return cancellationResult;
+          const cancellation = cancellationResult.cancellation;
           const appointmentResult = await jobLifecycleStore.getAppointment({ actorId, jobId: job.jobId });
           if (!appointmentResult.ok) return appointmentResult;
           const currentAppointment = appointmentResult.appointment;
@@ -265,14 +270,20 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             ? ' Appointment ' + currentAppointment.appointmentId + ' (' + currentAppointment.status + '): ' +
               currentAppointment.startsAt + ' to ' + currentAppointment.endsAt + ', ' + currentAppointment.location + '.'
             : '';
+          const cancellationText = cancellation
+            ? '\\nCancellation: initiated by the ' + cancellation.actorRole.toLowerCase() +
+              (cancellation.reason ? ' — ' + cancellation.reason : '') +
+              (cancellation.recordedAt ? ' (' + new Date(cancellation.recordedAt).toISOString() + ')' : '') + '.'
+            : '';
           message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
             (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\n' + currentQuote.quote.quoteDraft : '') +
-            quoteStateText + appointmentText;
+            quoteStateText + appointmentText + cancellationText;
           preparedActionRef = { kind: 'TRADES_JOB_STATUS', jobId: job.jobId,
             lifecycleStatus: job.status, providerResponseStatus: response,
             quoteId: currentQuote?.quoteId || null, quoteStatus: currentQuote?.status || 'NONE',
             appointmentId: currentAppointment?.appointmentId || null,
             appointmentStatus: currentAppointment?.status || 'NONE',
+            cancellation,
             latestCompletionId: latestCompletion?.details?.completionId || null,
             workEventCount: workEvents.length, variationCount: variations.length,
             latestVariationId: variations.length ? variations[variations.length - 1].variationId : null,
