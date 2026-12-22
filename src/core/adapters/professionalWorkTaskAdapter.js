@@ -199,6 +199,26 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             });
             break;
           }
+          case 'RECORD_LIFECYCLE_STAGE': {
+            const stageId = entity('stage_reference')?.toLowerCase().replace(/\s+/g, '-') || null;
+            const requestedStatus = (entity('stage_status') || '').toUpperCase().replace(/[\s-]+/g, '_');
+            const allowedStatuses = new Set(['IN_PROGRESS', 'READY_FOR_REVIEW', 'COMPLETED', 'BLOCKED', 'DEFERRED', 'NOT_APPLICABLE']);
+            if (!stageId || !allowedStatuses.has(requestedStatus)) {
+              return saveClarification('Which work stage should I update, and is it started, ready for review, completed, blocked, deferred or not applicable?');
+            }
+            const transitionEvidence = {
+              ...(entity('transition_reason') ? { reason: entity('transition_reason') } : {}),
+              ...(entity('completion_record') ? { completionRecord: entity('completion_record') } : {}),
+              ...(entity('completed_by') ? { completedBy: entity('completed_by') } : {}),
+              ...(entity('verified_capability') ? { verifiedCapability: entity('verified_capability') } : {}),
+              ...(entity('permission_record') ? { permissionRecord: entity('permission_record') } : {}),
+              ...(task.evidence?.length ? { userStatement: task.evidence.map((item) => item.text).join(' ') } : {})
+            };
+            commandResult = await this.recordLifecycleStage({
+              ...input, stageId, nextStatus: requestedStatus, evidence: transitionEvidence
+            });
+            break;
+          }
           case 'RECORD_PROJECT':
             commandResult = await this.recordProject({
               ...input, projectId: makeId('project'),
