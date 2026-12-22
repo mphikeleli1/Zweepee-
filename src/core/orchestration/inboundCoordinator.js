@@ -138,6 +138,7 @@ async function coordinateClaimedInboundMessage({
   journeyAdapters = null,
   adapterContext = {},
   resolveProfessionalWorkContext = null,
+  resolveProfessionalToolContext = null,
   resolveAnswerSchema = null,
   interpretInbound = interpretInboundMessage,
   validatedInterpretation = null,
@@ -203,6 +204,32 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
+  let professionalToolContext = { status: 'NOT_AVAILABLE', tools: [], connections: [] };
+  if (typeof resolveProfessionalToolContext === 'function') {
+    try {
+      const discovery = await resolveProfessionalToolContext({ actorId });
+      if (discovery?.ok === true && Array.isArray(discovery.tools)) {
+        professionalToolContext = {
+          status: 'AVAILABLE',
+          tools: discovery.tools.slice(0, 40).map((tool) => ({
+            providerId: tool.providerId, toolId: tool.toolId, name: tool.name,
+            description: tool.description, readOnly: tool.readOnly === true,
+            requiresApproval: tool.requiresApproval === true,
+            availability: tool.availability || null
+          })),
+          connections: (Array.isArray(discovery.connections) ? discovery.connections : [])
+            .slice(0, 20).map((item) => ({
+              providerId: item.providerId, status: item.status
+            }))
+        };
+      } else {
+        professionalToolContext = { status: 'UNAVAILABLE', tools: [], connections: [] };
+      }
+    } catch (_) {
+      professionalToolContext = { status: 'UNAVAILABLE', tools: [], connections: [] };
+    }
+  }
+
   // Actor-owned work continuity is available even before a profession profile
   // resolver is configured. Never load another actor's task records.
   if (typeof taskStore.listByActor === 'function') {
@@ -252,6 +279,15 @@ async function coordinateClaimedInboundMessage({
       professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork } }
         : { ...base, activeProfessionalWork };
+      const toolBase = professionalWorkContext?.ok === true && professionalWorkContext.context
+        ? { ...professionalWorkContext.context, connectedProfessionalTools: professionalToolContext.tools,
+            professionalToolDiscoveryStatus: professionalToolContext.status,
+            professionalToolConnections: professionalToolContext.connections }
+        : { ...(professionalWorkContext || {}), connectedProfessionalTools: professionalToolContext.tools,
+            professionalToolDiscoveryStatus: professionalToolContext.status,
+            professionalToolConnections: professionalToolContext.connections };
+      professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
+        ? { ...professionalWorkContext, context: toolBase } : toolBase;
     if (professionalWorkContext && typeof professionalWorkContext === 'object') {
       const target = professionalWorkContext.context && typeof professionalWorkContext.context === 'object'
         ? professionalWorkContext.context : professionalWorkContext;
