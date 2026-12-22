@@ -27,6 +27,13 @@ const quoteQuestionFor = (index) => {
   return { questionId: 'trades-quote:' + item.key, text: prompt,
     answerContract: { type: 'free_text', maxLength: item.maxLength || 600 } };
 };
+const validateQuoteAnswer = (item, value) => {
+  if (item.key === 'job') {
+    return value.trim().length >= 8 ? null
+      : 'Please describe the actual work in a little more detail, including the equipment, area or system involved.';
+  }
+  return typeof item.validate === 'function' ? item.validate(value) : null;
+};
 
 const QUESTION_ORDER = Object.freeze([
   { key: 'service', text: 'What work do you need done? Please describe the problem or job.', maxLength: 600 },
@@ -169,7 +176,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         const index = QUOTE_QUESTIONS.findIndex((item) => {
           const value = clean(data[item.key], item.maxLength || 600);
           if (!value || value.length < (item.minLength || 1)) return true;
-          return typeof item.validate === 'function' && Boolean(item.validate(value));
+          return Boolean(validateQuoteAnswer(item, value));
         });
         if (index < 0) return this.prepareQuote({ actorId, task, data, now });
         const currentQuestion = quoteQuestionFor(index);
@@ -276,7 +283,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
           return fail('TRADES_QUOTE_QUESTION_STATE_MISMATCH');
         }
         const quoteAnswer = clean(answer, quoteItem.maxLength || 600);
-        const validationMessage = typeof quoteItem.validate === 'function' ? quoteItem.validate(quoteAnswer) : null;
+        const validationMessage = validateQuoteAnswer(quoteItem, quoteAnswer);
         if (validationMessage) return { ok: false, code: 'TRADES_QUOTE_ANSWER_NEEDS_CORRECTION', message: validationMessage };
         const quoteData = { ...journey.data, [quoteItem.key]: quoteAnswer };
         const nextIndex = QUOTE_QUESTIONS.findIndex((entry, index) => {
