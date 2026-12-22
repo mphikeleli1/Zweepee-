@@ -546,6 +546,20 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               attendees: task.entities?.filter((item) => item.type === 'attendee').map((item) => item.value) || []
             });
             break;
+          case 'RECORD_LESSON':
+            commandResult = await this.recordLesson({
+              ...input, lessonId: makeId('lesson'),
+              title: entity('title') || 'Professional lesson',
+              context: entity('description') || task.evidence?.map((item) => item.text).join(' '),
+              whatWorked: entity('what_worked'),
+              whatDidNotWork: entity('what_did_not_work'),
+              lesson: entity('lesson'),
+              reuseWhen: entity('reuse_when'),
+              outcome: (entity('outcome') || 'UNSPECIFIED').toUpperCase(),
+              projectReference: entity('project_name') || null,
+              sourceReferences: task.entities?.filter((item) => item.type === 'source_ids').map((item) => item.value) || []
+            });
+            break;
           case 'ADD_KNOWLEDGE':
             commandResult = await this.addKnowledge({
               ...input, knowledgeId: makeId('knowledge'),
@@ -1148,6 +1162,27 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           !Array.isArray(actionIds) || actionIds.length > 40) return fail('PROFESSIONAL_MEETING_INVALID');
       return appendRegister({ actorId, taskId, expectedVersion, register: 'meetings',
         entry: { meetingId, title: title.trim(), heldAt, attendees, notes: notes.trim(), decisions, actionIds }, now });
+    },
+
+    async recordLesson({ actorId, taskId, expectedVersion, lessonId, title, context, whatWorked = null,
+      whatDidNotWork = null, lesson, reuseWhen = null, outcome = 'UNSPECIFIED',
+      projectReference = null, sourceReferences = [], now = Date.now() } = {}) {
+      const outcomes = ['SUCCESS', 'PARTIAL_SUCCESS', 'FAILURE', 'MIXED', 'UNSPECIFIED'];
+      const optionalText = [whatWorked, whatDidNotWork, reuseWhen, projectReference];
+      if (typeof lessonId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(lessonId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof context !== 'string' || !context.trim() || context.length > 3000 ||
+          typeof lesson !== 'string' || !lesson.trim() || lesson.length > 3000 ||
+          optionalText.some((value) => value != null && (typeof value !== 'string' || value.length > 2000)) ||
+          !outcomes.includes(outcome) || !Array.isArray(sourceReferences) || sourceReferences.length > 30) {
+        return fail('PROFESSIONAL_LESSON_INVALID');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'lessons',
+        entry: { lessonId, title: title.trim(), context: context.trim(),
+          whatWorked: whatWorked?.trim() || null, whatDidNotWork: whatDidNotWork?.trim() || null,
+          lesson: lesson.trim(), reuseWhen: reuseWhen?.trim() || null, outcome,
+          projectReference: projectReference?.trim() || null, sourceReferences,
+          provenance: 'USER_RECORDED_EXPERIENCE', verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' }, now });
     },
 
     async addKnowledge({ actorId, taskId, expectedVersion, knowledgeId, title, content, tags = [], sourceReferences = [], now = Date.now() } = {}) {
