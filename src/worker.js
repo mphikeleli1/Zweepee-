@@ -1582,6 +1582,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (env.CORE_V2_WHATSAPP_ENABLED === 'true') {
             const clientPhone = normalizeVerifiedWhatsAppSender(sender);
             if (!clientPhone || !senderLock || !inboundEventClaim?.token || !inboundMessageId ||
+                env.APP_ENV === 'preview' || env.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true' ||
                 !env.CORE_DB || !executionService ||
                 typeof env.MRAI_CLIENT_PHONE_HASH_SECRET !== 'string' ||
                 env.MRAI_CLIENT_PHONE_HASH_SECRET.length < 32) {
@@ -1652,7 +1653,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 contentType:uploaded.item.contentType,size:uploaded.item.size
               });
               if (!recorded?.ok) {
-                await clientSubmissionVault.delete(relationship.actor_id,uploaded.item.itemId);
+                try { await clientSubmissionVault.delete(relationship.actor_id,uploaded.item.itemId); } catch (_) {}
                 await transportAdapter.sendMessage(sender,{text:'I could not attach the file to the correct engagement. I have removed the unlinked upload; nothing was added to the professional inbox.'});
                 return await inboundResponse(JSON.stringify({success:true,handled:'client-document-record-failed',reason:recorded?.code}),{headers:{'Content-Type':'application/json'}});
               }
