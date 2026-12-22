@@ -31,6 +31,7 @@ export function createWhatsAppCoreBridge({ runtime, assertWriteOwnership } = {})
       mimeType = null,
       fileName = null,
       durationSeconds = null,
+      inputModality = 'TEXT',
       correlationId = null,
       validatedInterpretation = null,
       workerClaimToken = null,
@@ -40,7 +41,7 @@ export function createWhatsAppCoreBridge({ runtime, assertWriteOwnership } = {})
       const built = createWhatsAppCoreInboundEnvelope({
         provider, eventId, actorId, receivedAt,
         messageText, buttonPayload, location, mediaRef,
-        mediaKind, mimeType, fileName, durationSeconds, correlationId, authenticatedRecipientPhone
+        mediaKind, mimeType, fileName, durationSeconds, correlationId, authenticatedRecipientPhone, inputModality
       });
       if (!built.ok) return built;
 
