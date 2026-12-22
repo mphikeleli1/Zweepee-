@@ -828,13 +828,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           const packages = Array.isArray(record.workSystem?.workPackages) ? record.workSystem.workPackages : [];
           const linkedPackage = workPackageId ? packages.find((item) => item.id === workPackageId) : null;
           if (workPackageId && !linkedPackage) throw new Error('PROFESSIONAL_WORK_PACKAGE_NOT_FOUND');
+          if (!Array.isArray(record.evidenceLibrary)) record.evidenceLibrary = [];
+          if (record.evidenceLibrary.some((item) => item.evidenceId === evidenceId)) {
+            throw new Error('PROFESSIONAL_EVIDENCE_ALREADY_EXISTS');
+          }
+          if (record.evidenceLibrary.length >= 1000) throw new Error('PROFESSIONAL_EVIDENCE_LIBRARY_LIMIT_REACHED');
           const evidence = {
             evidenceId, description: description.trim(),
             ...(sourceTitle ? { sourceTitle: sourceTitle.trim() } : {}),
             ...(reference ? { reference: reference.trim() } : {}),
             provenance: 'USER_SUPPLIED_SOURCE',
             verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
-            recordedAt: now, recordedBy: actorId
+            recordedAt: now, recordedBy: actorId,
+            links: {
+              workPackageIds: linkedPackage ? [linkedPackage.id] : [],
+              productVersions: []
+            }
           };
           if (linkedPackage) {
             if (!Array.isArray(record.workPackageEvidence)) record.workPackageEvidence = [];
@@ -865,7 +874,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             };
             products.push(newProduct);
             record.workProducts = products;
+            evidence.links.productVersions.push({ productId, version: newProduct.version });
           }
+          record.evidenceLibrary.push(evidence);
           record.state = 'WORK_EVIDENCE_RECORDED';
           record.updatedAt = now;
           record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
