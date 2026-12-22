@@ -11,7 +11,7 @@ import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchK
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
   'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
-  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords'
+  'changeRequests', 'clientRecords', 'professionalReviews', 'engagementRecords', 'serviceActivities'
 ]);
 
 export function buildProfessionalOperatingDashboard(record = {}) {
@@ -28,6 +28,29 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const financialEntries = list(record.financialEntries);
   const procurementRecords = list(record.procurementRecords);
   const engagementRecords = list(record.engagementRecords);
+  const serviceActivities = list(record.serviceActivities);
+  const serviceGroups = Object.values(serviceActivities.reduce((groups, item) => {
+    const key = [item.clientReference || 'CLIENT_UNSPECIFIED',
+      item.engagementId || 'ENGAGEMENT_UNSPECIFIED',
+      item.currency || 'CURRENCY_UNSPECIFIED'].join('|');
+    groups[key] = groups[key] || { groupId: key, clientReference: item.clientReference || null,
+      engagementId: item.engagementId || null, currency: item.currency || null,
+      totalMinutes: 0, billableMinutes: 0, nonBillableMinutes: 0,
+      unclassifiedMinutes: 0, timeEntries: 0, serviceNotes: 0, deliverableUpdates: 0 };
+    const group = groups[key];
+    if (item.activityType === 'TIME_ENTRY' && Number.isFinite(item.durationMinutes)) {
+      group.totalMinutes += item.durationMinutes;
+      group.timeEntries += 1;
+      if (item.billingStatus === 'BILLABLE') group.billableMinutes += item.durationMinutes;
+      else if (item.billingStatus === 'NON_BILLABLE') group.nonBillableMinutes += item.durationMinutes;
+      else group.unclassifiedMinutes += item.durationMinutes;
+    } else if (item.activityType === 'SERVICE_NOTE') group.serviceNotes += 1;
+    else if (item.activityType === 'DELIVERABLE_PROGRESS') group.deliverableUpdates += 1;
+    return groups;
+  }, {})).map((group) => ({ ...group, hours: Number((group.totalMinutes / 60).toFixed(2)),
+    billableHours: Number((group.billableMinutes / 60).toFixed(2)),
+    nonBillableHours: Number((group.nonBillableMinutes / 60).toFixed(2)),
+    unclassifiedHours: Number((group.unclassifiedMinutes / 60).toFixed(2)) }));
   const engagementGroups = Object.values(engagementRecords.reduce((groups, item) => {
     const key = item.engagementId || item.recordId;
     groups[key] = groups[key] || { engagementId: key, records: [], deliverables: 0,
@@ -165,6 +188,22 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
       externalResourcesReserved: plan.externalResourcesReserved === true
     })),
+    serviceDelivery: {
+      activities: serviceActivities.slice(-150).map((item) => ({
+        activityId: item.activityId, activityType: item.activityType, title: item.title,
+        clientReference: item.clientReference, engagementId: item.engagementId,
+        workDate: item.workDate, durationMinutes: item.durationMinutes,
+        billingStatus: item.billingStatus, hourlyRate: item.hourlyRate,
+        currency: item.currency, deliverableReference: item.deliverableReference,
+        progressStatus: item.progressStatus, status: item.status,
+        verificationStatus: item.verificationStatus, invoiceCreated: item.invoiceCreated,
+        clientApproved: item.clientApproved, paymentReceived: item.paymentReceived
+      })),
+      summaries: serviceGroups.slice(-100),
+      controls: { activityRecords: serviceActivities.length,
+        billableTimeIsUserClassified: true, invoicesCreatedBySystem: 0,
+        clientApprovalsRecordedBySystem: 0, paymentsReceivedBySystem: 0 }
+    },
     clientEngagements: {
       records: engagementRecords.slice(-100).map((item) => ({
         recordId: item.recordId, engagementId: item.engagementId,
@@ -336,7 +375,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length, engagementRecords: engagementRecords.length, serviceActivities: serviceActivities.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
@@ -344,7 +383,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'Resource capacity and costs are user-supplied estimates and are not independently verified.',
       'Financial actuals, budgets, commitments and forecasts are user-recorded inputs, not bank- or accounting-system verified transactions.',
-      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',\n      'Client engagement records are user-supplied and unverified; mandates and variations remain drafts until separately authorised and executed.',\n      'Recorded deliverables, milestones and obligations do not prove acceptance, completion or discharge; fees are not invoices or payments.',
+      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',\n      'Client engagement records are user-supplied and unverified; mandates and variations remain drafts until separately authorised and executed.',\n      'Time and service activity are user-recorded; billable classification is not independently verified and recorded time is not an invoice.',\n      'Deliverable progress is a reported status, not proof of completion, client acceptance or payment.',\n      'Recorded deliverables, milestones and obligations do not prove acceptance, completion or discharge; fees are not invoices or payments.',
       'Approval requests, purchase-order drafts, delivery records and invoice records do not themselves grant approval, issue orders, verify receipt or pay invoices.',
       'Financial comparisons are grouped by currency, period, project and category; unlike currencies and periods are never combined.',
       'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
