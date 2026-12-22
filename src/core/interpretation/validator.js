@@ -6,7 +6,8 @@ import {
   MAX_EVIDENCE_SPANS_PER_TASK,
   MAX_MESSAGE_LENGTH,
   MAX_TASKS_PER_MESSAGE,
-  META_REQUESTS
+  META_REQUESTS,
+  PROFESSIONAL_WORK_ACTIONS
 } from './schema.js';
 
 const INTENTS = new Set(CORE_INTENTS);
@@ -141,6 +142,10 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
   for (const rawTask of input.tasks) {
     if (!isRecord(rawTask)) return failure('INVALID_TASK');
     if (!isText(rawTask.taskId, 128) || taskIds.has(rawTask.taskId)) return failure('INVALID_OR_DUPLICATE_TASK_ID');
+    if (rawTask.workAction != null &&
+        (rawTask.intent !== 'WORK_ASSISTANT' || !PROFESSIONAL_WORK_ACTIONS.includes(rawTask.workAction))) {
+      return failure('INVALID_PROFESSIONAL_WORK_ACTION');
+    }
     taskIds.add(rawTask.taskId);
     if (!INTENTS.has(rawTask.intent)) return failure('UNSUPPORTED_INTENT', rawTask.intent);
     if (!Array.isArray(rawTask.evidence) || rawTask.evidence.length < 1 || rawTask.evidence.length > MAX_EVIDENCE_SPANS_PER_TASK) {
@@ -190,6 +195,7 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
     tasks.push(Object.freeze({
       taskId: rawTask.taskId,
       intent: rawTask.intent,
+      ...(rawTask.workAction != null ? { workAction: rawTask.workAction } : {}),
       evidence: Object.freeze(rawTask.evidence.map((span) => Object.freeze({ ...span }))),
       entities: Object.freeze(entities),
       missing: Object.freeze([...rawTask.missing]),
