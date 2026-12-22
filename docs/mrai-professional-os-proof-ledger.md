@@ -519,3 +519,12 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - A client who has not linked an existing project actor resolves to their own canonical phone actor through the existing `d1WhatsAppActorLinkStore.resolveActorForInbound()` path. Their ordinary Core tasks and services remain under their own phone actor ID.
 - The professional/client relationship is a separate, scoped membership record containing the professional actor, workstream, client, engagement and phone hash. It does not convert the client into the professional actor or expose the professional's private task list.
 - Client-specific special routes use that membership record and current role to access only the exact engagement. General client requests continue through the ordinary shared Core front door under the client's own actor identity.
+
+
+## Implementation slice: scheduled WhatsApp reminder delivery
+
+- Added a durable Core-D1 reminder outbox and dispatcher, invoked by the existing five-minute Worker cron. It derives candidates only from actor-owned work records with explicit WhatsApp reminder consent.
+- Future reminders are persisted; disabled, revoked, completed, changed or no-longer-valid candidates are cancelled. Re-enabling creates new consent-versioned dedupe keys. Claims expire safely before send; once a send starts, an interrupted/uncertain result is never automatically retried.
+- Before delivery, the dispatcher re-reads the work record, verifies the same consent timestamp and candidate, resolves a verified WhatsApp recipient, acquires the sender Durable Object lock and checks ownership. It marks SENT only on provider-confirmed success.
+- Canonical phone actors can receive reminders only through a recent completed, identity-verified Green-API inbound event; linked actors use their verified actor-link recipient. No guessed phone destinations.
+- Requires Core D1 migration 0093, Worker D1 inbound identity data, `USER_PASSPORT_DO`, Core WhatsApp enabled and configured provider transport. Source only; no tests/builds, migration application or live delivery verification.
