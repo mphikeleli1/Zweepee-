@@ -50,6 +50,20 @@ export const CLICK_COLLECT_BRANDS = Object.freeze({
   cappuccinos: { name: 'Cappuccinos', aliases: ['Cappuccinos'], hosts: ['cappuccinos.co.za'], category: 'Cafe' },
 });
 
+const merchantIdentityMatches = (requested, observed) => {
+  const tokens = (value) => String(value || '').normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\\s+/)
+    .filter(Boolean);
+  const requestedTokens = [...new Set(tokens(requested))];
+  const observedTokens = new Set(tokens(observed));
+  return requestedTokens.length > 0 &&
+    requestedTokens.every(token => observedTokens.has(token));
+};
+
 const safeHttpsUrl = (value, allowedHosts) => {
   try {
     const url = new URL(String(value || ''));
@@ -493,7 +507,7 @@ export class AnyPublicBusinessAdapter {
       if (!result?.ok || !result.evidence?.collectionVisible ||
           result.evidence?.businessIdentityVisible !== true ||
           result.evidence?.businessEvidenceType !== 'PUBLIC_PAGE_TITLE_AND_BODY_MATCH' ||
-          !requestedBusiness || observedBusiness.toLowerCase() !== requestedBusiness.toLowerCase() ||
+          !merchantIdentityMatches(requestedBusiness, observedBusiness) ||
           !result.evidence?.finalUrl || !branch || !merchantLocationMatchesAddress(area, branch.address)) {
         return { available: false, code: result?.code || 'BUSINESS_OR_BRANCH_EVIDENCE_INCOMPLETE' };
       }
