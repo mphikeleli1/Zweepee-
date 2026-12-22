@@ -8,6 +8,7 @@
 import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/taskManager.js';
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
+import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
@@ -362,6 +363,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         intent: task.intent,
         sourceEvidence: task.evidence || [],
         workSystem: compiled,
+        lifecycle: buildProfessionalWorkLifecycle({
+          purpose: task.evidence?.map((item) => item.text).join(' ').slice(0, 1200) || null,
+          requirements: task.requirements || [],
+          evidence: task.evidence || [],
+          reviewRequired: Boolean(compileContext.specialistReviewRequirements?.competentProfessionalReviewRequired)
+        }, compileContext),
+        lifecycleHistory: [],
         state: compiled.status === 'SPECIALIST_WORK_DISCOVERY_REQUIRED'
           ? 'DISCOVERY_REQUIRED'
           : 'WORK_PLAN_PREPARED',
@@ -497,7 +505,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : updated;
     },
 
-    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], sourceCommandTaskId = null, now = Date.now() } = {}) {
+    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], lifecycleStageId = 'execution-support', sourceCommandTaskId = null, now = Date.now() } = {}) {
       if (typeof productId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(productId) ||
           typeof title !== 'string' || !title.trim() || title.length > 180 ||
           typeof type !== 'string' || !/^[A-Z_]{2,40}$/.test(type) ||
@@ -517,8 +525,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           if (previous.length >= 30) throw new Error('WORK_PRODUCT_VERSION_LIMIT_REACHED');
           const latest = previous[previous.length - 1];
           const version = latest ? latest.version + 1 : 1;
+          const lifecycleStage = Array.isArray(record.lifecycle?.stages)
+            ? record.lifecycle.stages.find((stage) => stage.id === lifecycleStageId) : null;
+          if (!lifecycleStage) throw new Error('PROFESSIONAL_WORK_LIFECYCLE_STAGE_NOT_FOUND');
           record.workProducts.push({
             productId, version, title: title.trim(), type,
+            lifecycleStageId,
             content: content.trim(),
             evidence: evidence.map((item) => ({
               description: item.description.trim(),
@@ -628,6 +640,32 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       return appendRegister({ actorId, taskId, expectedVersion, register: 'handovers',
         entry: { handoverId, recipient: recipient.trim(), summary: summary.trim(), openItems, risks, references,
           status: 'DRAFT' }, now });
+    },
+
+    async recordLifecycleStage({ actorId, taskId, expectedVersion, stageId, nextStatus, evidence = {}, now = Date.now() } = {}) {
+      if (typeof stageId !== 'string' || !isRecord(evidence)) return fail('PROFESSIONAL_LIFECYCLE_TRANSITION_INPUT_INVALID');
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          if (!record.lifecycle) throw new Error('PROFESSIONAL_WORK_LIFECYCLE_UNAVAILABLE');
+          const transition = transitionProfessionalWorkStage(record.lifecycle, stageId, nextStatus, evidence);
+          if (!transition.ok) throw new Error(transition.code);
+          record.lifecycle = transition.lifecycle;
+          if (!Array.isArray(record.lifecycleHistory)) record.lifecycleHistory = [];
+          if (record.lifecycleHistory.length >= 300) throw new Error('PROFESSIONAL_LIFECYCLE_HISTORY_LIMIT_REACHED');
+          record.lifecycleHistory.push({
+            stageId, previousStatus: record.lifecycle.stages.find((stage) => stage.id === stageId)?.transitionEvidence?.previousStatus || null,
+            nextStatus, evidence: { ...evidence }, recordedAt: now, recordedBy: actorId
+          });
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_WORK_LIFECYCLE_UPDATED', task: updated.task,
+            lifecycle: updated.task.preparedActionRef.lifecycle }
+        : updated;
     },
 
     async runWorkProductQualityReview({ actorId, taskId, expectedVersion, productId, requirements = {}, reviewer = null, now = Date.now() } = {}) {
