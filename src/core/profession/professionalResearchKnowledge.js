@@ -11,6 +11,8 @@ const tokens = (value) => String(value || '').toLocaleLowerCase()
 function sourceCurrentness(source, now) {
   const start = source.effectiveFrom ? Date.parse(source.effectiveFrom) : null;
   const end = source.effectiveTo ? Date.parse(source.effectiveTo) : null;
+  const publishedAt = source.publishedAt == null ? null :
+    (Number.isFinite(source.publishedAt) ? source.publishedAt : Date.parse(source.publishedAt));
   if (source.sourceStatus === 'SUPERSEDED' || source.sourceStatus === 'WITHDRAWN') {
     return { status: source.sourceStatus, reason: 'Recorded source status; not independently checked.' };
   }
@@ -23,7 +25,35 @@ function sourceCurrentness(source, now) {
   if (source.sourceStatus === 'CURRENT_CONFIRMED_BY_USER') {
     return { status: 'USER_MARKED_CURRENT_NOT_VERIFIED', reason: 'User assertion only; no independent currency check.' };
   }
+  if (Number.isFinite(publishedAt)) {
+    const ageDays = Math.max(0, Math.floor((now - publishedAt) / 86400000));
+    return { status: 'PUBLICATION_AGE_KNOWN_NOT_CURRENTNESS',
+      ageDays, reason: 'Publication age is known; later amendments or withdrawal have not been checked.' };
+  }
   return { status: 'CURRENTNESS_UNKNOWN', reason: 'No trusted currentness verification is recorded.' };
+}
+
+const AUTHORITY_SIGNALS = Object.freeze({
+  PRIMARY_LEGISLATION: { tier: 'PRIMARY_SOURCE', rank: 5 },
+  OFFICIAL_REGULATOR: { tier: 'OFFICIAL_REGULATOR', rank: 5 },
+  OFFICIAL_GOVERNMENT: { tier: 'OFFICIAL_GOVERNMENT', rank: 5 },
+  OFFICIAL_COURT: { tier: 'OFFICIAL_COURT', rank: 5 },
+  OFFICIAL_STANDARD: { tier: 'OFFICIAL_STANDARD', rank: 5 },
+  PEER_REVIEWED: { tier: 'PEER_REVIEWED_RESEARCH', rank: 4 },
+  ACADEMIC_PUBLISHER: { tier: 'ACADEMIC_PUBLISHER', rank: 3 },
+  PROFESSIONAL_BODY: { tier: 'PROFESSIONAL_BODY', rank: 3 },
+  INDUSTRY_PUBLISHER: { tier: 'INDUSTRY_PUBLISHER', rank: 2 },
+  GENERAL_WEB: { tier: 'GENERAL_WEB', rank: 1 }
+});
+
+function assessDeclaredAuthority(source) {
+  const declaredType = String(source.sourceType || '').trim().toUpperCase();
+  const signal = AUTHORITY_SIGNALS[declaredType] || null;
+  return signal
+    ? { tier: signal.tier, rank: signal.rank,
+        basis: 'Provider-declared source type; publisher identity and authority are not independently authenticated.' }
+    : { tier: 'UNASSESSED', rank: 0,
+        basis: 'No recognised authority classification was supplied; do not infer authority from title or ranking.' };
 }
 
 export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '', { now = Date.now(), limit = 12 } = {}) {
@@ -39,20 +69,45 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
       entry.jurisdiction, ...(Array.isArray(entry.tags) ? entry.tags : [])].join(' ')));
     return queryTokens.reduce((total, token) => total + (title.has(token) ? 4 : body.has(token) ? 1 : 0), 0);
   };
-  const rankedSources = sources.map((source) => ({
-    sourceId: source.sourceId, title: source.title, publisher: source.publisher || null,
-    url: source.url || null, sourceType: source.sourceType || 'UNSPECIFIED',
-    jurisdiction: source.jurisdiction || null, topic: source.topic || null,
-    publishedAt: source.publishedAt ?? null, effectiveFrom: source.effectiveFrom || null,
-    effectiveTo: source.effectiveTo || null,
-    verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
-    sourceProviderId: source.sourceProviderId || null,
-    sourceToolId: source.sourceToolId || null,
-    sourceProviderIds: Array.isArray(source.sourceProviderIds) ? source.sourceProviderIds : [],
-    sourceToolIds: Array.isArray(source.sourceToolIds) ? source.sourceToolIds : [],
-    currentness: sourceCurrentness(source, now), matchScore: score(source)
-  })).filter((item) => !queryTokens.length || item.matchScore > 0)
-    .sort((a, b) => b.matchScore - a.matchScore || (b.publishedAt || 0) - (a.publishedAt || 0))
+  const requestedJurisdiction = String(record.jurisdiction || '').trim().toLocaleLowerCase();
+  const rankedSources = sources.map((source) => {
+    const lexicalScore = score(source);
+    const sourceJurisdiction = String(source.jurisdiction || '').trim().toLocaleLowerCase();
+    const jurisdictionMatch = Boolean(requestedJurisdiction && sourceJurisdiction &&
+      (sourceJurisdiction === requestedJurisdiction ||
+       sourceJurisdiction.includes(requestedJurisdiction) ||
+       requestedJurisdiction.includes(sourceJurisdiction)));
+    const jurisdictionMismatch = Boolean(requestedJurisdiction && sourceJurisdiction && !jurisdictionMatch);
+    const authority = assessDeclaredAuthority(source);
+    const currentness = sourceCurrentness(source, now);
+    const publishedAt = source.publishedAt == null ? null :
+      (Number.isFinite(source.publishedAt) ? source.publishedAt : Date.parse(source.publishedAt));
+    const rankingReasons = [];
+    if (lexicalScore) rankingReasons.push('TEXT_RELEVANCE');
+    if (jurisdictionMatch) rankingReasons.push('JURISDICTION_MATCH');
+    if (jurisdictionMismatch) rankingReasons.push('JURISDICTION_MISMATCH_PENALTY');
+    if (authority.rank) rankingReasons.push('DECLARED_AUTHORITY_SIGNAL');
+    if (Number.isFinite(publishedAt)) rankingReasons.push('PUBLICATION_DATE_AVAILABLE');
+    return {
+      sourceId: source.sourceId, title: source.title, publisher: source.publisher || null,
+      url: source.url || null, sourceType: source.sourceType || 'UNSPECIFIED',
+      jurisdiction: source.jurisdiction || null, topic: source.topic || null,
+      publishedAt: source.publishedAt ?? null, effectiveFrom: source.effectiveFrom || null,
+      effectiveTo: source.effectiveTo || null,
+      verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
+      sourceProviderId: source.sourceProviderId || null,
+      sourceToolId: source.sourceToolId || null,
+      sourceProviderIds: Array.isArray(source.sourceProviderIds) ? source.sourceProviderIds : [],
+      sourceToolIds: Array.isArray(source.sourceToolIds) ? source.sourceToolIds : [],
+      authorityAssessment: authority, currentness, jurisdictionMatch,
+      matchScore: lexicalScore + (jurisdictionMatch ? 3 : 0) -
+        (jurisdictionMismatch ? 5 : 0) + authority.rank,
+      rankingReasons
+    };
+  }).filter((item) => !queryTokens.length || item.matchScore > 0)
+    .sort((a, b) => b.matchScore - a.matchScore ||
+      ((Number.isFinite(Date.parse(b.publishedAt)) ? Date.parse(b.publishedAt) : Number(b.publishedAt) || 0) -
+       (Number.isFinite(Date.parse(a.publishedAt)) ? Date.parse(a.publishedAt) : Number(a.publishedAt) || 0)))
     .slice(0, Math.max(1, Math.min(30, limit)));
   const rankedKnowledge = knowledge.map((item) => ({
     knowledgeId: item.knowledgeId, title: item.title, content: item.content,
@@ -68,9 +123,18 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
     ok: true, query: String(query || '').slice(0, 300),
     matchingSources: rankedSources, matchingKnowledge: rankedKnowledge,
     sourceReferenceGaps: missingReferences,
+    researchQuality: {
+      authorityClassification: 'DECLARED_SOURCE_TYPE_ONLY',
+      jurisdictionAssessment: requestedJurisdiction ? 'MATCHED_WHEN_SOURCE_JURISDICTION_IS_RECORDED' : 'NO_RECORD_JURISDICTION_FILTER',
+      conflictAssessment: 'NOT_PERFORMED_CONTENT_COMPARISON_REQUIRED',
+      currentnessAssessment: 'PUBLICATION_AGE_AND_RECORDED_EFFECTIVE_DATES_ONLY'
+    },
     limitations: [
       'Search is based on recorded text and tags, not a comprehensive web or scholarly search.',
-      'Source authenticity, authority, accuracy and currentness are not independently verified.',
+      'Authority tiers are provider-declared signals, not independent publisher or source authentication.',
+      'Jurisdiction is only compared when the work record contains an explicit jurisdiction.',
+      'Conflicting claims are not detected by comparing titles or metadata; source content must be reviewed.',
+      'Publication age and recorded effective dates do not prove that a source remains current.',
       'Do not treat a matching source or stored knowledge as a current standard or professional conclusion.'
     ]
   };
