@@ -232,9 +232,18 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           timestamp, actorId, profileVersion, reviewDecisionId).run();
         if (Number(result?.meta?.changes || 0) !== 1) {
           const existing = await db.prepare(`
-            SELECT response_id FROM core_trades_provider_evidence_responses
+            SELECT response_id,response_text,evidence_reference,profile_version,submitted_at
+            FROM core_trades_provider_evidence_responses
             WHERE actor_id=? AND review_decision_id=? LIMIT 1
           `).bind(actorId, reviewDecisionId).first();
+          if (existing && existing.profile_version === profileVersion &&
+              existing.response_text === response.trim() &&
+              (existing.evidence_reference || null) === (evidenceReference?.trim() || null)) {
+            return { ok: true, outcome: 'TRADES_PROVIDER_EVIDENCE_RESPONSE_SUBMITTED',
+              responseId: existing.response_id, submittedAt: existing.submitted_at,
+              status: 'AWAITING_INDEPENDENT_REVIEW', replay: true,
+              note: 'Your response is already recorded for the reviewer. Verification status has not changed.' };
+          }
           return existing ? fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_ALREADY_SUBMITTED')
             : fail('TRADES_PROVIDER_EVIDENCE_REQUEST_STALE');
         }
