@@ -853,6 +853,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
     async recordLifecycleStage({ actorId, taskId, expectedVersion, stageId, nextStatus, evidence = {}, now = Date.now() } = {}) {
       if (typeof stageId !== 'string' || !isRecord(evidence)) return fail('PROFESSIONAL_LIFECYCLE_TRANSITION_INPUT_INVALID');
       if (nextStatus === 'APPROVED') return fail('APPROVAL_REQUIRES_VERIFIED_AUTHORITY_PATH');
+      if (['professional-review', 'approval', 'delivery'].includes(stageId) && nextStatus === 'COMPLETED') {
+        return fail('PROTECTED_LIFECYCLE_STAGE_REQUIRES_VERIFIED_WORKFLOW');
+      }
       const updated = await updatePreparedTaskRecord(taskStore, {
         actorId, taskId, expectedVersion,
         update: (record) => {
