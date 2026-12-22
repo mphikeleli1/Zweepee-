@@ -240,6 +240,19 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'START_CLIENT_INTAKE' &&
+        result.outcome === 'PROFESSIONAL_CLIENT_INTAKE_STARTED') {
+      const client = result.result?.client || {};
+      const engagement = result.result?.engagement || {};
+      return {
+        text: 'Client intake started for ' + text(client.displayLabel, 140) +
+          '. Client reference: ' + text(client.clientRef, 100) +
+          '. Draft mandate: ' + text(engagement.title, 160) +
+          '. Consent status: ' + text(client.consentStatus || 'NOT_RECORDED', 40).toLowerCase().replace(/_/g, ' ') +
+          '. Scope and terms remain draft; no contract has been executed and no client acceptance is recorded. Tell me the next intake details or documents you need to collect.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_CLIENT_INTERACTION' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const item = (record.clientInteractions || []).slice(-1)[0];
