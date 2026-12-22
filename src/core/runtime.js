@@ -626,9 +626,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           typeof task.executionId !== 'string' || !task.executionId) {
         return { ok: false, code: 'TASK_NOT_AWAITING_APPROVAL' };
       }
-      const saved = await approvalStore.get(actorId, task.approvalId);
-      const approval = saved?.approval;
-      if (saved?.ok !== true || !approval || approval.status !== 'PENDING' ||
+      // The D1 approval store returns the decoded approval record directly,
+      // unlike manager functions that wrap records in { ok, approval }.
+      const approval = await approvalStore.get(actorId, task.approvalId);
+      if (!approval || approval.status !== 'PENDING' ||
           approval.actorId !== actorId || approval.taskId !== taskId ||
           approval.approvalId !== task.approvalId) {
         return { ok: false, code: 'TASK_APPROVAL_RECORD_MISMATCH' };
