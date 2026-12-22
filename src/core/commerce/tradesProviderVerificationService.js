@@ -169,10 +169,17 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
             authorityCredentials: JSON.parse(row.authority_credentials_json || '[]')
           });
         } catch (_) { return fail('TRADES_CREDENTIAL_VERIFICATION_UNAVAILABLE'); }
+        const declaredScopes = [row.trade, ...JSON.parse(row.specialisations_json)]
+          .map((scope) => clean(scope, 160)?.toLocaleLowerCase()).filter(Boolean);
+        const verifiedScopeMatch = Array.isArray(credential?.verifiedScopes) &&
+          credential.verifiedScopes.some((scope) => {
+            const value = clean(scope, 160)?.toLocaleLowerCase();
+            return value && declaredScopes.includes(value);
+          });
         if (!record(credential) || credential.verified !== true ||
             credential.identityVerified !== true || credential.identityAccountBindingVerified !== true ||
             credential.businessVerified !== true || credential.credentialsCurrent !== true ||
-            credential.issuerConfirmed !== true || credential.scopeMatch !== true ||
+            credential.issuerConfirmed !== true || credential.scopeMatch !== true || !verifiedScopeMatch ||
             !clean(credential.authorityId, 160) || !clean(credential.verificationRoute, 100) ||
             !clean(credential.authorityReference, 300) ||
             !Array.isArray(credential.verifiedScopes) || credential.verifiedScopes.length < 1 ||
