@@ -94,7 +94,50 @@ The runtime now exposes task-bound `prepareTaskAction`, `executeTaskAction` and 
 
 This is now a connected runtime API, but it is not yet proven end-to-end: tests/builds remain unrun, the WhatsApp inbound conversation does not yet expose an approval UI/structured approval callback that invokes these task methods, and no live Core DB or provider credentials have been provisioned for this branch. These remain launch gates.
 
+A Core `BUTTON` modality adapter now recognizes only the versioned opaque reference `core:v1:approve:<approvalId>`. It resolves the approval using the authenticated actor ID, loads the task ID and execution ID only from Core-owned records, checks the task/approval/action binding, rechecks sender ownership, and delegates to the existing task execution or recovery methods. It supports the exact consumed-approval crash window without creating a second approval mechanism. Unit tests cover actor scoping, injected task IDs, mismatched bindings, consumed-approval recovery and sender-fence loss. This adapter is registered only when a non-preview Core runtime is composed with an execution service. It is not yet wired into the Worker's authenticated webhook path: the current Worker Core handoff remains preview-only and does not pass structured button events into this runtime. User-facing outbound result delivery/retry also remains a separate launch gate.
+
 The provider transport already normalizes WhatsApp button/list replies into Core `BUTTON` envelopes, and the typed coordinator deliberately rejects them with `INBOUND_MODALITY_ADAPTER_UNAVAILABLE` unless a deterministic `BUTTON` modality adapter is explicitly registered. The current Worker preview handoff registers an empty modality-adapter map and is text-only; it does not route button callbacks to Core. The Worker also does not currently compose a non-preview Core runtime with a configured execution service. Therefore no WhatsApp approval callback can currently invoke `executeTaskAction`, and no button ID is treated as approval by fallback. The required next integration is a dedicated, authenticated BUTTON adapter that resolves an opaque, one-time approval reference from the actor-owned task record, verifies exact task/approval/execution bindings, invokes `executeTaskAction`, and returns a bounded result. The button ID must not itself supply trusted actor, task, payload hash or execution data.
+
+## Production gates
+The shared lifecycle is not itself a live provider integration. Each provider still requires credentials, OAuth scope review, rate-limit handling, reconciliation/webhooks, durable Cloudflare storage, audit retention, sandbox tests and end-to-end WhatsApp tests. Do not advertise a provider as connected until those gates pass.
+
+
+## Implemented foundation (December 2026)
+
+- Shared execution state machine and connector registry.
+- Durable Cloudflare D1 execution store with atomic state compare-and-set.
+- Google Workspace OAuth linking initiated from WhatsApp using `CONNECT GOOGLE` or `CONNECT MY PERSONAL GMAIL`.
+- Google account status available through `GOOGLE STATUS` or `MY CONNECTED ACCOUNTS`.
+- OAuth state is single-use, expires after ten minutes, and is tied to the WhatsApp sender identity.
+- Google refresh/access tokens are AES-GCM encrypted in D1.
+- Google Workspace adapter supports approved Gmail send, Calendar event creation, Google Docs creation and Drive file creation, each with provider-side verification.
+- WhatsApp execution runtime registers the Google adapter only when all required Google OAuth secrets exist.
+
+The production deployment workflow applies D1 migrations before deploying. Migration
+`0013_universal_execution_google.sql` creates the execution, OAuth-state and account
+tables. Google OAuth still requires the four Worker secrets documented in
+`google-workspace-connector.md` and a matching Google Cloud OAuth redirect URI.
+
+
+## WhatsApp Workspace actions and data protection
+
+- Calendar event creation and Google Docs creation now have guided WhatsApp collection flows.
+- Both flows show the exact event/document preview and require an explicit YES before execution.
+- Calendar date/time input requires an explicit ISO-8601 timestamp with timezone; end must be after start.
+- The durable D1 execution store encrypts previews, operations, submissions and evidence using AES-GCM.
+- A separate `EXECUTION_DATA_ENCRYPTION_KEY` is required before the execution service is enabled. It must be stored as a Cloudflare Worker secret and must not be committed to source control.
+- Google Calendar verification reads the event back from the same calendar used for creation.
+
+
+## Crash-safe recovery leases
+
+Migration `0054_execution_recovery_leases.sql` adds the recovery token and expiry
+columns to `mrai_executions`. Recovery claims use a single conditional D1 UPDATE,
+not a read-then-write sequence. Finalisation and release both require the exact
+claim token. An expired claim can be reclaimed; a worker whose lease was replaced
+cannot change the execution. Recovery is unavailable on stores that do not
+implement all three lease operations.
+, and the typed coordinator deliberately rejects them with `INBOUND_MODALITY_ADAPTER_UNAVAILABLE` unless a deterministic `BUTTON` modality adapter is explicitly registered. The current Worker preview handoff registers an empty modality-adapter map and is text-only; it does not route button callbacks to Core. The Worker also does not currently compose a non-preview Core runtime with a configured execution service. Therefore no WhatsApp approval callback can currently invoke `executeTaskAction`, and no button ID is treated as approval by fallback. The required next integration is a dedicated, authenticated BUTTON adapter that resolves an opaque, one-time approval reference from the actor-owned task record, verifies exact task/approval/execution bindings, invokes `executeTaskAction`, and returns a bounded result. The button ID must not itself supply trusted actor, task, payload hash or execution data.
 
 ## Production gates
 The shared lifecycle is not itself a live provider integration. Each provider still requires credentials, OAuth scope review, rate-limit handling, reconciliation/webhooks, durable Cloudflare storage, audit retention, sandbox tests and end-to-end WhatsApp tests. Do not advertise a provider as connected until those gates pass.
