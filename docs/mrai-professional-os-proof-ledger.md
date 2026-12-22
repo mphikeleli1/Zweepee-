@@ -464,3 +464,10 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - A second specialisation for an existing profession updates that profession's profile rather than creating a duplicate. A different profession is stored separately and does not silently replace the currently selected profile. The first profile is activated automatically; later switches require an explicit named request.
 - The existing persistent D1 profile service is injected into the professional adapter. The profile command itself is recorded as an actor-owned Core task receipt.
 - Source only: migration 0091 must be applied to Core D1; no tests/builds, merge or deployment.
+
+## Implementation slice: natural-language shared-room distribution
+
+- Added `SEND_CLIENT_ROOM_INVITATION` as an explicit WORK_ASSISTANT action. It resolves one consented client and one exact engagement; it never broadcasts across clients.
+- The authenticated bridge lists only that engagement's active members and sends each member an individual single-use room grant through the existing WhatsApp transport. Member phone numbers are decrypted server-side only for delivery; they are not returned in member listings or professional responses.
+- Every link is read-only and scoped to the same engagement's CLIENT_VISIBLE items. Delivery requires provider confirmation; uncertain/failed grants are revoked. Partial team delivery is reported with delivered/failed counts rather than claiming all members received it.
+- Requires `MRAI_PUBLIC_BASE_URL` HTTPS configuration, Worker D1 migrations 0088/0089/0090/0092 and configured WhatsApp transport. Source only; no tests/builds, migrations applied, merge or deployment.
