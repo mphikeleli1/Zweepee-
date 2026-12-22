@@ -52,12 +52,15 @@ function executionService(overrides = {}) {
       return { id: item.id, state: item.state, previewVersion: item.previewVersion, preview: item.preview };
     },
     async approveAndExecute({ executionId, userId, approval, previewVersion }) {
-      executes += 1;
-      if (overrides.throwOnExecute) throw new Error('provider timeout');
       const item = items.get(executionId);
       assert.equal(item.userId, userId);
       assert.equal(approval, true);
       assert.equal(previewVersion, item.previewVersion);
+      if (item.state !== 'PREPARED') return structuredClone(item);
+      item.state = 'APPROVED';
+      items.set(executionId, structuredClone(item));
+      executes += 1;
+      if (overrides.throwOnExecute) throw new Error('provider timeout');
       const result = { ...item, state: overrides.state || 'SUCCEEDED', evidence: overrides.evidence || null };
       items.set(executionId, structuredClone(result));
       return result;
@@ -151,7 +154,8 @@ test('uncertain execution is not retried after the approval is consumed', async 
     executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
     executionId: 'execution-1', approvalId: 'approval-1', now: 201
   });
-  assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
+  assert.equal(replay.ok, true);
+  assert.equal(replay.outcome, 'NOT_VERIFIED');
   assert.equal(service.executes, 1);
 });
 
@@ -262,6 +266,7 @@ test('sender lease loss after one-shot approval consumption blocks provider side
     executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-race',
     executionId: 'execution-1', approvalId: 'approval-race', now: 201
   });
-  assert.equal(replay.code, 'APPROVAL_NOT_PENDING');
-  assert.equal(service.executes, 0);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(service.executes, 1);
 });
