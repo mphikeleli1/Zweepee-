@@ -1933,6 +1933,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           sourceType: typeof item.sourceType === 'string' ? item.sourceType.slice(0, 80) : 'EXTERNAL_SEARCH_RESULT',
           jurisdiction: typeof item.jurisdiction === 'string' ? item.jurisdiction.slice(0, 120) : null,
           topic: typeof item.topic === 'string' ? item.topic.slice(0, 240) : query.trim(),
+          sourceProviderId: item.sourceProviderId || null,
+          sourceToolId: item.sourceToolId || null,
+          sourceProviderIds: Array.isArray(item.sourceProviderIds) ? item.sourceProviderIds : [],
+          sourceToolIds: Array.isArray(item.sourceToolIds) ? item.sourceToolIds : [],
           notes: [item.snippet, item.abstract].filter((value) => typeof value === 'string' && value.trim())
             .join('\\n\\n').slice(0, 8000) || null,
           now
@@ -2595,6 +2599,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     async addResearchSource({ actorId, taskId, expectedVersion, sourceId, title, publisher = null, url = null,
       publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null,
       jurisdiction = null, topic = null, effectiveFrom = null, effectiveTo = null,
+      sourceProviderId = null, sourceToolId = null, sourceProviderIds = [], sourceToolIds = [],
       sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
       const validDate = (value) => value == null || (typeof value === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
@@ -2607,6 +2612,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           typeof sourceType !== 'string' || sourceType.length > 80 ||
           (jurisdiction != null && (typeof jurisdiction !== 'string' || jurisdiction.length > 120)) ||
           (topic != null && (typeof topic !== 'string' || topic.length > 240)) ||
+          [sourceProviderId, sourceToolId].some((value) => value != null &&
+            (typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value))) ||
+          !Array.isArray(sourceProviderIds) || sourceProviderIds.length > 20 ||
+          sourceProviderIds.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value)) ||
+          !Array.isArray(sourceToolIds) || sourceToolIds.length > 20 ||
+          sourceToolIds.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value)) ||
           !validDate(effectiveFrom) || !validDate(effectiveTo) ||
           (effectiveFrom && effectiveTo && Date.parse(effectiveFrom) > Date.parse(effectiveTo)) ||
           !['STATUS_UNKNOWN', 'CURRENT_CONFIRMED_BY_USER', 'SUPERSEDED', 'WITHDRAWN'].includes(sourceStatus)) {
@@ -2615,6 +2626,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return appendRegister({ actorId, taskId, expectedVersion, register: 'researchSources',
         entry: { sourceId, title: title.trim(), publisher, url, publishedAt, accessedAt, sourceType,
           jurisdiction, topic, effectiveFrom, effectiveTo, sourceStatus,
+          sourceProviderId, sourceToolId, sourceProviderIds: [...new Set(sourceProviderIds)],
+          sourceToolIds: [...new Set(sourceToolIds)],
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
     },
 
