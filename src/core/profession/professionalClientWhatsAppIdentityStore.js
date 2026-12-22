@@ -240,7 +240,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       if (!PHONE.test(phone) || !PROVIDERS.has(provider) ||
           typeof messageId !== 'string' || !messageId.trim() || messageId.length > 256 ||
           typeof processingToken !== 'string' || processingToken.length < 16 ||
-          processingToken.length > 256 || !validId(clientRef) || !validId(engagementId) ||
+          processingToken.length > 256 || !validId(actorId) || !validId(workTaskId) || !validId(clientRef) || !validId(engagementId) ||
           !allowedPermissions.has(permission) || !validTime(at)) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_MEMBER_ACTION_INPUT_INVALID' };
       }
