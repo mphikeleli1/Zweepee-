@@ -2476,7 +2476,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     async recordResource({ actorId, taskId, expectedVersion, resourceId, name, resourceType = 'OTHER',
       capacity = null, allocated = null, unit = null, period = null, cost = null,
       currency = null, notes = null, projectReference = null, relatedReference = null,
-      role = null, responsibility = null, assignmentStatus = null, now = Date.now() } = {}) {
+      role = null, responsibility = null, assignmentStatus = null, assignmentType = null, now = Date.now() } = {}) {
       const numeric = (value) => value == null || value === '' ? null :
         (typeof value === 'number' ? value : Number(value));
       const cap = numeric(capacity), used = numeric(allocated), amount = numeric(cost);
@@ -2492,10 +2492,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           (currency != null && (typeof currency !== 'string' || currency.length > 8)) ||
           (notes != null && (typeof notes !== 'string' || notes.length > 2000)) ||
           (projectReference != null && (typeof projectReference !== 'string' || projectReference.length > 180)) ||
-          (relatedReference != null && (typeof relatedReference !== 'string' || projectReference.length > 180)) ||
+          (relatedReference != null && (typeof relatedReference !== 'string' || relatedReference.length > 180)) ||
           (role != null && (typeof role !== 'string' || !role.trim() || role.length > 120)) ||
           (responsibility != null && (typeof responsibility !== 'string' || !responsibility.trim() || responsibility.length > 1000)) ||
-          (assignmentStatus != null && !['ASSIGNED','RELEASED'].includes(assignmentStatus))) {
+          (assignmentStatus != null && !['ASSIGNED','RELEASED'].includes(assignmentStatus)) ||
+          (assignmentType != null && !['EMPLOYEE','SUBCONTRACTOR','SELF'].includes(assignmentType))) {
         return fail('PROFESSIONAL_RESOURCE_INVALID');
       }
       return appendRegister({ actorId, taskId, expectedVersion, register: 'resources',
@@ -2505,7 +2506,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           projectReference: projectReference?.trim() || null,
           relatedReference: relatedReference?.trim() || null,
           role: role?.trim() || null, responsibility: responsibility?.trim() || null,
-          assignmentStatus: assignmentStatus || null,
+          assignmentStatus: assignmentStatus || null, assignmentType: assignmentType || null,
           capacityStatus: cap == null || used == null ? 'INSUFFICIENT_DATA' :
             (used > cap ? 'OVER_ALLOCATED' : 'WITHIN_RECORDED_CAPACITY'),
           provenance: 'USER_SUPPLIED_RESOURCE_ESTIMATE',
