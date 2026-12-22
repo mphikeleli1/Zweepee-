@@ -351,7 +351,24 @@ export function createPublicClickCollectTaskAdapter({
       if (!operation.ok) return fail(operation.code, { operation: operation.operation });
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (found.task.status === 'PREPARED') return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: found.task, replay: true };
+      if (found.task.status === 'PREPARED') {
+        const preparedDiscovery = found.task.preparedActionRef?.kind === 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL'
+          ? found.task.preparedActionRef.discovery : null;
+        if (preparedDiscovery) {
+          const basketJourney = await startBasketSelectionJourney({
+            actorId, task: found.task, discovery: preparedDiscovery, now
+          });
+          if (!basketJourney.ok) return { ...basketJourney, task: found.task, retrySafe: true };
+          return {
+            ok: true, outcome: 'MERCHANT_CATALOGUE_READY_FOR_BASKET',
+            task: found.task, discovery: preparedDiscovery,
+            basketJourney: basketJourney.journey, question: basketJourney.question,
+            catalogueCount: basketJourney.catalogueCount, replay: true,
+            orderSubmissionEnabled: false
+          };
+        }
+        return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: found.task, replay: true };
+      }
       if (found.task.status === 'WAITING_FOR_USER_INPUT') {
         const resumed = await getJourney(journeyStore, actorId, 'public-click-collect-' + task.taskId);
         return resumed.ok
