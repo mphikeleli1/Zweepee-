@@ -1918,10 +1918,10 @@ const worker = {
         // Explicit preview-only Core cutover probe. Production cannot enter this
         // branch: both environment markers are mandatory, and any failure stops
         // here rather than falling through to a legacy handler.
-        if (env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
+        if (env?.APP_ENV === 'preview' &&
+            env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
             !buttonPayload && !locationObj && incomingForIntent.length > 0) {
-          const previewSafe = env?.APP_ENV === 'preview' &&
-            env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true';
+          const previewSafe = env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true';
           if (!previewSafe) {
             if (inboundEventClaim?.token && inboundMessageId) {
               await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
