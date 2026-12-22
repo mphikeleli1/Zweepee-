@@ -248,13 +248,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             commandResult = await this.recordChangeRequest({
               ...input, changeId: makeId('change'),
               description: entity('description') || task.evidence?.map((item) => item.text).join(' '),
-              reason: entity('reason') || 'Reason not yet supplied'
+              reason: entity('reason')
             });
             break;
           case 'RECORD_CLIENT_CONTEXT':
             commandResult = await this.recordClientContext({
               ...input, clientRef: entity('client_reference') || makeId('client'),
-              displayLabel: entity('title') || entity('recipient') || 'Client',
+              displayLabel: entity('title') || entity('recipient'),
               consentStatus: (entity('consent_status') || 'NOT_RECORDED').toUpperCase(),
               notes: entity('notes')
             });
