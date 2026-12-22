@@ -50,7 +50,7 @@ import { createProfessionalNativeTools } from './profession/professionalNativeTo
 import { createProfessionalExternalToolGateway } from './profession/professionalExternalToolGateway.js';
 import { createProfessionalToolRegistry } from './profession/professionalToolRegistry.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -200,7 +200,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     };
   };
   const professionalWork = createProfessionalWorkTaskAdapter({
-    taskStore, nativeTools: professionalNativeTools, searchProfessionalResearch
+    taskStore, nativeTools: professionalNativeTools, searchProfessionalResearch,
+    professionalVaultStore, authorizeProfessionalVaultAccess
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
@@ -940,6 +941,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     activateProfessionalProfile(input) {
       if (!professionalProfiles) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' });
       return professionalProfiles.activate(input);
+    },
+    uploadProfessionalVaultDocument(input) {
+      return professionalWork.uploadProfessionalVaultDocument(input);
+    },
+    listProfessionalVaultDocuments(input) {
+      return professionalWork.listProfessionalVaultDocuments(input);
+    },
+    getProfessionalVaultDocument(input) {
+      return professionalWork.getProfessionalVaultDocument(input);
     },
     saveProfessionalWorkProduct(input) {
       return professionalWork.saveWorkProduct(input);
