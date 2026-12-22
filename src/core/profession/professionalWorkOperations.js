@@ -9,7 +9,7 @@ const list = (v, max = 50) => Array.isArray(v) ? v.filter(isRecord).slice(-max) 
 import { buildProfessionalResearchKnowledgeBrief } from './professionalResearchKnowledge.js';
 
 export const PROFESSIONAL_OPERATING_REGISTERS = Object.freeze([
-  'projects', 'plans', 'actions', 'financialEntries', 'decisions', 'meetings', 'knowledge', 'lessons',
+  'projects', 'plans', 'actions', 'financialEntries', 'procurementRecords', 'decisions', 'meetings', 'knowledge', 'lessons',
   'researchSources', 'resources', 'handovers', 'qualityReviews', 'practiceOperations',
   'changeRequests', 'clientRecords', 'professionalReviews'
 ]);
@@ -26,6 +26,36 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const sources = list(record.researchSources);
   const resources = list(record.resources);
   const financialEntries = list(record.financialEntries);
+  const procurementRecords = list(record.procurementRecords);
+  const procurementGroups = Object.values(procurementRecords.reduce((groups, item) => {
+    const key = item.procurementId || item.recordId;
+    groups[key] = groups[key] || { procurementId: key, records: [], suppliers: [], quotationCount: 0,
+      approvalRequests: 0, purchaseOrderDrafts: 0, deliveryRecords: 0, invoiceRecords: 0 };
+    const group = groups[key];
+    group.records.push(item);
+    if (item.supplier && !group.suppliers.includes(item.supplier)) group.suppliers.push(item.supplier);
+    if (item.procurementType === 'QUOTATION') group.quotationCount += 1;
+    if (item.procurementType === 'APPROVAL_REQUEST') group.approvalRequests += 1;
+    if (item.procurementType === 'PURCHASE_ORDER_DRAFT') group.purchaseOrderDrafts += 1;
+    if (item.procurementType === 'DELIVERY_RECORD') group.deliveryRecords += 1;
+    if (item.procurementType === 'INVOICE_RECORD') group.invoiceRecords += 1;
+    return groups;
+  }, {})).map((group) => {
+    const quotes = group.records.filter((item) => item.procurementType === 'QUOTATION' &&
+      Number.isFinite(item.amount) && item.currency);
+    const sameScope = quotes.length > 1 && new Set(quotes.map((item) =>
+      [item.currency, item.scopeReference || 'SCOPE_UNSPECIFIED', item.quantity ?? 'QTY_UNSPECIFIED', item.unit || 'UNIT_UNSPECIFIED'].join('|'))).size === 1;
+    return {
+      procurementId: group.procurementId, suppliers: group.suppliers,
+      quotationCount: group.quotationCount, approvalRequests: group.approvalRequests,
+      purchaseOrderDrafts: group.purchaseOrderDrafts, deliveryRecords: group.deliveryRecords,
+      invoiceRecords: group.invoiceRecords,
+      comparableQuotes: sameScope ? quotes.map((item) => ({ supplier: item.supplier,
+        amount: item.amount, currency: item.currency, quantity: item.quantity, unit: item.unit })) : [],
+      quoteComparisonStatus: sameScope ? 'SAME_SCOPE_QUOTES_AVAILABLE' :
+        (quotes.length ? 'NOT_COMPARABLE_SCOPE_OR_CURRENCY_MISMATCH' : 'NO_PRICED_QUOTES')
+    };
+  });
   const financialGroups = Object.values(financialEntries.reduce((groups, entry) => {
     const key = [entry.currency, entry.period || 'PERIOD_UNSPECIFIED',
       entry.projectReference || 'PROJECT_UNSPECIFIED', entry.category || 'CATEGORY_UNSPECIFIED'].join('|');
@@ -108,6 +138,24 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       approvalStatus: plan.approvalStatus || 'NOT_APPROVED',
       externalResourcesReserved: plan.externalResourcesReserved === true
     })),
+    procurement: {
+      records: procurementRecords.slice(-100).map((item) => ({
+        recordId: item.recordId, procurementId: item.procurementId,
+        procurementType: item.procurementType, title: item.title, supplier: item.supplier,
+        amount: item.amount, currency: item.currency, quantity: item.quantity, unit: item.unit,
+        scopeReference: item.scopeReference, relatedReference: item.relatedReference,
+        status: item.status, verificationStatus: item.verificationStatus,
+        approvalGranted: item.approvalGranted, purchaseOrderIssued: item.purchaseOrderIssued,
+        deliveryVerified: item.deliveryVerified, invoicePaid: item.invoicePaid
+      })),
+      workflows: procurementGroups.slice(-50),
+      controls: {
+        records: procurementRecords.length,
+        approvalsGrantedBySystem: 0,
+        purchaseOrdersIssuedBySystem: 0,
+        paymentsMadeBySystem: 0
+      }
+    },
     financialControl: {
       entries: financialEntries.slice(-100).map((entry) => ({
         entryId: entry.entryId, entryType: entry.entryType, description: entry.description,
@@ -244,7 +292,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length, financialEntries: financialEntries.length, procurementRecords: procurementRecords.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
@@ -252,6 +300,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       'Owner workload is a count of assigned open actions, not a measure of available capacity.',
       'Resource capacity and costs are user-supplied estimates and are not independently verified.',
       'Financial actuals, budgets, commitments and forecasts are user-recorded inputs, not bank- or accounting-system verified transactions.',
+      'Procurement records are user-supplied and unverified; quotations are compared only when scope, currency, quantity and unit match.',
+      'Approval requests, purchase-order drafts, delivery records and invoice records do not themselves grant approval, issue orders, verify receipt or pay invoices.',
       'Financial comparisons are grouped by currency, period, project and category; unlike currencies and periods are never combined.',
       'Capacity comparisons combine only matching resource names, periods and units; missing capacity is never treated as zero.',
       'A source is not verified merely because it is recorded.',
