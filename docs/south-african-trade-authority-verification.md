@@ -231,3 +231,9 @@ Crew shift cancellation is also recorded append-only in the same resource regist
 ## Individual crew work allocation
 
 A provider can allocate a specific work item to the person already assigned to an exact active crew shift on a booked job. The allocation is stored in the existing Professional Work actions register, linked to the Trades job, crew assignment and shift. A job-specific summary reads those work items. The due time is the recorded end of the selected shift. Allocations are internal open work items only: no crew member is notified, asked to accept, or marked as having completed the work. They do not replace the shift plan, customer appointment, or job progress/completion evidence.
+
+## Trades customer invoice drafts and payment tracking
+
+Trades customer billing reuses the Professional Work billing register. A provider can record an unissued invoice draft linked to the exact job, with an explicitly supplied amount, currency and due date. The amount is not inferred from the accepted quote and tax is not calculated or validated. A user-reported payment receipt can be linked to the exact saved invoice reference, subject to matching currency and preventing reported receipts from exceeding the invoice amount. A job billing summary shows invoice drafts, reported receipts and an indicative user-reported balance.
+
+These are private records only. mrAI does not issue or send invoices, collect or process payments, reconcile bank transactions, confirm cleared funds, validate tax/VAT, or certify an amount as legally due. The summary does not establish an accounting balance. All values remain user-entered and unverified.
