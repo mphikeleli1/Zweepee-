@@ -122,6 +122,20 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       return { ok: true, item: { itemId, ...metadata } };
     },
 
+    async getMetadata(ownerActorId, itemId) {
+      const owner = cleanActor(ownerActorId);
+      const id = typeof itemId === 'string' ? itemId.trim().slice(0, 180) : '';
+      if (!owner || !id) return null;
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
+      const row = await db.prepare(
+        'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND item_id = ? LIMIT 1'
+      ).bind(ownerKey, id).first();
+      if (!row) return null;
+      const key = await deriveKey(encryptionSecret);
+      const metadata = await decryptMetadata(row.metadata_ciphertext, key, owner, id);
+      return { item: { itemId: id, ...metadata } };
+    },
+
     async get(ownerActorId, itemId) {
       const owner = cleanActor(ownerActorId);
       const id = typeof itemId === 'string' ? itemId.trim().slice(0, 180) : '';
