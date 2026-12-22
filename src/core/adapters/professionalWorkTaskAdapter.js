@@ -5,7 +5,7 @@
  * professional work-system record. It is preparation only: it cannot execute
  * external actions, approve work, or produce regulated professional sign-off.
  */
-import { getTask, transitionTask } from '../tasks/taskManager.js';
+import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/taskManager.js';
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
@@ -84,8 +84,82 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : fail('PROFESSIONAL_WORK_RECORD_PERSISTENCE_PENDING', { reason: saved.code, retrySafe: true });
     },
 
-    async advance() {
-      return fail('PROFESSIONAL_WORK_ADVANCE_REQUIRES_A_DEFINED_WORKFLOW');
+    async list({ actorId, includeClosed = false } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim()) return fail('INVALID_TASK_ACTOR');
+      if (typeof taskStore.listByActor !== 'function') return fail('TASK_LIST_UNAVAILABLE');
+      try {
+        const tasks = await taskStore.listByActor(actorId);
+        const work = tasks.filter((item) =>
+          item.capabilityId === this.capabilityId &&
+          item.intent === 'WORK_ASSISTANT' &&
+          item.preparedActionRef?.kind === 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' &&
+          (includeClosed || !['COMPLETED', 'FAILED', 'CANCELLED'].includes(item.status))
+        );
+        return { ok: true, outcome: 'PROFESSIONAL_WORK_LISTED', tasks: work };
+      } catch (_) {
+        return fail('PROFESSIONAL_WORK_LIST_UNAVAILABLE', { retrySafe: true });
+      }
+    },
+
+    async resume({ actorId, taskId } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      return {
+        ok: true,
+        outcome: 'PROFESSIONAL_WORK_RESUMED',
+        task: found.task,
+        workRecord: found.task.preparedActionRef,
+        nextStep: found.task.preparedActionRef.workSystem?.workPackages?.find((item) =>
+          !['COMPLETED', 'APPROVED'].includes(item.status)
+        ) || null
+      };
+    },
+
+    async advance({ actorId, taskId, expectedVersion, workPackageId, note, evidence, now = Date.now() } = {}) {
+      if (typeof note !== 'string' || !note.trim() || note.length > 2000) {
+        return fail('PROFESSIONAL_WORK_PROGRESS_NOTE_REQUIRED');
+      }
+      if (typeof workPackageId !== 'string' || !/^work-\\d{3}$/.test(workPackageId)) {
+        return fail('PROFESSIONAL_WORK_PACKAGE_ID_INVALID');
+      }
+      if (evidence != null && (!isRecord(evidence) ||
+          typeof evidence.description !== 'string' || !evidence.description.trim() ||
+          evidence.description.length > 1000 ||
+          (evidence.reference != null && (typeof evidence.reference !== 'string' || evidence.reference.length > 500)))) {
+        return fail('PROFESSIONAL_WORK_EVIDENCE_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const packages = record.workSystem?.workPackages;
+          if (!Array.isArray(packages)) throw new Error('WORK_PACKAGES_UNAVAILABLE');
+          const index = packages.findIndex((item) => item.id === workPackageId);
+          if (index < 0) throw new Error('WORK_PACKAGE_NOT_FOUND');
+          const current = packages[index];
+          if (['APPROVED', 'COMPLETED'].includes(current.status)) throw new Error('WORK_PACKAGE_ALREADY_CLOSED');
+          packages[index] = {
+            ...current,
+            status: 'IN_PROGRESS',
+            progressNotes: [...(current.progressNotes || []), {
+              text: note.trim(), recordedAt: now
+            }],
+            evidence: evidence
+              ? [...(current.evidence || []), { ...evidence, recordedAt: now }]
+              : current.evidence || []
+          };
+          record.state = 'WORK_IN_PROGRESS';
+          record.updatedAt = now;
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_WORK_PROGRESS_RECORDED', task: updated.task, workRecord: updated.task.preparedActionRef }
+        : updated;
     },
 
     async reconcile({ actorId, taskId } = {}) {
