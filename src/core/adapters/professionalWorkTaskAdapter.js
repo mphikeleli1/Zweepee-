@@ -2867,11 +2867,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         },now });
     },
 
-    async recordClientMessageFromMember({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, messageText, now = Date.now() } = {}) {
+    async recordClientMessageFromMember({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, messageText, interactionType = 'CLIENT_MESSAGE', now = Date.now() } = {}) {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
           !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
           !/^[a-f0-9]{64}$/.test(memberId || '') ||
           !['CLIENT_LEAD','CONTRIBUTOR','CLIENT_DECISION_MAKER'].includes(memberRole) ||
+          !['CLIENT_MESSAGE','APPOINTMENT_REQUEST'].includes(interactionType) ||
           !['GREEN_API','META_WEBHOOK'].includes(provider) ||
           typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
           typeof messageText !== 'string' || !messageText.trim() || messageText.length > 5000) {
@@ -2896,8 +2897,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         entry:{
           interactionId:'clientmsg-' + stableMessageId,
           clientReference:clientRef,engagementId,
-          interactionType:'CLIENT_MESSAGE',channel:'WHATSAPP',direction:'INBOUND',
-          summary:messageText.trim(),status:'RECEIVED',
+          interactionType,channel:'WHATSAPP',direction:'INBOUND',
+          summary:messageText.trim(),status:interactionType === 'APPOINTMENT_REQUEST' ? 'REQUESTED' : 'RECEIVED',
           senderMemberId:memberId,senderRole:memberRole,
           provider,inboundMessageId,
           consentStatus:'VERIFIED_CLIENT_WHATSAPP_RELATIONSHIP'
