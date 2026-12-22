@@ -208,6 +208,15 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'EXPORT_WORK_PRODUCT_TO_VAULT' &&
+        result.result?.outcome === 'PROFESSIONAL_WORK_PRODUCT_EXPORTED_TO_VAULT') {
+      const item = result.result.item || {};
+      return {
+        text: 'Your work-product draft has been exported to your encrypted private Vault. File reference: ' +
+          text(item.itemId, 120) + '. The saved file remains a draft; it has not been approved, signed or issued.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'LINK_VAULT_DOCUMENT' && result.result?.task) {
       const records = result.result.task.preparedActionRef?.documentRecords || [];
       const item = records.slice(-1)[0] || {};
