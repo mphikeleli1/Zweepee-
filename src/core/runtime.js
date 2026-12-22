@@ -18,7 +18,7 @@ import { prepareCoreAction, executeCoreAction } from './execution/executionGatew
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
-import { createFoodDeliveryPreparationTaskAdapter, resolveFoodDeliveryPreparationAnswerSchema } from './adapters/foodDeliveryPreparationTaskAdapter.js';
+
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
@@ -92,11 +92,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
-  const publicFoodDiscovery = createFoodDeliveryPreparationTaskAdapter({
-    taskStore, journeyStore, commerceDb: env?.DB, env
-  });
-  const publicRetailDiscovery = createPublicClickCollectTaskAdapter({
-    taskStore, journeyStore, env, capabilityId: 'commerce.retail', supportedIntents: ['RETAIL_SHOPPING']
+  const publicMerchantDelivery = createPublicClickCollectTaskAdapter({
+    taskStore, journeyStore, env, commerceDb: env?.DB,
+    capabilityId: 'commerce.retail',
+    capabilityIds: ['commerce.food', 'commerce.retail'],
+    supportedIntents: ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
@@ -116,15 +116,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const taskAdapterMap = {
     'employment.candidate': employment,
     'employment.cv': employment,
-    'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery,
+    'commerce.food': publicMerchantDelivery,
+    'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
     'services.sa_administration': saServicePreparation
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
-    'commerce.food': publicFoodDiscovery,
-    'commerce.retail': publicRetailDiscovery,
+    'commerce.food': publicMerchantDelivery,
+    'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
     'services.sa_administration': saServicePreparation
   };
@@ -693,7 +693,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveFoodDeliveryPreparationAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
