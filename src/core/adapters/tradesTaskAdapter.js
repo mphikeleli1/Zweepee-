@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -407,7 +407,43 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               work.task.status !== 'PREPARED' ||
               work.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
               work.task.preparedActionRef?.actorId !== actorId) return fail('TRADES_PROCUREMENT_WORKSTREAM_NOT_OWNED');
-          if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
+          if (task.intent === 'TRADES_JOB_ASSIGN_CREW') {
+            if (!professionalWork || typeof professionalWork.recordResource !== 'function') return fail('TRADES_PROFESSIONAL_RESOURCE_REGISTER_NOT_CONFIGURED');
+            const memberName = readEntity(task, ['resource_name', 'team_member', 'subcontractor', 'person_name', 'title']);
+            const role = readEntity(task, ['team_role', 'role']);
+            const responsibility = readEntityValues(task, ['responsibility', 'description', 'notes'], 1200);
+            const assignmentType = (readEntity(task, ['assignment_type', 'worker_type']) || 'EMPLOYEE').toUpperCase();
+            if (!memberName || !role || !['EMPLOYEE','SUBCONTRACTOR','SELF'].includes(assignmentType)) {
+              return { ok: false, code: 'TRADES_CREW_ASSIGNMENT_DETAILS_REQUIRED',
+                message: 'Please provide the crew member or subcontractor name, their job role and whether they are an employee, subcontractor or yourself. Nothing has been assigned.' };
+            }
+            const assignmentId = 'trades-crew-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const record = await professionalWork.recordResource({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              resourceId: assignmentId, name: memberName, resourceType: 'PERSON',
+              projectReference: jobId, relatedReference: jobId, role, responsibility,
+              assignmentStatus: 'ASSIGNED', assignmentType,
+              notes: 'Private internal crew allocation for Trades job ' + jobId +
+                '. No invitation, subcontract, external contact or payment was created.'
+            });
+            if (!record.ok) return record;
+            result = { ok: true, assignment: record.entry, jobId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+            message = 'Recorded ' + memberName + ' as ' + role + ' on job ' + jobId +
+              (responsibility ? '. Responsibility: ' + responsibility : '') +
+              '. This is an internal assignment only; no invitation or subcontract was sent.';
+            preparedActionRef = { kind: 'TRADES_JOB_CREW_ASSIGNED', jobId, assignmentId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_CREW_SUMMARY') {
+            const crew = Array.isArray(work.task.preparedActionRef.resources)
+              ? work.task.preparedActionRef.resources.filter((item) => item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED')
+              : [];
+            result = { ok: true, jobId, crew, count: crew.length, verificationStatus: 'USER_REPORTED_NOT_INDEPENDENTLY_VERIFIED', externalActionsPerformed: false };
+            message = crew.length
+              ? 'Crew recorded for job ' + jobId + ': ' + crew.map((item) => item.name + ' — ' + (item.role || item.resourceType) +
+                  ' (' + (item.assignmentType || 'TYPE_NOT_RECORDED') + ')' + (item.responsibility ? '; ' + item.responsibility : '')).join('; ') +
+                '. These are provider-entered internal assignments, not verified attendance or accepted subcontract agreements.'
+              : 'No crew assignments are recorded for job ' + jobId + '.';
+            preparedActionRef = { kind: 'TRADES_JOB_CREW_SUMMARY', jobId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
             if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
             const workDate = readEntity(task, ['work_date', 'date']);
             const minutesText = readEntity(task, ['duration_minutes']);
