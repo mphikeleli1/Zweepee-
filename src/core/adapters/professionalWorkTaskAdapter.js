@@ -232,12 +232,15 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             ? 'PROFESSIONAL_REMINDERS_ENABLED'
             : action === 'DISABLE_REMINDERS'
               ? 'PROFESSIONAL_REMINDERS_DISABLED' : 'PROFESSIONAL_REMINDER_PLAN_READY',
-          preference, reminderPlan, deliveryStatus: 'NOT_SCHEDULED',
+          preference, reminderPlan,
+          deliveryStatus: action === 'ENABLE_REMINDERS'
+            ? 'AWAITING_SCHEDULED_DISPATCH'
+            : action === 'DISABLE_REMINDERS' ? 'DISABLED' : 'PLAN_ONLY',
           message: action === 'ENABLE_REMINDERS'
-            ? 'WhatsApp reminder preference saved. Automatic delivery is not yet connected.'
+            ? 'Your WhatsApp reminder preference is saved. If Core reminder delivery is enabled, the scheduled dispatcher will check eligible reminders. Nothing is reported as sent until WhatsApp confirms it.'
             : action === 'DISABLE_REMINDERS'
-              ? 'WhatsApp reminders disabled. No future reminder candidates will be planned.'
-              : 'Here is the current reminder plan. These are candidates, not scheduled messages.',
+              ? 'WhatsApp reminders disabled. Future reminder candidates will be cancelled by the dispatcher.'
+              : 'Here is the current reminder plan. These are candidates; the dispatcher has not confirmed that messages are scheduled or sent.',
           task: receipt.task
         };
       }
