@@ -202,8 +202,8 @@ export function renderWhatsAppCoreOutcome(result) {
         text: items.length
           ? 'Your private Vault contains ' + items.length + ' document(s):\\n' +
             items.map((item, index) => (index + 1) + '. ' + text(item.fileName, 160) +
-              ' — ' + text(item.category, 40) + ' — reference ' + text(item.itemId, 100)).join('\\n') +
-            '\\n\\nThese files remain private. Ask me to link a document to a professional work record by its reference.'
+              ' — ' + text(item.category, 40) + ' — reference ' + text(item.itemId, 100)).join('\n') +
+            '\n\nThese files remain private. Ask me to link a document to a professional work record by its reference.'
           : 'Your private Vault is empty. Send me a PDF, DOC or DOCX document to store it securely.',
         handled: true, outcome, retrySafe: false
       };
@@ -341,7 +341,7 @@ export function renderWhatsAppCoreOutcome(result) {
           (source.url ? ' (' + text(source.url, 240) + ')' : ''));
       }
       lines.push('These are unverified source leads. Check the original publications, authority, relevance and currentness before relying on them.');
-      return { text: lines.join('\\n').slice(0, 1400), handled: true, outcome, retrySafe: false };
+      return { text: lines.join('\n').slice(0, 1400), handled: true, outcome, retrySafe: false };
     }
     if (result.command === 'REQUEST_PROFESSIONAL_REVIEW' && result.result?.reviewRequest) {
       const request = result.result.reviewRequest;
@@ -362,7 +362,7 @@ export function renderWhatsAppCoreOutcome(result) {
         lines.push((item.severity === 'BLOCKER' ? 'Missing: ' : 'Check: ') + text(item.detail, 180));
       }
       lines.push('This is a structural check only, not professional certification or sign-off.');
-      return { text: lines.join('\\n').slice(0, 1200), handled: true, outcome, retrySafe: false };
+      return { text: lines.join('\n').slice(0, 1200), handled: true, outcome, retrySafe: false };
     }
     if (result.command === 'RECORD_LIFECYCLE_STAGE' && result.result?.stage) {
       const stage = result.result.stage;
