@@ -114,12 +114,15 @@ export function createTradesAuthorityVerificationProvider({
       }
       if (!record(credential) || credential.verified !== true ||
           credential.credentialsCurrent !== true ||
+          credential.issuerConfirmed !== true || credential.scopeMatch !== true ||
+          !Number.isFinite(credential.checkedAt) || credential.checkedAt > now() ||
           credential.providerActorId !== providerActorId ||
           credential.profileVersion !== profileVersion ||
           credential.authorityId !== authority.authority.id ||
           !Array.isArray(credential.evidenceReferences) || credential.evidenceReferences.length === 0 ||
           credential.evidenceReferences.some((ref) => !clean(ref, 300)) ||
-          !clean(credential.attestationId) || !Number.isFinite(credential.validUntil) ||
+          !clean(credential.attestationId) || !clean(credential.authorityReference, 300) ||
+          !Number.isFinite(credential.validUntil) ||
           credential.validUntil <= now()) {
         return fail('TRADE_CREDENTIAL_NOT_CURRENT_OR_NOT_AUTHORITY_CONFIRMED', {
           authorityId: authority.authority.id
@@ -138,6 +141,9 @@ export function createTradesAuthorityVerificationProvider({
           accountBindingAttestationId: binding.attestationId,
           businessAttestationId: business.attestationId,
           credentialAttestationId: credential.attestationId,
+          authorityReference: credential.authorityReference,
+          authorityCheckedAt: credential.checkedAt,
+          verifiedScopes: credential.verifiedScopes || [],
           evidenceReferences: [
             identity.evidenceReference,
             business.evidenceReference,
