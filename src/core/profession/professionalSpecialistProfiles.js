@@ -110,11 +110,156 @@ const ENGINEERING = [
     evidence:['occupancy and operating schedules','weather and design conditions','utility capacity and tariffs','architectural and structural models','equipment performance data','commissioning and seasonal test results'],
     risks:['inadequate ventilation or thermal comfort','fire and smoke-control interface failure','water hygiene and leakage','electrical and mechanical hazards','poor access for maintenance']
   }
+,
+  {
+    id:'registered-nurse', domainId:'health-wellness', aliases:['nurse','registered nurse','nursing'],
+    knowledge:['patient assessment and observations','care planning and nursing interventions','medication administration within authorised scope','infection prevention and control','clinical documentation and handover','patient education and escalation'],
+    workflows:['confirm patient identity, consent and care setting','review current care plan, allergies and relevant history','record observations using approved equipment and methods','identify deterioration and escalate through clinical protocol','deliver only interventions within competence and authorisation','document care, response and outstanding risks','handover using structured clinical communication'],
+    deliverables:['nursing assessment','care plan','observation chart','medication administration record','wound or procedure record','handover note','incident and escalation record'],
+    evidence:['patient record and current orders','measured observations with date and time','allergy and medication reconciliation','approved clinical protocols','consent and escalation documentation'],
+    risks:['missed clinical deterioration','medication error','infection transmission','patient identification failure','practice outside authorised scope']
+  },
+  {
+    id:'medical-practitioner', domainId:'health-wellness', aliases:['doctor','medical doctor','physician','medical practitioner'],
+    knowledge:['history taking and clinical examination','differential diagnosis and diagnostic reasoning','investigation selection and interpretation','treatment planning and shared decisions','referral and continuity of care','clinical risk, consent and record keeping'],
+    workflows:['establish presenting concern, urgency and patient context','obtain relevant history and examination findings','identify red flags and arrange urgent care where indicated','form and document differential considerations','select investigations based on clinical judgement','discuss options, uncertainty and consent with patient','document plan and follow-up or referral','review response and update plan'],
+    deliverables:['clinical consultation note','differential and assessment record','investigation request','treatment plan','referral letter','follow-up and safety-net instructions'],
+    evidence:['patient-reported history','verified examination and investigation results','medication and allergy history','current clinical guidance and local protocols','patient preferences and consent'],
+    risks:['missed emergency','diagnostic anchoring','unsafe prescribing','inadequate consent','confidentiality breach']
+  },
+  {
+    id:'pharmacist', domainId:'health-wellness', aliases:['pharmacist','pharmacy'],
+    knowledge:['prescription and legality checks','medication reconciliation','dose, formulation and interaction review','dispensing and supply controls','patient counselling','pharmacovigilance and stock governance'],
+    workflows:['confirm patient and prescription details','check legal validity and prescriber authority','review allergies, interactions, dose and duplication','resolve discrepancies with prescriber before supply','dispense and label under applicable requirements','counsel patient and confirm understanding','record supply, intervention and adverse-event concerns'],
+    deliverables:['dispensing record','medication review','prescription intervention note','patient counselling record','stock and controlled-item reconciliation'],
+    evidence:['valid prescription and prescriber details','patient medication and allergy record','authoritative product information','current local medicines rules','dispensing and batch records'],
+    risks:['wrong medicine or dose','interaction or contraindication','controlled medicine diversion','cold-chain failure','inadequate patient counselling']
+  },
+  {
+    id:'chartered-accountant', domainId:'finance-accounting-insurance', aliases:['chartered accountant','accountant','professional accountant'],
+    knowledge:['financial reporting framework','general ledger and reconciliations','revenue, expense, asset and liability recognition','consolidation and disclosures','internal controls and audit evidence','tax and statutory reporting interfaces'],
+    workflows:['confirm entity, reporting period and engagement scope','obtain trial balance and supporting schedules','reconcile material balances to source evidence','assess accounting treatment against applicable framework','prepare journals and adjustments for review','draft financial statements and disclosures','complete review, sign-off and filing steps under authority','retain workpapers and resolve post-close queries'],
+    deliverables:['financial statements','lead schedules and reconciliations','journal adjustment pack','accounting position paper','management accounts','close checklist and audit file'],
+    evidence:['general ledger and trial balance','bank and third-party confirmations','contracts and invoices','asset and inventory registers','accounting policies and framework','review notes and approval trail'],
+    risks:['material misstatement','unsupported journal','management override','inadequate audit trail','incorrect framework or period']
+  },
+  {
+    id:'external-auditor', domainId:'finance-accounting-insurance', aliases:['auditor','external auditor','internal auditor'],
+    knowledge:['audit planning and materiality','risk assessment and assertions','control design and operating effectiveness','sampling and substantive procedures','sufficiency and appropriateness of evidence','findings, reporting and independence'],
+    workflows:['confirm engagement, independence and reporting framework','understand entity and assess material risks','set materiality and audit response','design tests linked to assertions and risks','obtain and evaluate evidence with provenance','investigate exceptions and contradictory evidence','review completion and subsequent events','prepare findings and report through authorised sign-off'],
+    deliverables:['audit strategy and plan','risk and control matrix','test workpapers','sampling schedules','findings and management letter','completion memorandum','audit report draft'],
+    evidence:['source documents and confirmations','system-generated reports and reliability checks','control walkthroughs and test results','sampling rationale','management representations','review and independence records'],
+    risks:['insufficient evidence','management bias or override','independence conflict','undetected fraud or error','unsupported audit opinion']
+  },
+  {
+    id:'tax-practitioner', domainId:'finance-accounting-insurance', aliases:['tax practitioner','tax accountant','tax consultant'],
+    knowledge:['taxpayer and transaction classification','taxable income and deduction rules','VAT or sales tax treatment','withholding and payroll taxes','returns, assessments and objections','record retention and tax authority processes'],
+    workflows:['confirm taxpayer, tax type, period and mandate','collect source records and reconcile to accounts','identify transactions and applicable tax treatment','verify current rules and official guidance for jurisdiction','prepare calculations and return draft','surface assumptions, elections and uncertain positions','obtain taxpayer review and explicit filing approval','file only through authorised route and track acknowledgement'],
+    deliverables:['tax computation','return draft','supporting schedules','reconciliation','objection or response pack','tax calendar and evidence register'],
+    evidence:['source invoices and statements','payroll and asset records','tax registrations and prior assessments','current official tax law and guidance','taxpayer declarations and approval'],
+    risks:['wrong jurisdiction or tax period','unsupported deduction or declaration','missed filing/payment deadline','unauthorised filing','penalties and interest']
+  },
+  {
+    id:'attorney', domainId:'legal-compliance', aliases:['attorney','lawyer','legal practitioner'],
+    knowledge:['client intake and mandate','jurisdiction, causes of action and remedies','procedural rules and limitation periods','evidence and litigation strategy','contracts and legal drafting','professional conduct and confidentiality'],
+    workflows:['identify client, parties, jurisdiction and matter type','confirm mandate, authority and conflict checks','build chronology from source evidence','identify procedural dates from verified current rules','research primary law and relevant authorities','prepare advice or document draft for responsible practitioner','obtain client instructions and review','file, serve or communicate only with explicit authority','track court or matter milestones and obligations'],
+    deliverables:['matter opening record','legal chronology','research memorandum','pleadings or contract draft','client advice record','court deadline tracker','matter closure and cost record'],
+    evidence:['client instructions and mandate','original documents and metadata','verified court rules and legislation','case law and source citations','filing receipts and correspondence'],
+    risks:['missed limitation or court deadline','conflict of interest','privilege or confidentiality breach','unauthorised legal service','incorrect or outdated legal source']
+  },
+  {
+    id:'compliance-officer', domainId:'legal-compliance', aliases:['compliance officer','compliance manager','regulatory compliance'],
+    knowledge:['obligation identification and applicability','control design and mapping','regulatory horizon scanning','testing and monitoring','breach assessment and remediation','governance reporting and evidence retention'],
+    workflows:['identify entity, activities, products and jurisdictions','maintain authoritative obligation register','map obligations to accountable owners and controls','assess control design and evidence of operation','monitor changes, incidents and overdue actions','triage potential breaches and preserve evidence','coordinate remediation and escalation','report status and retain approval trail'],
+    deliverables:['compliance universe','obligation and control matrix','monitoring plan','breach assessment','remediation tracker','regulatory report','board compliance dashboard'],
+    evidence:['current legislation and regulator notices','entity activity and licence scope','policies and procedures','control test evidence','incident and remediation records','accountable owner attestations'],
+    risks:['missed regulatory change','false assurance','late breach escalation','incomplete evidence','conflict between jurisdictions']
+  },
+  {
+    id:'software-engineer', domainId:'technology-digital', aliases:['software engineer','software developer','programmer'],
+    knowledge:['requirements and domain modelling','application architecture and APIs','data persistence and migration','secure coding and threat modelling','automated testing and code review','deployment, observability and incident response'],
+    workflows:['clarify user outcome and acceptance criteria','inspect repository, runtime and existing conventions','map affected components, data and integrations','propose minimal design and identify risks','implement isolated changes with reviewable commits','add tests for behaviour, failure and regression','review security, privacy and migration impact','deploy only through approved release process','monitor, document and support rollback'],
+    deliverables:['requirements and technical design','architecture decision record','source changes','unit and integration tests','migration and rollback plan','release notes','runbook and incident record'],
+    evidence:['repository revision and file paths','reproduction steps and logs','API contracts and data schemas','test results and coverage','dependency and security reports','deployment approval and rollback evidence'],
+    risks:['data loss','security vulnerability','breaking change','unreviewed dependency','unsafe production deployment']
+  },
+  {
+    id:'cybersecurity-specialist', domainId:'technology-digital', aliases:['cybersecurity specialist','security engineer','information security analyst'],
+    knowledge:['asset and threat modelling','identity and access management','vulnerability assessment','security architecture and hardening','detection and incident response','privacy and evidence handling','security assurance and remediation'],
+    workflows:['confirm written scope and authorised assets','inventory systems, identities and trust boundaries','identify threats and assess risk','perform only authorised checks within agreed limits','validate findings and preserve evidence safely','prioritise remediation by impact and exploitability','coordinate change approval and retesting','document residual risk and incident lessons'],
+    deliverables:['asset and threat register','security assessment','vulnerability report','remediation plan','incident timeline','access review','security control evidence pack'],
+    evidence:['written authorisation and scope','asset inventory and configuration','logs and timestamps','validated vulnerability evidence','control and remediation records','chain of custody where required'],
+    risks:['testing beyond authorisation','service disruption','credential or personal-data exposure','false positive or unsupported severity','evidence tampering']
+  },
+  {
+    id:'teacher', domainId:'employment-careers-education', aliases:['teacher','school teacher','educator'],
+    knowledge:['curriculum interpretation and learning outcomes','lesson sequencing and pedagogy','inclusive and differentiated learning','assessment design and feedback','learner progress and intervention','safeguarding and classroom management'],
+    workflows:['confirm grade, subject, curriculum and learner needs','identify prior knowledge and learning outcomes','design lesson sequence and accessible materials','prepare formative and summative assessment','teach and capture learner evidence','analyse progress and misconceptions','adapt instruction with documented rationale','communicate with guardians through authorised channels'],
+    deliverables:['annual and term plan','lesson plan','learning materials','assessment rubric','marking and feedback record','learner progress report','intervention and support plan'],
+    evidence:['curriculum and school policy','learner work and assessment results','accommodation needs shared lawfully','attendance and progress records','guardian and support-team communications'],
+    risks:['child safeguarding failure','unfair assessment','learner-data disclosure','inaccessible instruction','unsupported claims about learner ability']
+  },
+  {
+    id:'school-admissions-administrator', domainId:'employment-careers-education', aliases:['school admissions administrator','school administrator','admissions officer'],
+    knowledge:['admissions criteria and application windows','catchment and placement rules','document and identity verification','capacity and waiting-list management','guardian consent and learner privacy','appeals and placement communication'],
+    workflows:['identify learner, guardian and target school year','confirm guardian authority and application jurisdiction','retrieve current official admissions criteria and dates','capture application information and required evidence','check completeness and flag missing items','prepare application for guardian review','submit only after explicit guardian approval via authorised portal','record reference, status, requests and deadlines','support correction, appeal or placement follow-up'],
+    deliverables:['admissions checklist','application draft','supporting-document register','submission reference log','placement and waiting-list tracker','appeal pack'],
+    evidence:['guardian identity and authority','learner details and prior school record','official criteria and application dates','proof of residence where required','portal receipt and correspondence'],
+    risks:['missed admissions window','incorrect learner information','unauthorised guardian action','exposure of child records','invented or outdated placement criteria']
+  },
+  {
+    id:'geologist', domainId:'science-earth-research', aliases:['geologist','geology'],
+    knowledge:['field mapping and structural geology','stratigraphy and lithology','sampling and analytical methods','geological modelling and resource estimation interfaces','geohazards and hydrogeology interfaces','uncertainty and data provenance'],
+    workflows:['define geological question, scale and intended decision','compile maps, historical records and remote data','plan safe fieldwork and representative sampling','record location, orientation, lithology and observations','validate laboratory results and quality controls','interpret structure, sequence and geological model','document uncertainty and alternative interpretations','peer review and archive datasets and samples'],
+    deliverables:['field mapping record','geological log','sampling plan and register','geological sections and maps','3D geological model','technical interpretation report','data and sample archive'],
+    evidence:['coordinate reference and survey accuracy','field notes and photographs','sample identifiers and chain of custody','laboratory certificates and QA/QC','model version and assumptions','prior boreholes and mapping sources'],
+    risks:['unsafe field conditions','sample contamination or mislabelling','overconfident interpretation','spatial data errors','unreported model uncertainty']
+  },
+  {
+    id:'data-scientist', domainId:'science-earth-research', aliases:['data scientist','data science'],
+    knowledge:['problem framing and target definition','data sourcing and lineage','statistical inference and experimental design','feature engineering and model evaluation','bias, fairness and uncertainty','deployment monitoring and reproducibility'],
+    workflows:['define decision, users and measurable success','identify lawful data sources and permitted use','profile data quality, coverage and leakage','establish baseline and evaluation design','build reproducible analysis or model','evaluate performance, bias and uncertainty','present limitations and human review needs','deploy only through authorised governance','monitor drift and document model changes'],
+    deliverables:['data inventory and dictionary','analysis plan','reproducible notebook or pipeline','model card and evaluation report','dashboard or decision support','monitoring and drift report'],
+    evidence:['data lineage and consent or lawful basis','sampling and missingness analysis','versioned code and datasets','evaluation split and metrics','bias and uncertainty analysis','deployment and monitoring logs'],
+    risks:['privacy breach','data leakage','biased or misleading model','unsupported causal claims','unmonitored drift']
+  },
+  {
+    id:'electrician', domainId:'construction-trades-artisans', aliases:['electrician','electrical contractor','electrical artisan'],
+    knowledge:['installation methods and wiring systems','circuit design and protection','earthing and bonding','testing and inspection','isolation and safe work practices','certification and defect rectification'],
+    workflows:['confirm customer authority, site and installation scope','inspect supply, existing installation and hazards','identify applicable rules and required competent person','prepare quote and method for approval','isolate and prove dead using approved procedure','install or repair to verified design and product instructions','test continuity, insulation, polarity and protective measures as applicable','record results and arrange authorised certification','handover instructions and outstanding defects'],
+    deliverables:['site assessment','quotation and scope','circuit schedule','test results','defect report','completion and certification records where authorised'],
+    evidence:['supply characteristics','installation condition and circuit details','test instrument calibration','product ratings and instructions','applicable local electrical requirements','competent person and approval records'],
+    risks:['electric shock and arc flash','fire from poor connections','unsafe isolation','unqualified certification','concealed installation defects']
+  },
+  {
+    id:'plumber', domainId:'construction-trades-artisans', aliases:['plumber','plumbing contractor','plumbing artisan'],
+    knowledge:['water distribution and pressure','sanitary drainage and venting','hot water systems','pipe materials and joining','leak detection and testing','backflow and water hygiene','installation and maintenance standards'],
+    workflows:['confirm site, customer request and water system','inspect supply, drainage and access conditions','identify contamination, pressure and structural risks','prepare scope, materials and quote for approval','isolate relevant services safely','repair or install using compatible materials and methods','pressure or leak test and inspect drainage function','record work, defects and compliance evidence','handover maintenance and shut-off information'],
+    deliverables:['plumbing inspection','materials and fixture schedule','quote and work order','test and commissioning record','leak or defect report','maintenance and handover record'],
+    evidence:['pipe material, size and system layout','pressure and flow measurements','fixture and appliance specifications','photographs and inspection notes','test results and applicable local requirements'],
+    risks:['water contamination','flooding and property damage','hot-water scalding','cross-connection and backflow','concealed leaks']
+  },
+  {
+    id:'logistics-manager', domainId:'transport-travel-logistics', aliases:['logistics manager','supply chain manager','logistics planner'],
+    knowledge:['demand and inventory planning','transport mode and route selection','warehouse and fulfilment operations','carrier procurement and service levels','customs and trade documentation','cost-to-serve and performance analysis'],
+    workflows:['confirm shipment demand, service level and constraints','validate origin, destination, cargo and dates','compare capacity, mode, route, cost and risk','check carrier capability and required documentation','prepare booking and dispatch plan for approval','track milestones and exceptions','reconcile proof of delivery, costs and claims','analyse service performance and corrective actions'],
+    deliverables:['shipment plan','transport booking','load and route plan','carrier scorecard','customs document checklist','proof-of-delivery register','cost and service report'],
+    evidence:['shipment dimensions and commodity details','carrier rates and capacity source','route and border restrictions','customs and permit requirements','tracking events and delivery proof'],
+    risks:['cargo loss or damage','unlicensed carrier','border delay or non-compliance','unsafe loading','uncontrolled freight cost']
+  },
+  {
+    id:'farmer', domainId:'agriculture-food-environment', aliases:['farmer','farm manager','agricultural producer'],
+    knowledge:['farm enterprise and seasonal planning','soil fertility and crop or livestock production','water and irrigation management','input procurement and safe use','biosecurity and animal welfare','harvest, storage and traceability','farm economics and market access'],
+    workflows:['identify farm, enterprise, location and production goal','review seasonal conditions, soil, water and historical results','plan crop or livestock activities and resource needs','check input suitability, label directions and professional advice','schedule labour, equipment and critical operations','monitor production, pests, disease and welfare','record treatments, inputs, harvest and traceability','review yield, quality, costs and next-season changes'],
+    deliverables:['farm production plan','field or herd register','input and treatment log','irrigation schedule','biosecurity plan','harvest and traceability record','enterprise budget and yield report'],
+    evidence:['field boundaries and soil tests','weather and water availability','seed, breed and input specifications','treatment and withdrawal records where relevant','production and market records','current agricultural authority guidance'],
+    risks:['unsafe pesticide or veterinary use','animal welfare breach','biosecurity event','water stress and soil degradation','food safety and traceability failure']
+  }
 ];
 
 export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
   ...item,
-  domainId:'engineering-built-environment',
+  domainId:item.domainId || 'engineering-built-environment',
   depthDimensions:['discipline knowledge','specialist workflow','discipline deliverables','tools and methods','evidence inputs','hazards and controls','interfaces and review'],
   contextOnly:true,
   executionAuthority:'NONE',
