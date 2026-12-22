@@ -100,6 +100,7 @@ The Core 2.0 `education.applications` adapter now contains a preparation journey
 - Other provinces, grades and academic years remain preparation-only until their current provincial rules and windows are verified.
 
 Current Gauteng late-window source: South African Government News Agency, 18 December 2026, https://www.sanews.gov.za/south-africa/gauteng-opens-late-applications-2027-grade-1-and-8-placements. Official portal: https://www.gdeadmissions.gov.za/. The portal itself remains the authority for live school availability and the final submission process.
+The GDE portal also exposes an official Explore Schools/feeder-zone tool and admissions-phase calendar. mrAI links parents to those tools; it does not collect a full home address or claim to reproduce feeder-zone results. National Department of Basic Education pages provide provincial department contacts, district-office contacts and baseline school-admissions guidance. These are official handoff sources, not a live national school inventory API.
 
 This is not yet a live school directory, school-capacity lookup, document vault workflow, GDE login, application submission or placement-status integration. The adapter never claims a school is available or an application has been submitted.
 
