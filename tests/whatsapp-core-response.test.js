@@ -97,3 +97,22 @@ test('renders reminder revocation without claiming queued deliveries were cancel
   assert.match(reply.text, /switched off/);
   assert.match(reply.text, /cannot be confirmed or cancelled/);
 });
+
+
+test('confirms dictated voice note capture without claiming human verification or execution', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true, command: 'CAPTURE_VOICE_NOTE', outcome: 'PROFESSIONAL_VOICE_NOTE_RECORDED',
+    result: {
+      task: { preparedActionRef: { voiceNotes: [{
+        transcript: 'Client approved the revised site visit date.',
+        clientReference: 'client-acme',
+        projectReference: 'project-site-1',
+        transcriptionStatus: 'NOT_HUMAN_VERIFIED'
+      }] } }
+    }
+  });
+  assert.match(reply.text, /Voice note saved/);
+  assert.match(reply.text, /client-acme/);
+  assert.match(reply.text, /project-site-1/);
+  assert.match(reply.text, /not a verified instruction or completed action/);
+});
