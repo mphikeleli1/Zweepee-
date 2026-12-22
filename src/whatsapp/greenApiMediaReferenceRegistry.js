@@ -48,6 +48,7 @@ async function readBytesLimited(response, maxBytes) {
 }
 
 function trustedMediaUrl(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 4096) return null;
   let url;
   try { url = new URL(value); } catch { return null; }
   const host = url.hostname.toLowerCase();
@@ -64,7 +65,7 @@ export function createGreenApiMediaReferenceRegistry({ fetchImpl = globalThis.fe
   const references = new Map();
 
   function register({ provider, eventId, url, fileName = '' } = {}) {
-    if (provider !== 'GREEN_API' || typeof eventId !== 'string' || !eventId.trim() ||
+    if (provider !== 'GREEN_API' || typeof eventId !== 'string' || !eventId.trim() || eventId.length > 256 ||
         typeof fileName !== 'string' || fileName.length > 256) return null;
     const parsed = trustedMediaUrl(url);
     if (!parsed) return null;
