@@ -621,6 +621,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesProviderVerification.review(input);
     },
+    withdrawTradesProviderListingConsent(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesProviderStore.withdrawPublicListingConsent(input.actorId);
+    },
     taskStore,
     eventStore,
     approvalStore,
