@@ -133,7 +133,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
     capabilityId: 'commerce.trades',
     supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE']),
 
-    async start({ actorId, task, professionalWorkContext = null, now = Date.now() } = {}) {
+    async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
           task.capabilityId !== this.capabilityId || !this.supportedIntents.includes(task.intent)) {
         return fail('INVALID_TRADES_TASK');
@@ -161,8 +161,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
             : fail('TRADES_QUOTE_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
         }
         const entity = (names) => readEntity(task, names);
+        const inputModality = inboundPayload?.inputModality === 'VOICE_TRANSCRIPT' ||
+          professionalWorkContext?.inputModality === 'VOICE_TRANSCRIPT' ||
+          professionalWorkContext?.context?.inputModality === 'VOICE_TRANSCRIPT'
+          ? 'VOICE_TRANSCRIPT' : 'TEXT';
         const data = {
-          adapter: ADAPTER, mode: 'QUOTE',
+          adapter: ADAPTER, mode: 'QUOTE', inputModality,
           trade: entity(['trade']),
           business: entity(['business', 'business_name']),
           vat: entity(['vat']),
@@ -202,7 +206,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
           : fail('TRADES_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
 
-      const inputModality = professionalWorkContext?.inputModality === 'VOICE_TRANSCRIPT'
+      const inputModality = inboundPayload?.inputModality === 'VOICE_TRANSCRIPT' ||
+        professionalWorkContext?.inputModality === 'VOICE_TRANSCRIPT' ||
+        professionalWorkContext?.context?.inputModality === 'VOICE_TRANSCRIPT'
         ? 'VOICE_TRANSCRIPT' : 'TEXT';
       const data = {
         adapter: ADAPTER,
@@ -253,7 +259,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         location: clean(data.location, 160), quoteDraft: quote,
         quoteStatus: 'DRAFT_NOT_SENT', approvalStatus: 'NOT_REQUESTED',
         externalActionsPerformed: false, customerContacted: false,
-        source: 'CORE_TRADES_ADAPTER_REUSING_EXISTING_QUOTE_RULEBOOK'
+        source: 'CORE_TRADES_ADAPTER_REUSING_EXISTING_QUOTE_RULEBOOK',
+        inputModality: data.inputModality || 'TEXT'
       };
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version,
