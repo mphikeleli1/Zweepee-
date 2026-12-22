@@ -64,6 +64,7 @@ const parseProviderList = (value) => clean(value, 600).split(/[,;\\n]+/)
 const QUESTION_ORDER = Object.freeze([
   { key: 'service', text: 'What work do you need done? Please describe the problem or job.', maxLength: 600 },
   { key: 'trade', text: 'Which trade is needed, if you know? For example plumber, electrician, builder, solar technician or handyman. You can say “not sure”.', maxLength: 120 },
+  { key: 'specialisation', text: 'Is there a particular specialisation needed, such as geyser repair, solar installation, blocked drains or gate motors? If you are unsure, say “not sure”.', maxLength: 160 },
   { key: 'location', text: 'Which suburb or town is the job in? You can share the street address later with the selected tradesperson.', maxLength: 240 },
   { key: 'urgency', text: 'How urgent is it: emergency, today, this week, or flexible?', maxLength: 80 }
 ]);
@@ -112,18 +113,22 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
   async function prepare(actorId, task, data, now) {
     const service = clean(data.service);
     const trade = clean(data.trade, 120);
+    const specialisation = clean(data.specialisation, 160);
     const location = clean(data.location);
     const urgency = clean(data.urgency, 80);
     if (!service || !location || !urgency) return fail('TRADES_INTAKE_REQUIRED_FIELDS_MISSING');
-    const matches = providerStore && trade && !/^not sure$/i.test(trade)
-      ? await providerStore.listVerified({ trade, location, limit: 10 })
+    const searchableTrade = trade && !/^not sure$/i.test(trade) ? trade : '';
+    const searchableSpecialisation = specialisation && !/^not sure$/i.test(specialisation) ? specialisation : '';
+    const matches = providerStore && (searchableTrade || searchableSpecialisation)
+      ? await providerStore.listVerified({ trade: searchableTrade, specialisation: searchableSpecialisation, location, limit: 10 })
       : { ok: true, providers: [] };
     const brief = {
       kind: 'TRADES_SERVICE_REQUEST',
       requestId: 'trades-' + task.taskId,
       customerActorId: actorId,
       service,
-      trade: trade && !/^not sure$/i.test(trade) ? trade : null,
+      trade: searchableTrade || null,
+      specialisation: searchableSpecialisation || null,
       location,
       urgency,
       budget: clean(data.budget, 80) || null,
@@ -148,7 +153,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       nextStatus: 'PREPARED',
       patch: {
         preparedActionRef: brief,
-        confirmedInputs: Object.entries({ service, trade, location, urgency, budget: brief.budget })
+        confirmedInputs: Object.entries({ service, trade, specialisation, location, urgency, budget: brief.budget })
           .filter(([, value]) => value != null && value !== '')
           .map(([key, value]) => ({ key, value }))
       }
@@ -487,6 +492,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         inputModality,
         service: readEntity(task, ['service', 'problem', 'job_description']),
         trade: readEntity(task, ['trade']),
+        specialisation: readEntity(task, ['specialisation', 'specialization', 'service_type']),
         location: readEntity(task, ['location', 'suburb', 'town']),
         urgency: readEntity(task, ['urgency']),
         budget: readEntity(task, ['budget'])
