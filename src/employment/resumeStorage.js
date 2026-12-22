@@ -364,7 +364,12 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
   if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
   const store = env?.RESUMES_KV;
   if (!vaultStore?.put && !store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
-  const fileName = String(media?.fileName || 'resume').slice(0, 120);
+  const mimeExtension = ({
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx'
+  })[String(media?.mimeType || '').toLowerCase()] || '';
+  const fileName = String(media?.fileName || (mimeExtension ? 'resume.' + mimeExtension : 'resume')).slice(0, 120);
   const extension = extensionOf(fileName);
   if (!['pdf', 'doc', 'docx'].includes(extension)) {
     return { success: false, status: 'UNSUPPORTED_RESUME_FORMAT' };
