@@ -21,7 +21,8 @@ export function createWorkerCoreBridge({
   executionService = null,
   capabilityAdapters = {},
   modalityAdapters = {},
-  interpretInbound = null
+  interpretInbound = null,
+  previewOnly = false
 } = {}) {
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
@@ -29,6 +30,12 @@ export function createWorkerCoreBridge({
   }
   if (!/^\d{7,15}$/.test(senderPhoneNumber || '') || senderLock.phoneNumber !== senderPhoneNumber) {
     throw new TypeError('An authenticated normalized sender phone number is required');
+  }
+  if (previewOnly !== false &&
+      !(previewOnly === true && env?.APP_ENV === 'preview' &&
+        env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
+        env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true')) {
+    throw new TypeError('Core preview-only mode requires all preview safety environment guards');
   }
   if (!env?.DB || typeof env.DB.prepare !== 'function') {
     throw new TypeError('The existing Worker D1 binding is required for inbound event binding');
@@ -70,7 +77,8 @@ export function createWorkerCoreBridge({
     modalityAdapters,
     interpretInbound,
     assertWriteOwnership,
-    inboundEventStore
+    inboundEventStore,
+    previewOnly
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
   // Compose the durable two-database transfer protocol at the factory boundary.
