@@ -22,13 +22,30 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           input.publicListingConsent !== true) return fail('TRADES_PROVIDER_REGISTRATION_INVALID');
       const timestamp = now();
       if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      const businessName = clean(input.businessName, 160);
+      const trade = clean(input.trade, 120);
+      const specialisationsJson = JSON.stringify(input.specialisations.map((v) => clean(v, 120)));
+      const serviceAreasJson = JSON.stringify(input.serviceAreas.map((v) => clean(v, 120)));
+      const experienceJson = JSON.stringify({ description: clean(input.experience, 500) });
+      const credentialClaimsJson = JSON.stringify(input.credentialClaims.map((v) => clean(v, 200)));
+      try {
+        const existing = await db.prepare(`
+          SELECT business_name,trade,specialisations_json,service_areas_json,experience_json,
+            credential_claims_json,public_listing_consent,verification_status
+          FROM core_trades_providers WHERE actor_id=? LIMIT 1
+        `).bind(actorId).first();
+        if (existing && existing.business_name === businessName && existing.trade === trade &&
+            existing.specialisations_json === specialisationsJson &&
+            existing.service_areas_json === serviceAreasJson && existing.experience_json === experienceJson &&
+            existing.credential_claims_json === credentialClaimsJson && existing.public_listing_consent === 1) {
+          return { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_ALREADY_CURRENT',
+            verificationStatus: existing.verification_status, publicListingConsent: true };
+        }
+      } catch (_) { return fail('TRADES_PROVIDER_REGISTRATION_LOOKUP_FAILED'); }
       const values = [
-        actorId, clean(input.businessName, 160), clean(input.trade, 120),
-        JSON.stringify(input.specialisations.map((v) => clean(v, 120))),
-        JSON.stringify(input.serviceAreas.map((v) => clean(v, 120))),
-        JSON.stringify({ description: clean(input.experience, 500) }),
-        JSON.stringify(input.credentialClaims.map((v) => clean(v, 200))),
-        'WHATSAPP_ACCOUNT', 1, 'PENDING_REVIEW', '[]', 'NOT_DECLARED', timestamp, timestamp
+        actorId, businessName, trade, specialisationsJson, serviceAreasJson,
+        experienceJson, credentialClaimsJson, 'WHATSAPP_ACCOUNT', 1,
+        'PENDING_REVIEW', '[]', 'NOT_DECLARED', timestamp, timestamp
       ];
       try {
         await db.prepare(`
