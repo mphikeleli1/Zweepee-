@@ -300,3 +300,24 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Migration 0088 remains unapplied; no secret configured/verified; no tests/builds run; no merge/deployment.
 
 **Status: ISOLATED CLIENT WORKSPACE PROJECTION + EXPLICIT PROFESSIONAL SHARING API IMPLEMENTED IN SOURCE — NOT YET A LIVE CLIENT CHAT EXPERIENCE.**
+
+
+## Implementation slice: multi-member client teams and role-based access
+
+| Requirement | Implementation path | Status |
+|---|---|---|
+| Multiple people in one client engagement | Existing engagement-scoped WhatsApp links already permit multiple independently verified phone hashes; each invitation now records an individual member role | Source updated; not tested |
+| Individual roles | `CLIENT_LEAD`, `CONTRIBUTOR`, `VIEWER`, `CLIENT_DECISION_MAKER`; role permissions are explicit and returned per member | Source updated; not tested |
+| Individual invitation | Each invite is still bound to one pre-verified phone number, one client, one engagement and one role; consent is required from that number | Source updated; invitation delivery remains NOT_SENT |
+| Team roster | Actor/workstream/client/engagement-scoped roster exposes opaque member IDs, roles, consent metadata and status; raw phone numbers are never returned | Source updated; not tested |
+| Remove one team member | Professional can revoke one opaque member ID for the exact client engagement without revoking other members | Source updated; not tested |
+| Permission separation | Viewer cannot submit; contributor can submit information and documents; client lead can coordinate; decision-maker can acknowledge client decisions. These roles do not grant professional approval or regulated sign-off | Source-level role map only; enforcement in the client conversation/action path remains outstanding |
+
+### Boundaries
+
+- The client organisation is represented by the existing client record and engagement; no duplicate organisation entity or parallel invitation system was introduced.
+- A member is a separate verified WhatsApp identity. Multiple people can be linked to the same engagement; one member's revocation does not remove the others.
+- Role assignment is performed by the professional when issuing each invitation. A client lead cannot silently grant another person access.
+- Invitation tokens remain single-use and tied to the intended phone number. The invitation is not sent by this change.
+- The role permission map is not yet an end-to-end enforcement gate. Client-side AI routing, uploads, message sending and explicit decision acknowledgements must consult it before those actions are enabled.
+- Migration 0089 is source-only and has not been applied. No tests, builds, merges or deployments were run.
