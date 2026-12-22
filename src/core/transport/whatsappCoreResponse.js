@@ -46,6 +46,35 @@ function questionText(result) {
     text(result?.result?.message);
 }
 
+function dashboardText(result) {
+  const candidates = [
+    result?.startedTask?.result?.dashboard,
+    result?.startedTask?.result?.result?.dashboard,
+    result?.dashboard,
+    result?.result?.dashboard
+  ];
+  const dashboards = candidates.find((value) => value && typeof value === 'object') || null;
+  if (!dashboards) return '';
+  const workstreams = Array.isArray(dashboards.workstreams) ? dashboards.workstreams : [dashboards];
+  const lines = [];
+  for (const item of workstreams.slice(0, 5)) {
+    if (!item || typeof item !== 'object') continue;
+    const title = text(item.task, 120) || text(item.profession, 120) || 'Professional workstream';
+    const actions = item.actions || {};
+    const decisions = item.decisions || {};
+    const counts = item.counts || {};
+    lines.push(title);
+    lines.push('Open actions: ' + (Number.isFinite(actions.open) ? actions.open : 0) +
+      ' · overdue: ' + (Number.isFinite(actions.overdue) ? actions.overdue : 0));
+    lines.push('Decisions awaiting: ' + (Number.isFinite(decisions.awaitingDecision) ? decisions.awaitingDecision : 0) +
+      ' · drafts: ' + (Number.isFinite(counts.products) ? counts.products : 0));
+    if (Array.isArray(item.blockers) && item.blockers.length) {
+      lines.push('Blocker: ' + text(item.blockers[0].issue, 180));
+    }
+  }
+  return lines.join('\\n').slice(0, 1400);
+}
+
 /**
  * @returns {{text:string, handled:boolean, outcome:string|null, retrySafe:boolean}}
  */
@@ -59,7 +88,11 @@ export function renderWhatsAppCoreOutcome(result) {
   }
 
   const detail = questionText(result);
+  const dashboard = dashboardText(result);
   if (result.ok === true) {
+    if (dashboard) {
+      return { text: 'Your professional work overview:\\n' + dashboard, handled: true, outcome, retrySafe: false };
+    }
     if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
       return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
     }
