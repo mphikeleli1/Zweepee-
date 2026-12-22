@@ -56,6 +56,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               ...(entry.effectiveFrom ? { effectiveFrom: entry.effectiveFrom } : {}),
               ...(entry.effectiveTo ? { effectiveTo: entry.effectiveTo } : {}),
               ...(entry.sourceStatus ? { sourceStatus: entry.sourceStatus } : {}),
+              ...(entry.contentText ? { contentText: entry.contentText } : {}),
+              contentStatus: entry.contentText ? 'PROVIDER_SUPPLIED_TEXT_NOT_AUTHENTICATED' : 'CONTENT_NOT_CAPTURED',
               provenance: 'USER_SUPPLIED_RESEARCH_SOURCE',
               verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
               recordedAt: now, recordedBy: actorId,
@@ -465,7 +467,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 publishedAt: item.publishedAt ?? null, effectiveFrom: item.effectiveFrom || null,
                 effectiveTo: item.effectiveTo || null, sourceStatus: item.sourceStatus || 'STATUS_UNKNOWN',
                 verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
-                notes: item.notes || null
+                contentText: item.contentText || null,
+                 contentStatus: item.contentStatus || 'CONTENT_NOT_CAPTURED',
+                 notes: item.notes || null
               }));
               const evidence = (record.evidenceLibrary || []).filter((item) =>
                 !Array.isArray(evidenceIds) || !evidenceIds.length || evidenceIds.includes(item.evidenceId)
@@ -487,7 +491,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 publishedAt: source.publishedAt ?? null, effectiveFrom: source.effectiveFrom || null,
                 effectiveTo: source.effectiveTo || null, sourceStatus: source.sourceStatus || 'STATUS_UNKNOWN',
                 verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
-                notes: source.notes || null
+                contentText: source.contentText || null,
+                 contentStatus: source.contentStatus || 'CONTENT_NOT_CAPTURED',
+                 notes: source.notes || null
               }));
               const sourceIds = entity('source_ids');
               const selectedSources = Array.isArray(sourceIds) && sourceIds.length
@@ -1921,6 +1927,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
             (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
             (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
+             (item.contentText != null && (typeof item.contentText !== 'string' || item.contentText.length > 12000)) ||
             (item.claims != null && (!Array.isArray(item.claims) || item.claims.length > 20 ||
               item.claims.some((claim) => !isRecord(claim) ||
                 typeof claim.claimKey !== 'string' || !claim.claimKey.trim() || claim.claimKey.length > 180 ||
@@ -1943,6 +1950,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           sourceProviderIds: Array.isArray(item.sourceProviderIds) ? item.sourceProviderIds : [],
           sourceToolIds: Array.isArray(item.sourceToolIds) ? item.sourceToolIds : [],
           claims: Array.isArray(item.claims) ? item.claims : [],
+           contentText: item.contentText || null,
           notes: [item.snippet, item.abstract].filter((value) => typeof value === 'string' && value.trim())
             .join('\\n\\n').slice(0, 8000) || null,
           now
@@ -2610,7 +2618,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null,
       jurisdiction = null, topic = null, effectiveFrom = null, effectiveTo = null,
       sourceProviderId = null, sourceToolId = null, sourceProviderIds = [], sourceToolIds = [],
-      claims = [], sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
+      claims = [], contentText = null, sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
       const validDate = (value) => value == null || (typeof value === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
       if (typeof sourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(sourceId) ||
@@ -2633,6 +2641,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             !claim.claimKey.trim() || claim.claimKey.length > 180 ||
             !['AFFIRMS', 'DENIES'].includes(claim.position) ||
             (claim.statement != null && (typeof claim.statement !== 'string' || claim.statement.length > 500))) ||
+           (contentText != null && (typeof contentText !== 'string' || contentText.length > 12000)) ||
           !validDate(effectiveFrom) || !validDate(effectiveTo) ||
           (effectiveFrom && effectiveTo && Date.parse(effectiveFrom) > Date.parse(effectiveTo)) ||
           !['STATUS_UNKNOWN', 'CURRENT_CONFIRMED_BY_USER', 'SUPERSEDED', 'WITHDRAWN'].includes(sourceStatus)) {
@@ -2645,6 +2654,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           sourceToolIds: [...new Set(sourceToolIds)],
           claims: claims.map((claim) => ({ claimKey: claim.claimKey.trim(),
             position: claim.position, ...(claim.statement ? { statement: claim.statement.trim() } : {}) })),
+          ...(contentText ? { contentText: contentText.trim() } : {}),
+          contentStatus: contentText ? 'PROVIDER_SUPPLIED_TEXT_NOT_AUTHENTICATED' : 'CONTENT_NOT_CAPTURED',
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
     },
 
