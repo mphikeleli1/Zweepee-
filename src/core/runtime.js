@@ -367,6 +367,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
 
   return Object.freeze({
+    executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
     taskStore,
     eventStore,
