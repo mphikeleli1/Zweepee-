@@ -3,7 +3,7 @@
  * Collects missing discovery inputs through durable Core journeys. It never
  * submits orders, takes payment, or exposes browser credentials.
  */
-import { AnyPublicBusinessAdapter } from '../../commerce/publicClickCollect.js';
+import { AnyPublicBusinessAdapter, merchantLocationMatchesAddress } from '../../commerce/publicClickCollect.js';
 import { TransportAggregator } from '../../transport/aggregator.js';
 import { RestaurantMenuService } from '../../commerce/restaurantMenus.js';
 import { calculateFoodDeliveryPrice } from '../../commerce/foodPricing.js';
@@ -156,7 +156,7 @@ export function createPublicClickCollectTaskAdapter({
 
   async function askForMissingInput({ actorId, task, merchant, area, address, fulfilment, now }) {
     const hasItem = Boolean(value(task, 'item') || value(task, 'product') || value(task, 'food_item'));
-    const awaiting = !fulfilment ? 'fulfilment' : task.intent === 'FOOD_GROCERY_ORDER' && !hasItem ? 'item' : !merchant ? 'merchant' : (task.intent !== 'FOOD_GROCERY_ORDER' && !area) ? 'area' : fulfilment === 'DELIVERY' && !address ? 'address' : 'merchant';
+    const awaiting = !fulfilment ? 'fulfilment' : task.intent === 'FOOD_GROCERY_ORDER' && !hasItem ? 'item' : !merchant ? 'merchant' : !area ? 'area' : fulfilment === 'DELIVERY' && !address ? 'address' : 'merchant';
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
@@ -227,7 +227,7 @@ export function createPublicClickCollectTaskAdapter({
       if (intent === 'FOOD_GROCERY_ORDER') {
         if (!commerceDb || typeof commerceDb.prepare !== 'function') return fail('FOOD_MENU_DATABASE_NOT_CONNECTED', { retrySafe: true });
         const matches = await menus.search(item);
-        const eligible = matches.filter((entry) => !merchant || merchant.toLowerCase() === 'any nearby' || String(entry.storeName || '').toLowerCase().includes(merchant.toLowerCase()));
+        const eligible = matches.filter((entry) =>\n          (!merchant || merchant.toLowerCase() === 'any nearby' || String(entry.storeName || '').toLowerCase().includes(merchant.toLowerCase())) &&\n          merchantLocationMatchesAddress(area, entry.pickupAddress));
         const distinct = eligible.filter((entry,index,all) => all.findIndex(other => other.id === entry.id) === index);
         if (distinct.length !== 1) return fail(distinct.length ? 'FOOD_ITEM_MATCH_NEEDS_SELECTION' : 'NO_CURRENT_OWNER_CONFIRMED_MENU_MATCH', { retrySafe: true, candidates: distinct.slice(0,8).map((entry,index)=>({id:String(index+1),itemId:entry.id,itemName:entry.name,merchant:entry.storeName,priceCents:entry.priceCents})) });
         const entry = distinct[0];
@@ -408,7 +408,7 @@ export function createPublicClickCollectTaskAdapter({
       const address = value(task, 'delivery_address') || value(task, 'delivery_location', 240);
       const fulfilment = normaliseFulfilment(value(task, 'fulfilment_method') || value(task, 'fulfilment') || value(task, 'collection_or_delivery'));
       const item = value(task, 'item') || value(task, 'product') || value(task, 'food_item');
-      if (!fulfilment || !merchant || (task.intent !== 'FOOD_GROCERY_ORDER' && !area) || (fulfilment === 'DELIVERY' && !address) || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
+      if (!fulfilment || !merchant || !area || (fulfilment === 'DELIVERY' && !address) || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
         const asked = await askForMissingInput({ actorId, task, merchant, area, address, fulfilment, now });
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
@@ -481,7 +481,7 @@ export function createPublicClickCollectTaskAdapter({
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
       const data = { ...journey.data, [journey.data.awaiting]: journey.data.awaiting === 'fulfilment' ? normaliseFulfilment(answer) : String(answer).trim() };
       const isFood = journey.capability === 'commerce.food';
-      const nextAwaiting = !data.fulfilment ? 'fulfilment' : isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : (!isFood && !data.area) ? 'area' : data.fulfilment === 'DELIVERY' && !data.address ? 'address' : null;
+      const nextAwaiting = !data.fulfilment ? 'fulfilment' : isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : !data.area ? 'area' : data.fulfilment === 'DELIVERY' && !data.address ? 'address' : null;
       if (nextAwaiting) {
         const nextQuestion = questionFor(nextAwaiting);
         const advanced = await advanceJourney(journeyStore, {
