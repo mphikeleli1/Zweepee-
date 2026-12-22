@@ -214,6 +214,9 @@ export function createCoreMediaCustodyAdapter({
       return fail('MEDIA_CUSTODY_EXPLICIT_CONSENT_REQUIRED');
     }
 
+    try { await assertWriteOwnership(); }
+    catch (_) { return fail('MEDIA_CUSTODY_OWNERSHIP_LOST', { retrySafe: true }); }
+
     let downloaded;
     try {
       downloaded = await resolveProviderMedia({
