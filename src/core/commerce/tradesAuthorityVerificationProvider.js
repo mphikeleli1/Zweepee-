@@ -86,17 +86,20 @@ export function createTradesAuthorityVerificationProvider({
       }
       if (!record(identity) || identity.verified !== true ||
           identity.providerActorId !== providerActorId || identity.profileVersion !== profileVersion ||
-          !clean(identity.attestationId) || !clean(identity.evidenceReference)) {
+          !clean(identity.attestationId) || !clean(identity.evidenceReference) ||
+          !Number.isFinite(identity.validUntil) || identity.validUntil <= now()) {
         return fail('TRADES_IDENTITY_NOT_VERIFIED');
       }
       if (!record(binding) || binding.verified !== true ||
           binding.providerActorId !== providerActorId || binding.profileVersion !== profileVersion ||
-          !clean(binding.attestationId)) {
+          !clean(binding.attestationId) || !clean(binding.evidenceReference) ||
+          !Number.isFinite(binding.validUntil) || binding.validUntil <= now()) {
         return fail('TRADES_IDENTITY_ACCOUNT_NOT_BOUND');
       }
       if (!record(business) || business.verified !== true ||
           business.providerActorId !== providerActorId || business.profileVersion !== profileVersion ||
-          !clean(business.attestationId) || !clean(business.evidenceReference)) {
+          !clean(business.attestationId) || !clean(business.evidenceReference) ||
+          !Number.isFinite(business.validUntil) || business.validUntil <= now()) {
         return fail('TRADES_BUSINESS_NOT_VERIFIED');
       }
 
@@ -147,10 +150,11 @@ export function createTradesAuthorityVerificationProvider({
           verifiedScopes: credential.verifiedScopes || [],
           evidenceReferences: [
             identity.evidenceReference,
+            binding.evidenceReference,
             business.evidenceReference,
             ...credential.evidenceReferences
           ],
-          validUntil: Math.min(identity.validUntil || Infinity, business.validUntil || Infinity, credential.validUntil)
+          validUntil: Math.min(identity.validUntil, binding.validUntil, business.validUntil, credential.validUntil)
         });
       } catch (_) {
         return fail('TRADES_COMPOSITE_ATTESTATION_UNAVAILABLE');
@@ -160,15 +164,23 @@ export function createTradesAuthorityVerificationProvider({
           attestation.providerActorId !== providerActorId ||
           attestation.profileVersion !== profileVersion ||
           !clean(attestation.attestationId) || !Number.isFinite(attestation.validUntil) ||
-          attestation.validUntil <= now()) {
+          attestation.validUntil <= now() || attestation.validUntil > Math.min(identity.validUntil, binding.validUntil, business.validUntil, credential.validUntil) ||
+          !Array.isArray(attestation.evidenceReferences) || attestation.evidenceReferences.length < 4 ||
+          attestation.evidenceReferences.some((ref) => !clean(ref, 300))) {
         return fail('TRADES_COMPOSITE_ATTESTATION_INVALID');
       }
 
       return {
         verified: true,
         identityVerified: true,
+        identityAccountBindingVerified: true,
         businessVerified: true,
         credentialsCurrent: true,
+        issuerConfirmed: true,
+        scopeMatch: true,
+        authorityId: authority.authority.id,
+        authorityReference: credential.authorityReference,
+        authorityCheckedAt: credential.checkedAt,
         providerActorId,
         profileVersion,
         verificationProvider: 'EXTERNAL_IDENTITY_BUSINESS_AND_TRADE_AUTHORITIES',
