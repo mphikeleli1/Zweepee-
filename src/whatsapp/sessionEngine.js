@@ -49,6 +49,7 @@ import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, custome
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
+import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
@@ -123,6 +124,8 @@ export class WhatsAppSessionEngine {
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
+    this.vaultPinGuard = env?.VAULT_DATA_ENCRYPTION_KEY && db?.prepare
+      ? createVaultPinGuard({ db, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY }) : null;
     this.aiGateEnabled = true;
     this.universalExecution = createUniversalExecutionRuntime(env);
     this.selfAwareness = new AgentSelfAwareness(db);
