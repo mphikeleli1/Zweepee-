@@ -541,11 +541,14 @@ export class AnyPublicBusinessAdapter {
       ? await this.browserRun.catalog({
           channelUrl, verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
           businessName: String(discovery.businessName || ''),
-          branch: String(discovery.branch || '')
+          branch: String(discovery.branch?.name || ''),
+          area: String(discovery.area || '')
         })
       : await this.call('catalog', {
           businessId: String(discovery.businessId || ''),
           businessName: String(discovery.businessName || ''),
+          branch: discovery.branch,
+          branchEvidence: discovery.branchEvidence,
           area: String(discovery.area || ''),
           channelUrl,
           verifiedHost: String(discovery.verifiedHost || '').toLowerCase(),
@@ -553,6 +556,10 @@ export class AnyPublicBusinessAdapter {
           fulfilment: 'CLICK_AND_COLLECT',
           currency: 'ZAR'
         });
+    const refreshedBranch = verifiedBranch(result?.branch, result?.evidence || result?.branchEvidence, result?.branchEvidenceId);
+    if (!result?.ok || !refreshedBranch ||
+        refreshedBranch.name.toLowerCase() !== String(discovery.branch?.name || '').toLowerCase() ||
+        refreshedBranch.address.toLowerCase() !== String(discovery.branch?.address || '').toLowerCase()) return [];
     return normalisePublicCatalog(result, {
       storeId: String(discovery.businessId || discovery.verifiedHost || 'public-business'),
       storeName: String(discovery.businessName || 'Public business')
