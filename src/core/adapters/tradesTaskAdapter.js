@@ -450,16 +450,25 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               item.scopeReference === scopeReference);
             if (!rfq) return fail('TRADES_SUPPLIER_RFQ_REFERENCE_NOT_FOUND');
             const amount = Number(normalizedAmount);
-            const currency = (readEntity(task, ['currency']) || 'ZAR').toUpperCase();
-            if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) return fail('TRADES_SUPPLIER_RFQ_RESPONSE_AMOUNT_INVALID');
+            const currencyText = readEntity(task, ['currency']);
+            const currency = (currencyText || (/^(?:R|ZAR)\\s*/i.test(amountText) ? 'ZAR' : '')).toUpperCase();
+            if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) {
+              return { ok: false, code: 'TRADES_SUPPLIER_RFQ_RESPONSE_AMOUNT_INVALID',
+                message: 'Give the quotation currency explicitly (for example ZAR or R). No response has been recorded.' };
+            }
             const quantityText = readEntity(task, ['quantity']);
             const quantity = quantityText ? Number(quantityText.replace(/,/g, '').trim()) : null;
+            const responseUnit = readEntity(task, ['unit', 'capacity_unit']) || rfq.unit || null;
             if (quantityText && (!Number.isFinite(quantity) || quantity <= 0)) return fail('TRADES_SUPPLIER_RFQ_RESPONSE_QUANTITY_INVALID');
+            if (rfq.quantity != null && (quantity !== rfq.quantity || responseUnit !== rfq.unit)) {
+              return { ok: false, code: 'TRADES_SUPPLIER_RFQ_RESPONSE_QUANTITY_MISMATCH',
+                message: 'The supplier response quantity and unit must match the RFQ before it can be compared. No response has been recorded.' };
+            }
             const responseRecord = await professionalWork.recordProcurement({
               actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
               recordId: 'trades-rfq-response-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40),
               procurementId: rfqId, procurementType: 'QUOTATION', title, supplier, amount, currency,
-              quantity, unit: readEntity(task, ['unit', 'capacity_unit']) || rfq.unit || null,
+              quantity, unit: responseUnit,
               description: readEntityValues(task, ['description', 'specification', 'delivery_terms', 'validity'], 2500) || null,
               scopeReference, relatedReference: jobId, status: 'RECEIVED',
               notes: 'Provider-recorded supplier response received outside mrAI. Supplier, quotation, VAT, stock and delivery are not independently verified.'
