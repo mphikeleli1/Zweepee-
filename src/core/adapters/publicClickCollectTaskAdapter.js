@@ -132,7 +132,7 @@ export function createPublicClickCollectTaskAdapter({
     const journeyId = 'public-click-collect-' + task.taskId;
     const question = questionFor('candidate', safeCandidates);
     let journey = await createJourney(journeyStore, {
-      actorId, journeyId, taskId: task.taskId, capability: capabilityId,
+      actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
       currentQuestion: question,
       data: { adapter: ADAPTER, merchant, area, awaiting: 'candidate', candidates: safeCandidates }
     }, now);
@@ -324,10 +324,10 @@ export function createPublicClickCollectTaskAdapter({
       }
       if (!checked.ok) return checked;
       if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
-      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: data.address, items: [{ category: checked.discovery.category || 'General Retail', name: 'Merchant collection' }], totalWeightKg: 2 });
+      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: data.address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
       const quote = quoteResult?.cheapestQuote;
       if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
-      checked.discovery.delivery = { deliveryAddress: data.address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      checked.discovery.delivery = { deliveryAddress: data.address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
       const completed = await advanceJourney(journeyStore, {
         actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
         questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
