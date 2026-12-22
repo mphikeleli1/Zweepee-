@@ -404,7 +404,7 @@ export function createProfessionalNativeTools() {
           '- Review source originals, resolve contradictions and confirm applicability before professional reliance.',
           '',
           '**Review status:** Draft knowledge aid. Not a verified body of professional knowledge, opinion, certification or sign-off.');
-        const content = lines.join('\\n');
+        const content = lines.join('\n');
         if (content.length > 20000) return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_TOO_LONG');
         return {
           ok: true, toolId, toolVersion: 1, title, documentType: 'PROFESSIONAL_KNOWLEDGE_ATLAS',
