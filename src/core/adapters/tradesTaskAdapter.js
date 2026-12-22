@@ -256,7 +256,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             appointmentId: currentAppointment?.appointmentId || null,
             appointmentStatus: currentAppointment?.status || 'NONE',
             latestCompletionId: latestCompletion?.details?.completionId || null,
-            workEventCount: workEvents.length, variationCount: variations.length,\n            latestVariationId: variations.length ? variations[variations.length - 1].variationId : null,
+            workEventCount: workEvents.length, variationCount: variations.length,
+            latestVariationId: variations.length ? variations[variations.length - 1].variationId : null,
             externalActionsPerformed: false };
           message += variationText + workHistoryText;
           result = { ok: true, job };
