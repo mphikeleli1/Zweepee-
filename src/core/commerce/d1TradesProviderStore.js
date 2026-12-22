@@ -311,21 +311,39 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
             AND availability_status IN ('AVAILABLE','LIMITED')
             AND actor_id > ?
-            AND (
-              (? <> '' AND lower(trim(trade))=?)
-              OR (? <> '' AND EXISTS (
+            AND CASE
+              WHEN ? <> '' AND ? <> '' THEN
+                lower(trim(trade))=? AND EXISTS (
+                  SELECT 1 FROM json_each(core_trades_providers.specialisations_json) AS skill
+                  WHERE lower(trim(skill.value))=?
+                )
+              WHEN ? <> '' THEN lower(trim(trade))=?
+              ELSE EXISTS (
                 SELECT 1 FROM json_each(core_trades_providers.specialisations_json) AS skill
                 WHERE lower(trim(skill.value))=?
-              ))
-            )
-            AND EXISTS (
-              SELECT 1 FROM json_each(core_trades_providers.verification_scopes_json) AS verified_scope
-              WHERE (? <> '' AND lower(trim(verified_scope.value))=?)
-                OR (? <> '' AND lower(trim(verified_scope.value))=?)
-            )
+              )
+            END
+            AND CASE
+              WHEN ? <> '' AND ? <> '' THEN
+                EXISTS (SELECT 1 FROM json_each(core_trades_providers.verification_scopes_json) AS verified_scope
+                  WHERE lower(trim(verified_scope.value))=?)
+                AND EXISTS (SELECT 1 FROM json_each(core_trades_providers.verification_scopes_json) AS verified_scope
+                  WHERE lower(trim(verified_scope.value))=?)
+              WHEN ? <> '' THEN EXISTS (
+                SELECT 1 FROM json_each(core_trades_providers.verification_scopes_json) AS verified_scope
+                WHERE lower(trim(verified_scope.value))=?
+              )
+              ELSE EXISTS (
+                SELECT 1 FROM json_each(core_trades_providers.verification_scopes_json) AS verified_scope
+                WHERE lower(trim(verified_scope.value))=?
+              )
+            END
           ORDER BY actor_id ASC LIMIT ?
-        `).bind(timestamp, cursor, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation,
-          wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation, pageSize).all();
+        `).bind(timestamp, cursor,
+          wantedTrade, wantedSpecialisation, wantedTrade, wantedSpecialisation,
+          wantedTrade, wantedTrade, wantedSpecialisation,
+          wantedTrade, wantedSpecialisation, wantedTrade, wantedSpecialisation,
+          wantedTrade, wantedTrade, wantedSpecialisation, pageSize).all();
         const rows = Array.isArray(result?.results) ? result.results : [];
         for (const row of rows) {
           try {
