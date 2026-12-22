@@ -287,40 +287,51 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           !Number.isInteger(limit) || limit < 1 || limit > 25) {
         return fail('TRADES_PROVIDER_SEARCH_INVALID');
       }
-      const result = await db.prepare(`
-        SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-          experience_json,availability_status,profile_version,verification_valid_until
-        FROM core_trades_providers
-        WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
-          AND availability_status IN ('AVAILABLE','LIMITED')
-          AND (
-            (? <> '' AND lower(trim(trade))=?)
-            OR (? <> '' AND EXISTS (
-              SELECT 1 FROM json_each(core_trades_providers.specialisations_json) AS skill
-              WHERE lower(trim(skill.value))=?
-            ))
-          )
-        ORDER BY business_name COLLATE NOCASE ASC LIMIT 250
-      `).bind(timestamp, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation).all();
-      const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
-      for (const row of rows) {
-        try {
-          const areas = JSON.parse(row.service_areas_json);
-          const declaredAreas = Array.isArray(areas)
-            ? areas.flatMap((area) => String(area).split(',')).map(normaliseLocality).filter(Boolean)
-            : [];
-          const matchedAreas = declaredAreas.filter((area) => requestedAreas.includes(area));
-          if (!matchedAreas.length) continue;
-          const specificity = Math.max(...matchedAreas.map((area) => area.length));
-          providers.push({
-            providerId: row.actor_id, businessName: row.business_name, trade: row.trade,
-            specialisations: JSON.parse(row.specialisations_json), serviceAreas: areas,
-            matchedServiceArea: matchedAreas.sort((a, b) => b.length - a.length)[0],
-            availabilityStatus: row.availability_status, profileVersion: row.profile_version,
-            _locationSpecificity: specificity
-          });
-        } catch (_) { /* Invalid provider records are excluded from discovery. */ }
+      const pageSize = 250;
+      let cursor = '';
+      // Keyset pagination ensures matching providers are not hidden behind an
+      // arbitrary first-page cutoff as the verified provider directory grows.
+      while (true) {
+        const result = await db.prepare(`
+          SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
+            experience_json,availability_status,profile_version,verification_valid_until
+          FROM core_trades_providers
+          WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
+            AND availability_status IN ('AVAILABLE','LIMITED')
+            AND actor_id > ?
+            AND (
+              (? <> '' AND lower(trim(trade))=?)
+              OR (? <> '' AND EXISTS (
+                SELECT 1 FROM json_each(core_trades_providers.specialisations_json) AS skill
+                WHERE lower(trim(skill.value))=?
+              ))
+            )
+          ORDER BY actor_id ASC LIMIT ?
+        `).bind(timestamp, cursor, wantedTrade, wantedTrade, wantedSpecialisation, wantedSpecialisation, pageSize).all();
+        const rows = Array.isArray(result?.results) ? result.results : [];
+        for (const row of rows) {
+          try {
+            const areas = JSON.parse(row.service_areas_json);
+            const declaredAreas = Array.isArray(areas)
+              ? areas.flatMap((area) => String(area).split(',')).map(normaliseLocality).filter(Boolean)
+              : [];
+            const matchedAreas = declaredAreas.filter((area) => requestedAreas.includes(area));
+            if (!matchedAreas.length) continue;
+            const specificity = Math.max(...matchedAreas.map((area) => area.length));
+            providers.push({
+              providerId: row.actor_id, businessName: row.business_name, trade: row.trade,
+              specialisations: JSON.parse(row.specialisations_json), serviceAreas: areas,
+              matchedServiceArea: matchedAreas.sort((a, b) => b.length - a.length)[0],
+              availabilityStatus: row.availability_status, profileVersion: row.profile_version,
+              _locationSpecificity: specificity
+            });
+          } catch (_) { /* Invalid provider records are excluded from discovery. */ }
+        }
+        if (rows.length < pageSize) break;
+        const nextCursor = String(rows[rows.length - 1]?.actor_id || '');
+        if (!nextCursor || nextCursor <= cursor) return fail('TRADES_PROVIDER_SEARCH_PAGINATION_FAILED');
+        cursor = nextCursor;
       }
       providers.sort((a, b) => b._locationSpecificity - a._locationSpecificity ||
         a.businessName.localeCompare(b.businessName));
