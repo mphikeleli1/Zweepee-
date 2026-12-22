@@ -3,7 +3,7 @@ import { planLegacyJourneyHandover } from './legacyJourneyHandoverPlanner.js';
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const HASH = /^[a-f0-9]{64}$/;
-const PHONE = /^\\d{7,15}$/;
+const PHONE = /^\d{7,15}$/;
 const PROVIDERS = new Set(['GREEN_API','META_WEBHOOK']);
 const timeOk = (n) => Number.isSafeInteger(n) && n >= 0;
 
@@ -37,7 +37,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb } = {}) {
         typeof sourcePayload !== 'string' || sourcePayload.length > 512000 ||
         !ID.test(identity?.actorId || '') || identity.verified !== true ||
         identity.channel !== 'WHATSAPP' || identity.address !== legacyPhoneNumber+'@c.us' ||
-        !PROVIDERS.has(identity.provider) || !/^\\d{1,16}$/.test(identity.identityVersion || '') ||
+        !PROVIDERS.has(identity.provider) || !/^\d{1,16}$/.test(identity.identityVersion || '') ||
         inboundClaim?.ok !== true || inboundClaim.status !== 'PROCESSING' ||
         inboundClaim.authority !== 'SHARED_INBOUND_EVENT_STORE' ||
         inboundClaim.actorId !== identity.actorId || inboundClaim.provider !== identity.provider ||
