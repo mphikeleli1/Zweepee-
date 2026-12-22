@@ -361,7 +361,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -434,8 +434,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               '. This is an internal assignment only; no invitation or subcontract was sent.';
             preparedActionRef = { kind: 'TRADES_JOB_CREW_ASSIGNED', jobId, assignmentId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_CREW_SUMMARY') {
-            const crew = Array.isArray(work.task.preparedActionRef.resources)
-              ? work.task.preparedActionRef.resources.filter((item) => item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED' && String(item.resourceId || '').startsWith('trades-crew-'))
+            const crew = Array.isArray(work.task.resources)
+              ? work.task.resources.filter((item) => item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED' && String(item.resourceId || '').startsWith('trades-crew-'))
               : [];
             result = { ok: true, jobId, crew, count: crew.length, verificationStatus: 'USER_REPORTED_NOT_INDEPENDENTLY_VERIFIED', externalActionsPerformed: false };
             message = crew.length
@@ -451,8 +451,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const startTime = readEntity(task, ['start_time', 'starts_at', 'time']);
             const endTime = readEntity(task, ['end_time', 'ends_at']);
             const assignmentId = readEntity(task, ['crew_assignment_id', 'assignment_id']);
-            const assignments = Array.isArray(work.task.preparedActionRef.resources)
-              ? work.task.preparedActionRef.resources.filter((item) =>
+            const assignments = Array.isArray(work.task.resources)
+              ? work.task.resources.filter((item) =>
                   item.relatedReference === jobId && item.assignmentStatus === 'ASSIGNED' &&
                   String(item.resourceId || '').startsWith('trades-crew-'))
               : [];
@@ -479,7 +479,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             }
             const period = workDate + 'T' + startTime + ':00+02:00/' + workDate + 'T' + endTime + ':00+02:00';
             const member = matchingAssignments[0];
-            const scheduledShifts = (work.task.preparedActionRef.resources || []).filter((item) =>
+            const scheduledShifts = (work.task.resources || []).filter((item) =>
               item.resourceId && String(item.resourceId).startsWith('trades-shift-') &&
               String(item.name || '').trim().toLocaleLowerCase() === String(member.name || '').trim().toLocaleLowerCase());
             const overlap = scheduledShifts.some((item) => {
@@ -508,12 +508,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             message = 'Scheduled ' + member.name + ' for job ' + jobId + ' on ' + workDate +
               ' from ' + startTime + ' to ' + endTime + ' South African time (' +
               durationHours + ' hours). This is an internal work plan only; live availability, acceptance and attendance are not confirmed.';
-            preparedActionRef = { kind: 'TRADES_JOB_CREW_SHIFT_SCHEDULED', jobId,
+            preparedActionRef = { kind: 'TRADES_JOB_SHIFT_SCHEDULED', jobId,
               assignmentId: member.resourceId, shiftId, workstreamTaskId: work.task.taskId,
               externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_CREW_SCHEDULE_SUMMARY') {
-            const shifts = Array.isArray(work.task.preparedActionRef.resources)
-              ? work.task.preparedActionRef.resources.filter((item) =>
+            const shifts = Array.isArray(work.task.resources)
+              ? work.task.resources.filter((item) =>
                   item.relatedReference === jobId && String(item.resourceId || '').startsWith('trades-shift-'))
               : [];
             result = { ok: true, jobId, shifts, count: shifts.length,
