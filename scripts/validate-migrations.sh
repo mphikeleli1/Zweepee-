@@ -109,7 +109,7 @@ if [[ ! -d "$CORE_MIGRATIONS_DIR" ]]; then
   echo "Core migration directory is missing: $CORE_MIGRATIONS_DIR" >&2
   exit 2
 fi
-mapfile -t core_migrations < <(find "$CORE_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | LC_ALL=C sort)
+mapfile -t core_migrations < <(find "$CORE_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | LC_ALL=C sort)
 if (("${#core_migrations[@]}" == 0)); then
   echo "No isolated Core SQL migrations found" >&2
   exit 2
@@ -120,7 +120,7 @@ for name in "${core_migrations[@]}"; do
   file="$CORE_MIGRATIONS_DIR/$name"
   echo "  CORE APPLY $name"
   {
-    printf 'PRAGMA foreign_keys=ON;\\n'
+    printf 'PRAGMA foreign_keys=ON;\n'
     cat "$file"
   } | sqlite3 -batch -bail "$CORE_DB_FILE"
 done
@@ -132,7 +132,7 @@ done
 core_violations="$(sqlite3 -batch "$CORE_DB_FILE" 'PRAGMA foreign_key_check;')"
 if [[ -n "$core_violations" ]]; then
   echo "Foreign-key violations detected after isolated Core migration replay:" >&2
-  printf '%s\\n' "$core_violations" >&2
+  printf '%s\n' "$core_violations" >&2
   exit 1
 fi
 
