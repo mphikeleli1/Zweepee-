@@ -19,6 +19,7 @@ function decodeJob(row) {
       customerActorId: row.customer_actor_id,
       providerActorId: row.provider_actor_id || null,
       status: row.status,
+      providerResponseStatus: row.provider_response_status || 'NOT_SENT',
       version: row.version,
       request,
       createdAt: row.created_at,
@@ -33,7 +34,7 @@ export function createD1TradesJobStore(db, { now = () => Date.now() } = {}) {
   }
   async function getRow(jobId) {
     return db.prepare(`
-      SELECT job_id,customer_actor_id,provider_actor_id,status,request_json,version,created_at,updated_at
+      SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
       FROM core_trades_jobs WHERE job_id=? LIMIT 1
     `).bind(jobId).first();
   }
