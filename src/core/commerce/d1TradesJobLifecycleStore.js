@@ -90,8 +90,14 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     const tradeMatch = trade && norm(provider.trade) === trade;
     const specialisationMatch = specialisation && Array.isArray(specialisations) &&
       specialisations.some((item) => norm(item) === specialisation);
-    return Boolean((tradeMatch || specialisationMatch) && Array.isArray(areas) &&
-      areas.some((area) => norm(area) === norm(request.location)));
+    const areaKey = (value) => norm(String(value).normalize('NFKD')
+      .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
+    const requestedAreas = String(request.location || '').split(',').map(areaKey).filter(Boolean);
+    const declaredAreas = Array.isArray(areas)
+      ? areas.flatMap((area) => String(area).split(',')).map(areaKey).filter(Boolean)
+      : [];
+    const locationMatch = declaredAreas.some((area) => requestedAreas.includes(area));
+    return Boolean((tradeMatch || specialisationMatch) && locationMatch);
   }
   return Object.freeze({
     async selectProvider({ customerActorId, jobId, providerActorId, expectedVersion } = {}) {
