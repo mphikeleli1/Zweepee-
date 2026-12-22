@@ -170,7 +170,38 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     nativeTools: professionalNativeTools,
     externalTools: professionalExternalTools
   });
-  const professionalWork = createProfessionalWorkTaskAdapter({ taskStore, nativeTools: professionalNativeTools });
+  const searchProfessionalResearch = async ({ actorId, query, jurisdiction = null, topic = null,
+    providerId = null, toolId = null, limit = 10 } = {}) => {
+    const discovery = await professionalToolRegistry.list({ actorId });
+    if (!discovery.ok) return discovery;
+    let candidates = discovery.tools.filter((item) =>
+      item.kind === 'CONNECTED_EXTERNAL' && item.category === 'RESEARCH' &&
+      item.readOnly === true && item.requiresApproval === false);
+    if (providerId) candidates = candidates.filter((item) => item.providerId === providerId);
+    if (toolId) candidates = candidates.filter((item) => item.toolId === toolId);
+    if (candidates.length !== 1) {
+      return { ok: false, code: candidates.length
+        ? 'PROFESSIONAL_RESEARCH_PROVIDER_SELECTION_REQUIRED'
+        : 'PROFESSIONAL_RESEARCH_PROVIDER_NOT_CONNECTED' };
+    }
+    const selected = candidates[0];
+    const invoked = await professionalToolRegistry.run({
+      actorId, providerId: selected.providerId, toolId: selected.toolId,
+      input: { query, jurisdiction, topic, limit }
+    });
+    if (!invoked.ok) return invoked;
+    if (!invoked.result || !Array.isArray(invoked.result.results)) {
+      return { ok: false, code: 'PROFESSIONAL_RESEARCH_PROVIDER_RESULT_INVALID' };
+    }
+    return {
+      ok: true, providerId: selected.providerId, toolId: selected.toolId,
+      results: invoked.result.results.slice(0, limit),
+      providerReceipt: invoked.providerReceipt || null
+    };
+  };
+  const professionalWork = createProfessionalWorkTaskAdapter({
+    taskStore, nativeTools: professionalNativeTools, searchProfessionalResearch
+  });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
