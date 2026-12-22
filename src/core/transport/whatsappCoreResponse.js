@@ -196,6 +196,19 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_DOCUMENT' && result.result?.task) {
+      const records = result.result.task.preparedActionRef?.documentRecords || [];
+      const item = records.slice(-1)[0] || {};
+      return {
+        text: 'Document record updated: ' + text(item.title, 160) +
+          '. Action: ' + text(item.documentAction, 40).toLowerCase().replace(/_/g, ' ') +
+          '. Document ID: ' + text(item.documentId, 100) +
+          (item.version ? '. Version: ' + item.version : '') +
+          '. Classification: ' + text(item.classification, 30).toLowerCase() +
+          '. This register stores document metadata and references only; it does not store the file, enforce access permissions, verify authenticity or delete records.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_CLIENT_INTERACTION' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const item = (record.clientInteractions || []).slice(-1)[0];
