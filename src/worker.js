@@ -16,6 +16,7 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { createGreenApiMediaReferenceRegistry } from './whatsapp/greenApiMediaReferenceRegistry.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -477,21 +478,29 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
     return { ok: false, reason: 'Please send a menu photo (JPG, PNG or WEBP). PDF menus are not supported yet.' };
   }
-  let url;
-  try { url = new URL(media.url); } catch { return { ok: false, reason: 'The media link is invalid.' }; }
-  const host = url.hostname.toLowerCase();
-  const trustedHost = host === 'greenapi.com' || host.endsWith('.greenapi.com') ||
-    host === 'green-api.com' || host.endsWith('.green-api.com') ||
-    host === 'greenapi.net' || host.endsWith('.greenapi.net') ||
-    false;
-  if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
   try {
-    const response = await fetchImpl(url.toString(), { redirect: 'error' });
-    if (!response.ok) return { ok: false, reason: 'The menu photo could not be downloaded.' };
-    const declaredSize = Number(response.headers.get('content-length') || 0);
-    if (declaredSize > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
-    const bytes = await readResponseBytesLimited(response, 5 * 1024 * 1024);
-    if (!bytes?.length) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
+    const eventId = typeof media?.eventId === 'string' && media.eventId.trim()
+      ? media.eventId.trim().slice(0, 256) : 'menu-image-' + crypto.randomUUID();
+    const resolver = createGreenApiMediaReferenceRegistry({
+      fetchImpl, maxBytes: 5 * 1024 * 1024, timeoutMs: 12000
+    });
+    const mediaRef = resolver.register({
+      provider: 'GREEN_API', eventId, url: media?.url,
+      fileName: typeof media?.fileName === 'string' ? media.fileName : ''
+    });
+    if (!mediaRef) return { ok: false, reason: 'The media host is not trusted.' };
+    const downloaded = await resolver.resolve({
+      provider: 'GREEN_API', eventId, mediaRef, expectedType: 'IMAGE'
+    });
+    resolver.clear();
+    if (!downloaded?.ok) return {
+      ok: false,
+      reason: downloaded?.code === 'GREEN_API_MEDIA_SIZE_OR_READ_INVALID'
+        ? 'Please send a menu photo smaller than 5 MB.'
+        : 'The menu photo could not be downloaded.'
+    };
+    if (downloaded.mimeType !== mimeType) return { ok: false, reason: 'The menu photo file type could not be verified.' };
+    const bytes = downloaded.bytes;
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
