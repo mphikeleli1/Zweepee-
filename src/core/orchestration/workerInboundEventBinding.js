@@ -51,7 +51,7 @@ export function createWorkerInboundEventBinding(db) {
       // Core state. Read it back under the same Worker claim so recovery can
       // resume that exact validated answer instead of asking AI again.
       const row = await db.prepare(`
-        SELECT core_prepared_result_json
+        SELECT core_prepared_result_json, core_result_json
         FROM whatsapp_inbound_events
         WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
           AND processing_token = ? AND core_actor_id = ? AND core_message_hash = ?
@@ -69,6 +69,27 @@ export function createWorkerInboundEventBinding(db) {
         } catch (_) {
           return fail('WORKER_CORE_EVENT_PREPARED_RESULT_CORRUPT');
         }
+      }
+      let previousResult = null;
+      if (row.core_result_json != null) {
+        try {
+          previousResult = JSON.parse(row.core_result_json);
+          if (!previousResult || typeof previousResult !== 'object' || Array.isArray(previousResult)) {
+            return fail('WORKER_CORE_EVENT_RESULT_CORRUPT');
+          }
+        } catch (_) {
+          return fail('WORKER_CORE_EVENT_RESULT_CORRUPT');
+        }
+        if (previousResult.recoveryRequired === true) {
+          if (!previousResult.result || typeof previousResult.result !== 'object' || Array.isArray(previousResult.result)) {
+            return fail('WORKER_CORE_EVENT_RECOVERY_RESULT_CORRUPT');
+          }
+          return {
+            ok: true, recovery: true, token: workerClaimToken,
+            previousResult: previousResult.result, preparedResult
+          };
+        }
+        return { ok: true, replay: true, result: previousResult, preparedResult };
       }
       return { ok: true, claimed: true, token: workerClaimToken, preparedResult };
     },
