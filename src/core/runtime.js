@@ -21,6 +21,7 @@ import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.
 import { validateTaskExecutionRequest } from './execution/taskExecutionRequest.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
+import { createTradesTaskAdapter, resolveTradesIntakeAnswerSchema } from './adapters/tradesTaskAdapter.js';
 
 import { createSaServicePreparationTaskAdapter, resolveSaServicePreparationAnswerSchema } from './adapters/saServicePreparationTaskAdapter.js';
 import { createLegalNavigationTaskAdapter, resolveLegalNavigationAnswerSchema } from './adapters/legalNavigationTaskAdapter.js';
@@ -185,6 +186,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     supportedIntents: ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
+  const trades = createTradesTaskAdapter({ taskStore, journeyStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
@@ -253,6 +255,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
+    'commerce.trades': trades,
     'services.sa_administration': saServicePreparation,
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
@@ -1195,7 +1198,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         journeyAdapters: activeJourneyAdapters,
         resolveProfessionalWorkContext: resolveProfessionalContextForActor,
         resolveProfessionalToolContext: ({ actorId }) => professionalToolRegistry.list({ actorId }),
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
