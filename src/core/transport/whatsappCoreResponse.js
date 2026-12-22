@@ -108,7 +108,14 @@ export function renderWhatsAppCoreOutcome(result) {
       const tool = result.result.toolResult;
       const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
       let summary;
-      if (tool.toolId === 'professional.document_assemble' || tool.toolId === 'professional.evidence_report') {
+      if (tool.toolId === 'professional.research_compare') {
+        const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
+        summary = 'Research comparison draft saved: ' + text(tool.title, 160) +
+          '. ' + tool.sourceCount + ' saved sources compared; ' + tool.gapCount +
+          ' metadata or verification gaps; ' + tool.duplicateUrlCount + ' duplicate source URLs.' +
+          (product ? ' Version ' + product.version + ' is in your professional work record.' : ' It is saved in your professional work record.') +
+          ' This compares recorded metadata and notes only; it does not verify source authority, accuracy or currentness.';
+      } else if (tool.toolId === 'professional.document_assemble' || tool.toolId === 'professional.evidence_report') {
         const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
         summary = (tool.toolId === 'professional.evidence_report' ? 'Evidence report draft saved: ' : 'Document draft saved: ') +
           text(tool.title, 160) + ', ' + tool.sectionCount + ' sections and ' + tool.characterCount + ' characters.' +
