@@ -196,6 +196,17 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_FINANCIAL_ENTRY' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const entry = (record.financialEntries || []).slice(-1)[0];
+      return {
+        text: 'Financial ' + text(entry?.entryType, 30).toLowerCase() + ' recorded: ' +
+          text(entry?.description, 140) + ' — ' + text(entry?.currency, 3) + ' ' +
+          Number(entry?.amount || 0).toLocaleString('en-ZA') +
+          '. This is a user-recorded figure, not a verified transaction or accounting reconciliation.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_RESOURCE' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const resource = (record.resources || []).slice(-1)[0];
