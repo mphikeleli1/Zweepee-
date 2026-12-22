@@ -136,7 +136,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       source: data.inputModality === 'VOICE_TRANSCRIPT' ? 'VOICE_TRANSCRIPT_THROUGH_SHARED_AI_GATE' : 'WHATSAPP_TEXT',
       status: 'READY_FOR_PROVIDER_DISCOVERY',
       providerDiscoveryStatus: matches.ok ? (matches.providers.length ? 'VERIFIED_MATCHES_FOUND' : 'NO_VERIFIED_MATCHES') : 'PROVIDER_SEARCH_UNAVAILABLE',
-      providerMatches: matches.ok ? matches.providers.map(({ businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus }) => ({ businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus })) : [],
+      providerMatches: matches.ok ? matches.providers.map(({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion }) => ({ providerId, businessName, trade: matchedTrade, specialisations, serviceAreas, availabilityStatus, profileVersion })) : [],
       providerAvailabilityStatus: matches.ok && matches.providers.length ? 'PROFILE_AVAILABILITY_DECLARED_NOT_LIVE_CONFIRMED' : 'NOT_CHECKED',
       quoteStatus: 'NOT_REQUESTED',
       bookingStatus: 'NOT_BOOKED',
