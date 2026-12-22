@@ -681,6 +681,62 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
       };
     },
 
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      if (!actorId || !journeyId) return fail('APPLICATION_RECONCILIATION_IDENTITY_REQUIRED');
+      const found = await getJourney(journeyStore, actorId, journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.capability !== 'employment.candidate' ||
+          ![ADAPTER, CORRECTION_ADAPTER].includes(journey.data?.adapter)) {
+        return fail('APPLICATION_RECONCILIATION_JOURNEY_NOT_OWNED');
+      }
+      if (journey.data.adapter === CORRECTION_ADAPTER) {
+        if (journey.data.stage === 'CORRECTION_COMPLETED' || journey.status === 'COMPLETED') {
+          const finalized = await finalizeCorrectionTask(taskStore, actorId, journey.taskId, journey, now);
+          return finalized.ok
+            ? { ok: true, outcome: 'APPLICATION_CORRECTION_TASK_RECONCILED', task: finalized.task, replay: true }
+            : finalized;
+        }
+        if (journey.status !== 'ACTIVE') return fail('APPLICATION_CORRECTION_RECONCILIATION_STATE_UNSUPPORTED');
+        const waiting = await setTaskWaiting(taskStore, actorId, journey.taskId, journey.currentQuestion, now);
+        return waiting.ok
+          ? { ok: true, outcome: 'APPLICATION_CORRECTION_TASK_RECONCILED', task: waiting.task, replay: true }
+          : fail('APPLICATION_CORRECTION_TASK_SYNC_PENDING', { reason: waiting.code, retrySafe: true });
+      }
+      if (['APPROVED_QUEUED', 'DECLINED'].includes(journey.data.stage)) {
+        const finalized = await finalizeApplicationTask(taskStore, actorId, journey.taskId, journey.data, now);
+        return finalized.ok
+          ? { ok: true, outcome: 'APPLICATION_TASK_FINALIZED_FROM_JOURNEY', task: finalized.task, replay: true }
+          : finalized;
+      }
+      if (journey.data.stage === 'PREPARED_NOT_SUBMITTED') {
+        const task = await getTask(taskStore, actorId, journey.taskId);
+        if (!task.ok) return fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: task.code, retrySafe: true });
+        if (task.task.status === 'PREPARED') {
+          return { ok: true, outcome: 'APPLICATION_TASK_ALREADY_PREPARED', task: task.task, replay: true };
+        }
+        if (task.task.status !== 'WAITING_FOR_USER_INPUT') {
+          return fail('APPLICATION_TASK_FINALIZATION_CONFLICT', { retrySafe: false });
+        }
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: task.task.version,
+          nextStatus: 'PREPARED',
+          patch: { pendingQuestion: null, preparedActionRef: {
+            kind: 'APPLICATION_PACK_PREPARED', vacancyReference: journey.data.vacancyReference,
+            submissionStatus: 'NOT_SUBMITTED', reviewedAt: journey.data.reviewedAt
+          } }
+        }, now);
+        return prepared.ok
+          ? { ok: true, outcome: 'APPLICATION_TASK_PREPARED_RECONCILED', task: prepared.task }
+          : fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: prepared.code, retrySafe: true });
+      }
+      if (journey.status !== 'ACTIVE') return fail('APPLICATION_RECONCILIATION_STATE_UNSUPPORTED');
+      const waiting = await setTaskWaiting(taskStore, actorId, journey.taskId, journey.currentQuestion, now);
+      return waiting.ok
+        ? { ok: true, outcome: 'APPLICATION_TASK_QUESTION_RECONCILED', task: waiting.task, replay: true }
+        : fail('APPLICATION_TASK_STATE_SYNC_PENDING', { reason: waiting.code, retrySafe: true });
+    },
+
     async advance({ actorId, journey, answer, inboundEventId = null, now = Date.now() } = {}) {
       if (journey?.data?.adapter === ADAPTER &&
           ['APPROVED_QUEUED', 'DECLINED'].includes(journey.data.stage)) {
