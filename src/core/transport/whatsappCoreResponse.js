@@ -36,6 +36,54 @@ const SAFE_FAILURE_MESSAGES = Object.freeze({
   INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice."
 });
 
+function merchantOrderSummary(result) {
+  const prepared = result?.outcome === 'UNIVERSAL_MERCHANT_ORDER_PREPARED' ? result : null;
+  if (!prepared) return null;
+  const order = prepared.order;
+  if (!order || typeof order !== 'object') return null;
+  const basket = Array.isArray(order.basket) ? order.basket :
+    (() => { try { const parsed = JSON.parse(order.basket_json || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })();
+  const money = (cents) => Number.isSafeInteger(cents) && cents >= 0
+    ? 'R' + (cents / 100).toFixed(2) : null;
+  const goods = money(order.goods_subtotal_cents);
+  const courier = money(order.courier_amount_cents ?? 0);
+  const total = money(order.customer_total_cents);
+  if (!goods || !courier || !total || !basket.length ||
+      order.currency !== 'ZAR' || !Number.isSafeInteger(order.customer_total_cents) ||
+      order.customer_total_cents !== order.goods_subtotal_cents + (order.courier_amount_cents || 0) + (order.platform_margin_cents || 0)) {
+    return null;
+  }
+  const lines = basket.slice(0, 20).map((item) => {
+    const name = text(item?.name, 100);
+    const quantity = Number.isSafeInteger(item?.quantity) && item.quantity > 0 ? item.quantity : null;
+    const line = money(item?.lineTotalCents);
+    return name && quantity && line ? quantity + ' x ' + name + ' — ' + line : null;
+  });
+  if (lines.some((line) => !line)) return null;
+  const collection = order.fulfilment_method === 'CLICK_AND_COLLECT';
+  if (!collection && order.fulfilment_method !== 'DELIVERY') return null;
+  const place = collection
+    ? 'Collection: ' + text(order.branch_name || order.collection_address, 180)
+    : 'Delivery to: ' + text(order.delivery_address, 220);
+  if (place.endsWith(': ')) return null;
+  const feeLine = collection ? 'Collection fee: R0.00' : 'Delivery fee: ' + courier;
+  const approvalReady = prepared.approvalRequired === true &&
+    typeof prepared.buttonId === 'string' && prepared.buttonId.startsWith('core:v1:merchant-approve:');
+  return {
+    text: 'Order summary — ' + text(order.merchant_name, 120) + '\n' +
+      (text(order.branch_name, 120) ? 'Branch: ' + text(order.branch_name, 120) + '\n' : '') +
+      place + '\n\n' + lines.join('\n') + '\n\n' +
+      'Items subtotal: ' + goods + '\n' + feeLine + '\n' +
+      (order.platform_margin_cents ? 'Service fee: ' + (money(order.platform_margin_cents) || 'unavailable') + '\n' : '') +
+      'Total: ' + total + '\n\n' +
+      (approvalReady
+        ? 'This order is prepared and requires your explicit approval. No payment has been taken and nothing has been submitted to the merchant.'
+        : 'This order is prepared but the approval action is not ready. No payment has been taken and nothing has been submitted to the merchant.'),
+    approvalButtonId: approvalReady ? prepared.buttonId : null,
+    approvalExpiresAt: approvalReady ? prepared.approvalExpiresAt : null
+  };
+}
+
 function questionText(result) {
   return text(result?.message) ||
     text(result?.question?.text) ||
@@ -104,6 +152,10 @@ export function renderWhatsAppCoreOutcome(result) {
   const dashboard = dashboardText(result);
   const workList = professionalWorkListText(result);
   if (result.ok === true) {
+    const merchantSummary = merchantOrderSummary(result);
+    if (merchantSummary) {
+      return { ...merchantSummary, handled: true, outcome, retrySafe: false };
+    }
     if (result.command === 'RUN_PROFESSIONAL_TOOL' && result.result?.toolResult) {
       const tool = result.result.toolResult;
       const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
