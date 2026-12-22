@@ -263,6 +263,30 @@ export function createWorkerCoreBridge({
       return responseDispatcher.deliverPending(actorId, options);
     },
     prepareAndSendUniversalMerchantOrderApproval,
+    async prepareAndSendTaskExecutionRequest(input = {}) {
+      if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+        return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
+      }
+      const { request, recipient, now = Date.now() } = input;
+      if (!request || recipient !== senderPhoneNumber ||
+          request.actorId == null || request.taskId == null) {
+        return { ok: false, code: 'APPROVAL_RECIPIENT_OR_REQUEST_INVALID' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      const approvalId = 'task-' + crypto.randomUUID();
+      const expiresAt = now + 15 * 60 * 1000;
+      const prepared = await runtime.prepareTaskExecutionRequest({
+        request, approvalId, expiresAt, now
+      });
+      if (!prepared?.ok) return prepared;
+      const delivered = await sendTaskApprovalButton({
+        actorId: request.actorId, taskId: request.taskId, recipient
+      });
+      return delivered.ok
+        ? { ...prepared, approvalDelivery: delivered }
+        : { ok: false, code: delivered.code, retrySafe: delivered.retrySafe === true, prepared };
+    },
     async prepareAndSendTaskApproval(input = {}) {
       if (previewOnly || typeof sendInteractiveApproval !== 'function') {
         return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
