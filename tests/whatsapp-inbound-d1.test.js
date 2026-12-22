@@ -125,3 +125,14 @@ test('inbound completion confirms the exact processing token and rejects stale o
   assert.equal(db.rows.get('META_WEBHOOK:event-fenced-complete').status, 'COMPLETED');
   assert.equal(await completeWhatsAppInboundEvent(db, 'META_WEBHOOK', 'event-fenced-complete', first.token), false);
 });
+
+
+test('inbound failure outcome confirms the exact processing token before acknowledgement', async () => {
+  const db = statefulD1();
+  const first = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-fenced-failure');
+  assert.equal(await failWhatsAppInboundEvent(db, 'GREEN_API', 'event-fenced-failure', 'stale-token', false, 'CORE_FAILED'), false);
+  assert.equal(db.rows.get('GREEN_API:event-fenced-failure').status, 'PROCESSING');
+  assert.equal(await failWhatsAppInboundEvent(db, 'GREEN_API', 'event-fenced-failure', first.token, false, 'CORE_FAILED'), true);
+  assert.equal(db.rows.get('GREEN_API:event-fenced-failure').status, 'UNCERTAIN');
+  assert.equal(await failWhatsAppInboundEvent(db, 'GREEN_API', 'event-fenced-failure', first.token, false, 'CORE_FAILED'), false);
+});
