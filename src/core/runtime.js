@@ -24,7 +24,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -34,6 +34,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (!env?.AI || typeof env.AI.run !== 'function') {
     throw new TypeError('Core 2.0 requires the configured Workers AI binding');
   }
+  if (typeof previewOnly !== 'boolean') throw new TypeError('Core 2.0 previewOnly must be a boolean');
   if (interpretInbound !== null && typeof interpretInbound !== 'function') {
     throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
   }
@@ -110,6 +111,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   const taskAdapters = Object.freeze(taskAdapterMap);
   const journeyAdapters = Object.freeze(journeyAdapterMap);
+  // Preview mode may plan and persist tasks, but it must never invoke a domain adapter.
+  const activeTaskAdapters = previewOnly ? null : taskAdapters;
+  const activeJourneyAdapters = previewOnly ? null : journeyAdapters;
   // A catalogue entry is not an executable capability. Disable every domain
   // without a registered deterministic adapter before the planner can persist it.
   const capabilityRegistry = createCapabilityRegistry(Object.fromEntries(
@@ -166,7 +170,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
               activeJourneyId: activeJourney.journeyId
             };
           }
-          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
           if (!dispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
             reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -188,7 +192,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         const applied = answered.confirmedAnswers.find((answer) =>
           answer?.inboundEventId === inboundEventKey
         );
-        const adapter = journeyAdapters[answered.capability];
+        const adapter = activeJourneyAdapters?.[answered.capability];
         if (!adapter) return {
           ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true
         };
@@ -219,7 +223,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         };
         let followOnDispatch = null;
         if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
-          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
           if (!followOnDispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
             reason: followOnDispatch.code, retrySafe: true
@@ -240,7 +244,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     }
 
     if (previousResult.code === 'FOLLOW_ON_TASK_DISPATCH_PENDING') {
-      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+      const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
       if (!dispatch.ok) return {
         ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
         reason: dispatch.code, retrySafe: true
@@ -327,7 +331,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       };
       let followOnDispatch = null;
       if (advanced.outcome === 'CANDIDATE_PROFILE_SAVED') {
-        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+        followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
         if (!followOnDispatch.ok) return {
           ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
           reason: followOnDispatch.code, retrySafe: true
@@ -347,7 +351,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       ok: true, outcome: 'INBOUND_EVENT_TASK_QUEUED', taskId,
       activeJourneyId: activeJourney.journeyId
     };
-    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, now: () => now });
+    const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
     if (!dispatch.ok) return {
       ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
       reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -408,8 +412,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         journeyStore,
         taskStore,
         capabilityRegistry,
-        taskAdapters,
-        journeyAdapters,
+        taskAdapters: activeTaskAdapters,
+        journeyAdapters: activeJourneyAdapters,
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey)
       });
     },
