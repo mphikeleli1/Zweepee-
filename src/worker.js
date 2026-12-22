@@ -1557,6 +1557,29 @@ const worker = {
             await transportAdapter.sendMessage(sender, { text: 'I can’t safely accept this document into the existing CV workflow while its saved-state owner is unavailable or being transferred. The file has not been saved to that workflow.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-owner-not-legacy', status: employmentOwnerState.owner }), { headers: { 'Content-Type': 'application/json' } });
           }
+          const cvPinGuard = sessionEngine.vaultPinGuard;
+          if (!cvPinGuard || !(await cvPinGuard.isUnlocked(sender))) {
+            if (!cvPinGuard) {
+              await transportAdapter.sendMessage(sender, { text: 'Secure document access is unavailable. I have not saved your CV. Please try again later.' });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-blocked', reason: 'VAULT_PIN_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const configured = await cvPinGuard.isConfigured(sender);
+            const purpose = configured ? 'UNLOCK' : 'SETUP';
+            const challenge = await cvPinGuard.issueChallenge(sender, purpose);
+            if (!challenge.ok) {
+              await transportAdapter.sendMessage(sender, { text: 'I have not saved your CV. Secure PIN access could not be started. Please try again later.' });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-blocked', reason: challenge.code || 'PIN_CHALLENGE_UNAVAILABLE' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+            const base = env?.MRAI_PUBLIC_URL || 'https://mr-everything.busanigama.workers.dev';
+            const link = new URL('/vault/pin', base);
+            link.searchParams.set('purpose', purpose);
+            link.hash = challenge.token;
+            await transportAdapter.sendMessage(sender, { text: (purpose === 'SETUP'
+              ? 'Before I can receive your CV, set a six-digit Vault PIN on this secure page.'
+              : 'Before I can receive your CV, unlock your Vault on this secure page.') +
+              '\\n' + link.toString() + '\\nThen send your CV again.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
