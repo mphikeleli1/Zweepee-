@@ -167,7 +167,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
               (status='QUOTE_ACCEPTED' AND NOT EXISTS (
                 SELECT 1 FROM core_trades_job_appointments a WHERE a.job_id=core_trades_jobs.job_id AND a.status IN ('PROPOSED','CONFIRMED')
               ))
-              OR status IN ('BOOKED','IN_PROGRESS','COMPLETION_SUBMITTED','DISPUTED')
+              OR status IN ('BOOKED','IN_PROGRESS','COMPLETION_SUBMITTED')
             )
           ORDER BY updated_at DESC,job_id ASC LIMIT ?
         `).bind(providerActorId, limit).all();
