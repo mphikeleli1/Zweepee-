@@ -456,11 +456,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
     async prepareTaskAction(input = {}) {
-      const { actorId, taskId, approvalId, expiresAt, provider, domain, action, actionInput, accountId, now = Date.now() } = input;
+      const { actorId, taskId, approvalId, expiresAt, provider, domain, action, actionInput, accountId, now = Date.now(), deliveryContext = null } = input;
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
-      if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
-          typeof deliveryContext.inboundEventId !== 'string' ||
-          !/^\d{7,15}$/.test(deliveryContext.recipient || '')) return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
       if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
           typeof deliveryContext.inboundEventId !== 'string' ||
           !/^\d{7,15}$/.test(deliveryContext.recipient || '')) return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
