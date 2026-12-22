@@ -2830,7 +2830,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
           typeof vaultItemId !== 'string' || !/^[A-Za-z0-9_-]{1,180}$/.test(vaultItemId) ||
           typeof fileName !== 'string' || !fileName.trim() || fileName.length > 160 ||
-          !['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(contentType) ||
+          !['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','image/jpeg','image/png'].includes(contentType) ||
           !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024) {
         return fail('PROFESSIONAL_CLIENT_DOCUMENT_SUBMISSION_INVALID');
       }
