@@ -59,6 +59,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (interpretInbound !== null && typeof interpretInbound !== 'function') {
     throw new TypeError('Core 2.0 interpretInbound must be a validated interpreter function');
   }
+  if (resolveProfessionalWorkContext !== null && typeof resolveProfessionalWorkContext !== 'function') {
+    throw new TypeError('Core 2.0 resolveProfessionalWorkContext must be a trusted actor-scoped resolver');
+  }
   if (assertWriteOwnership !== null && typeof assertWriteOwnership !== 'function') {
     throw new TypeError('Core 2.0 assertWriteOwnership must be a function');
   }
