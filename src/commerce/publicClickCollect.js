@@ -459,7 +459,8 @@ export class AnyPublicBusinessAdapter {
         !String(result.businessName || '').trim()) {
       return { available: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
-    if (!branch) return { available: false, code: 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };\n    if (!merchantLocationMatchesAddress(area, branch.address)) return { available: false, code: 'MERCHANT_BRANCH_OUTSIDE_REQUESTED_AREA', retrySafe: true };
+    if (!branch) return { available: false, code: 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };
+    if (!merchantLocationMatchesAddress(area, branch.address)) return { available: false, code: 'MERCHANT_BRANCH_OUTSIDE_REQUESTED_AREA', retrySafe: true };
     if (result.fulfilment !== 'CLICK_AND_COLLECT') {
       return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
     }
