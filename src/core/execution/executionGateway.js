@@ -138,8 +138,10 @@ export async function executeCoreAction({
   executionId,
   approvalId,
   assertWriteOwnership = null,
+  onExecutionClaim = null,
   now = Date.now()
 }) {
+  if (onExecutionClaim !== null && typeof onExecutionClaim !== 'function') return { ok: false, code: 'INVALID_EXECUTION_CLAIM_CALLBACK' };
   if (!executionService || typeof executionService.approveAndExecute !== 'function' ||
       !executionService.store || typeof executionService.store.get !== 'function') {
     return { ok: false, code: 'EXECUTION_SERVICE_UNAVAILABLE' };
@@ -196,6 +198,13 @@ export async function executeCoreAction({
   // provider side effect. If the lease was lost in between, do not execute.
   if (!(await senderOwnershipIsValid(assertWriteOwnership))) {
     return { ok: false, code: 'SENDER_OWNERSHIP_LOST', retryAllowed: false };
+  }
+
+  if (onExecutionClaim) {
+    let claimed;
+    try { claimed = await onExecutionClaim({ executionId, approvalId, actorId, taskId }); }
+    catch (_) { return { ok: false, code: 'TASK_EXECUTION_CLAIM_FAILED', retryAllowed: false }; }
+    if (claimed?.ok !== true) return { ok: false, code: claimed?.code || 'TASK_EXECUTION_CLAIM_FAILED', retryAllowed: false };
   }
 
   try {
