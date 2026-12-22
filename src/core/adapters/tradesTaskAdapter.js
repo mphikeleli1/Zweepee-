@@ -161,7 +161,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -174,6 +174,50 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         return { ok: true, outcome: task.intent === 'TRADES_PROVIDER_STATUS' ? 'TRADES_PROVIDER_STATUS_ALREADY_RETURNED'
           : task.intent === 'TRADES_QUOTE' ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
           task: found.task, replay: true };
+      }
+      if (task.intent === 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST') {
+        if (!providerStore || typeof providerStore.getEvidenceRequest !== 'function' ||
+            typeof providerStore.submitEvidenceResponse !== 'function') {
+          return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_NOT_CONFIGURED');
+        }
+        const request = await providerStore.getEvidenceRequest(actorId);
+        if (!request.ok) return request;
+        if (!request.request) return fail('TRADES_PROVIDER_NO_OPEN_EVIDENCE_REQUEST');
+        if (request.request.alreadyResponded) return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_ALREADY_SUBMITTED');
+        const journeyId = 'trades-provider-evidence-' + task.taskId;
+        const existing = await getJourney(journeyStore, actorId, journeyId);
+        if (existing.ok) {
+          const journey = existing.journey;
+          if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+              journey.data?.adapter !== ADAPTER || journey.data?.mode !== 'PROVIDER_EVIDENCE_RESPONSE' ||
+              journey.data?.reviewDecisionId !== request.request.reviewDecisionId) {
+            return fail('TRADES_PROVIDER_EVIDENCE_JOURNEY_IDENTITY_CONFLICT');
+          }
+          if (journey.status !== 'ACTIVE') return fail('TRADES_PROVIDER_EVIDENCE_JOURNEY_NOT_ACTIVE');
+          const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_EVIDENCE_RESPONSE_INPUT_REQUIRED',
+                task: synced.task, journey, replay: true }
+            : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        const currentQuestion = {
+          questionId: 'trades-provider:evidence-response',
+          text: 'Please explain how you have addressed the reviewer’s request. Include the names or reference details of any supporting documents you have, but do not send ID numbers or sensitive personal information. This records your response only; it does not upload or verify files.',
+          answerContract: { type: 'free_text', maxLength: 2000 }
+        };
+        const created = await createJourney(journeyStore, {
+          actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+          currentQuestion,
+          data: { adapter: ADAPTER, mode: 'PROVIDER_EVIDENCE_RESPONSE', stepIndex: 0,
+            reviewDecisionId: request.request.reviewDecisionId,
+            profileVersion: request.request.profileVersion }
+        }, now);
+        if (!created.ok) return created;
+        const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_EVIDENCE_RESPONSE_INPUT_REQUIRED',
+              task: synced.task, journey: created.journey }
+          : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
       if (task.intent === 'TRADES_PROVIDER_STATUS') {
         if (!providerStore || typeof providerStore.getVerificationProgress !== 'function') {
@@ -549,6 +593,42 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (!taskResult.ok) return taskResult;
       const schema = resolveTradesIntakeAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('TRADES_ANSWER_REJECTED');
+      if (journey.data.mode === 'PROVIDER_EVIDENCE_RESPONSE') {
+        if (journey.currentQuestion.questionId !== 'trades-provider:evidence-response' ||
+            typeof journey.data.reviewDecisionId !== 'string' ||
+            !Number.isSafeInteger(journey.data.profileVersion)) {
+          return fail('TRADES_PROVIDER_EVIDENCE_QUESTION_STATE_MISMATCH');
+        }
+        const submitted = await providerStore.submitEvidenceResponse(actorId, {
+          reviewDecisionId: journey.data.reviewDecisionId,
+          profileVersion: journey.data.profileVersion,
+          response: clean(answer, 2000)
+        });
+        if (!submitted.ok) return submitted;
+        const advanced = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: clean(answer, 2000),
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion: null,
+          nextData: { ...journey.data, stepIndex: 1, responseId: submitted.responseId }
+        }, now);
+        if (!advanced.ok) return { ...advanced, retrySafe: true };
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_EVIDENCE_RESPONSE',
+            responseId: submitted.responseId,
+            reviewDecisionId: journey.data.reviewDecisionId,
+            externalActionsPerformed: false
+          } }
+        }, now);
+        if (!prepared.ok) return fail('TRADES_PROVIDER_EVIDENCE_TASK_PERSISTENCE_PENDING',
+          { retrySafe: true, reason: prepared.code });
+        return { ok: true, outcome: submitted.outcome, task: prepared.task,
+          journey: advanced.journey,
+          message: 'Your response has been recorded for the independent reviewer. Your verification status has not changed. Supporting files have not been uploaded or verified.' };
+      }
       if (journey.data.mode === 'PROVIDER_WITHDRAW') {
         if (journey.currentQuestion.questionId !== 'trades-provider:withdraw-listing') {
           return fail('TRADES_PROVIDER_WITHDRAW_QUESTION_STATE_MISMATCH');
