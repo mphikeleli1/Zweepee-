@@ -29,6 +29,19 @@ export function createD1ResponseOutbox(db) {
     throw new TypeError('Core response outbox requires a Core D1 binding');
   }
   return Object.freeze({
+    async prepare(input = {}, now = Date.now()) {
+      if (!valid(input) || !Number.isSafeInteger(now) || now < 0) return fail('INVALID_RESPONSE_OUTBOX_ENTRY');
+      const responseHash = await sha256(input.responseText);
+      const outboxId = 'response-' + await sha256([
+        input.actorId, input.provider, input.inboundEventId, input.taskId
+      ].join(':'));
+      return { ok: true, record: {
+        outboxId, actorId: input.actorId, provider: input.provider,
+        inboundEventId: input.inboundEventId, taskId: input.taskId,
+        executionId: input.executionId, recipient: input.recipient,
+        responseText: input.responseText, responseHash, createdAt: now
+      }};
+    },
     async enqueue(input = {}, now = Date.now()) {
       if (!valid(input) || !Number.isSafeInteger(now) || now < 0) return fail('INVALID_RESPONSE_OUTBOX_ENTRY');
       const responseHash = await sha256(input.responseText);
