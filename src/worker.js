@@ -1189,7 +1189,7 @@ const worker = {
                   status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
                 });
               }
-              senderLock = { stub: lockStub, token: suppliedLockToken, fence: suppliedFence, lost: false, externallyOwned: true };
+              senderLock = { stub: lockStub, token: suppliedLockToken, fence: suppliedFence, phoneNumber: String(sender).replace(/[^0-9]/g, ''), lost: false, externallyOwned: true };
             } else {
               const lockResponse = await lockStub.fetch('https://user-passport-do/inbound-lock/acquire', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1206,7 +1206,7 @@ const worker = {
                   status: 503, headers: { 'Retry-After': '5', 'Content-Type': 'application/json' }
                 });
               }
-              senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, lost: false, externallyOwned: false };
+              senderLock = { stub: lockStub, token: lockToken, fence: lockGrant.fence, phoneNumber: String(sender).replace(/[^0-9]/g, ''), lost: false, externallyOwned: false };
             }
             // A live request renews every 30 seconds. A crashed isolate stops
             // renewing and the 90-second lease can be recovered by the next delivery.
