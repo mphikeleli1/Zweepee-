@@ -1229,6 +1229,27 @@ const worker = {
               }
             }, 30 * 1000);
           }
+          // Read employment ownership only while holding the sender's current
+          // Durable Object lock. Failure is fail-closed: legacy employment state
+          // must never be read or written when ownership cannot be established.
+          let employmentOwnerState = { owner: 'UNAVAILABLE' };
+          if (senderLock) {
+            try {
+              const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ lockToken: senderLock.token, lockFence: senderLock.fence })
+              });
+              const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+              if (ownerResult?.ok === true && ['LEGACY', 'TRANSFER_PENDING', 'CORE'].includes(ownerResult.owner) &&
+                  Number.isSafeInteger(ownerResult.version) && ownerResult.version >= 0) {
+                employmentOwnerState = ownerResult;
+              } else {
+                console.error('[employment-owner] ownership status unavailable or invalid; employment access blocked');
+              }
+            } catch (ownerError) {
+              console.error('[employment-owner] ownership status failed; employment access blocked:', ownerError?.message || 'unknown');
+            }
+          }
           let messageResult;
           try { messageResult = await (async () => {
             try {
@@ -1329,6 +1350,10 @@ const worker = {
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
         if (greenMessage?.media?.kind === 'document') {
+          if (employmentOwnerState.owner !== 'LEGACY') {
+            await transportAdapter.sendMessage(sender, { text: 'I can’t safely accept this document into the employment journey right now because its saved-state owner is unavailable or being transferred. Nothing has been added to your employment profile. Please try again shortly.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-owner-not-legacy', status: employmentOwnerState.owner }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
@@ -1412,7 +1437,7 @@ const worker = {
         const savedEmploymentEngine = env?.USERS_KV
           ? new JobSeekerOnboardingEngine(env.USERS_KV)
           : null;
-        const savedEmploymentState = savedEmploymentEngine && sender
+        const savedEmploymentState = savedEmploymentEngine && sender && employmentOwnerState.owner === 'LEGACY'
           ? await savedEmploymentEngine.getOnboardingState(sender)
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
@@ -2157,6 +2182,16 @@ const worker = {
           ['JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_PACK_ANSWER', 'APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         );
         const employmentGateAuthorized = employmentCoreTask || employmentJourneyOwned;
+        if (employmentGateAuthorized && employmentOwnerState.owner !== 'LEGACY' &&
+            !buttonPayload && !locationObj) {
+          const ownerMessage = employmentOwnerState.owner === 'TRANSFER_PENDING'
+            ? 'Your employment journey is in a protected handover state and needs recovery before it can continue.'
+            : employmentOwnerState.owner === 'CORE'
+              ? 'Your employment journey is owned by the new Core service, but its live execution path is not yet enabled here.'
+              : 'I can’t verify the saved-state owner for your employment journey right now.';
+          await transportAdapter.sendMessage(sender, { text: ownerMessage + ' Nothing has been changed or submitted. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-owner-not-legacy', status: employmentOwnerState.owner }), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I’m not fully sure I understood that yet. Could you rephrase it or share a little more detail? I’ll pick it up from there. Nothing has been started or changed.' });
