@@ -57,3 +57,19 @@ test('confirms professional draft export to encrypted Vault without implying app
   assert.match(reply.text, /not been approved, signed or issued/);
   assert.equal(reply.retrySafe, false);
 });
+
+test('renders client intake with draft mandate and unrecorded consent boundaries', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    command: 'START_CLIENT_INTAKE',
+    outcome: 'PROFESSIONAL_CLIENT_INTAKE_STARTED',
+    result: {
+      client: { clientRef: 'client-work-1', displayLabel: 'Acme Survey', consentStatus: 'NOT_RECORDED' },
+      engagement: { title: 'Site investigation' }
+    }
+  });
+  assert.match(reply.text, /Acme Survey/);
+  assert.match(reply.text, /Draft mandate: Site investigation/);
+  assert.match(reply.text, /consent status: not recorded/);
+  assert.match(reply.text, /no contract has been executed/);
+});
