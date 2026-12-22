@@ -177,6 +177,38 @@ export function createWorkerCoreBridge({
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
     },
+    async prepareAndSendUniversalMerchantOrderApproval(input = {}) {
+      if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+        return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
+      }
+      const { actorId, taskId, basket, recipient } = input;
+      if (recipient !== senderPhoneNumber) return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      const prepared = await runtime.prepareUniversalMerchantOrder({ actorId, taskId, basket, now: input.now });
+      if (!prepared?.ok) return prepared;
+      const prompt = await runtime.getUniversalMerchantOrderApprovalPrompt({
+        actorId, orderId: prepared.order?.order_id || prepared.order?.orderId
+      });
+      if (!prompt.ok) return { ...prompt, prepared };
+      try {
+        await assertWriteOwnership();
+        const receipt = await sendInteractiveApproval(recipient, {
+          text: `Review your ${prompt.merchantName} order. Total: R${(prompt.customerTotalCents / 100).toFixed(2)}. Press Approve to authorise this order. No payment or merchant submission has started.`,
+          buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve order' }]
+        });
+        if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
+          return { ok: false, code: 'MERCHANT_APPROVAL_BUTTON_DELIVERY_NOT_CONFIRMED', retrySafe: false, prepared };
+        }
+        return {
+          ...prepared, approvalDelivery: {
+            ok: true, provider: 'GREEN_API', messageId: receipt.messageId || null
+          }
+        };
+      } catch (_) {
+        return { ok: false, code: 'MERCHANT_APPROVAL_BUTTON_DELIVERY_UNCERTAIN', retrySafe: false, prepared };
+      }
+    },
     async prepareAndSendTaskApproval(input = {}) {
       if (previewOnly || typeof sendInteractiveApproval !== 'function') {
         return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };

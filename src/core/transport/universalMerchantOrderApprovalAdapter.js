@@ -15,10 +15,11 @@ function approvalIdFrom(envelope) {
   return /^[A-Za-z0-9_-]{16,128}$/.test(id) ? id : null;
 }
 
-function authenticatedContext(envelope) {
+function authenticatedContext(envelope, actorId) {
   return envelope?.content?.type === 'BUTTON' &&
     ['GREEN_API', 'META_WEBHOOK'].includes(envelope.provider) &&
     typeof envelope.eventId === 'string' && !!envelope.eventId &&
+    typeof actorId === 'string' && envelope.actorId === actorId &&
     /^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '');
 }
 
@@ -33,7 +34,7 @@ export function createUniversalMerchantOrderApprovalAdapter({
   }
 
   async function handle({ envelope, actorId, now = Date.now() } = {}) {
-    if (!authenticatedContext(envelope)) return fail('AUTHENTICATED_MERCHANT_APPROVAL_BUTTON_REQUIRED');
+    if (!authenticatedContext(envelope, actorId)) return fail('AUTHENTICATED_MERCHANT_APPROVAL_BUTTON_REQUIRED');
     if (typeof actorId !== 'string' || !actorId.trim()) return fail('MERCHANT_APPROVAL_ACTOR_REQUIRED');
     const approvalId = approvalIdFrom(envelope);
     if (!approvalId) return fail('MERCHANT_APPROVAL_BUTTON_REFERENCE_INVALID');
