@@ -2475,7 +2475,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
 
     async recordResource({ actorId, taskId, expectedVersion, resourceId, name, resourceType = 'OTHER',
       capacity = null, allocated = null, unit = null, period = null, cost = null,
-      currency = null, notes = null, projectReference = null, now = Date.now() } = {}) {
+      currency = null, notes = null, projectReference = null, relatedReference = null,
+      role = null, responsibility = null, assignmentStatus = null, now = Date.now() } = {}) {
       const numeric = (value) => value == null || value === '' ? null :
         (typeof value === 'number' ? value : Number(value));
       const cap = numeric(capacity), used = numeric(allocated), amount = numeric(cost);
@@ -2490,7 +2491,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           (period != null && (typeof period !== 'string' || period.length > 80)) ||
           (currency != null && (typeof currency !== 'string' || currency.length > 8)) ||
           (notes != null && (typeof notes !== 'string' || notes.length > 2000)) ||
-          (projectReference != null && (typeof projectReference !== 'string' || projectReference.length > 180))) {
+          (projectReference != null && (typeof projectReference !== 'string' || projectReference.length > 180)) ||
+          (relatedReference != null && (typeof relatedReference !== 'string' || projectReference.length > 180)) ||
+          (role != null && (typeof role !== 'string' || !role.trim() || role.length > 120)) ||
+          (responsibility != null && (typeof responsibility !== 'string' || !responsibility.trim() || responsibility.length > 1000)) ||
+          (assignmentStatus != null && !['ASSIGNED','RELEASED'].includes(assignmentStatus))) {
         return fail('PROFESSIONAL_RESOURCE_INVALID');
       }
       return appendRegister({ actorId, taskId, expectedVersion, register: 'resources',
@@ -2498,6 +2503,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           unit: unit?.trim() || null, period: period?.trim() || null, cost: amount,
           currency: currency?.trim().toUpperCase() || null, notes: notes?.trim() || null,
           projectReference: projectReference?.trim() || null,
+          relatedReference: relatedReference?.trim() || null,
+          role: role?.trim() || null, responsibility: responsibility?.trim() || null,
+          assignmentStatus: assignmentStatus || null,
           capacityStatus: cap == null || used == null ? 'INSUFFICIENT_DATA' :
             (used > cap ? 'OVER_ALLOCATED' : 'WITHIN_RECORDED_CAPACITY'),
           provenance: 'USER_SUPPLIED_RESOURCE_ESTIMATE',
