@@ -149,6 +149,15 @@ A provider can prepare a quotation using the existing Trades Rule Book and attac
 
 The customer can request the status of their own job to read the submitted quote and its exact quote reference. The customer decision journey requires the exact job reference, quote reference and an explicit accept or decline decision. A generic yes/no or acknowledgement is not treated as quote approval. The decision is checked against the customer-owned job, current job version and current submitted quote.
 
-Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date, collect payment or notify either party externally. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, scheduling, booking, payment and work-progress/completion stages remain separate work.
+Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date, collect payment or notify either party externally. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, external calendar sync, payment and work-progress/completion remain separate work. Internal appointment proposal and mutual booking confirmation are handled in the next lifecycle stage.
 
 Migration `0015_core_trades_quotes_and_lifecycle.sql` adds the provider-response column, lifecycle event table and quote table required by the existing provider-selection code and this quote stage. It is source-only and has not been applied. No tests, builds, deployments or production changes are claimed.
+
+
+## Appointment proposal and internal booking
+
+After the customer accepts a quote, the assigned provider can propose an exact appointment window against that job. The proposal is accepted only while the job remains quote-accepted and the provider identity, current verification, listing consent, availability, service-area match and profile version remain eligible. Appointment times are stored in South African local time (UTC+02:00), must be in the future, have a bounded duration, and cannot overlap the provider's other proposed or confirmed appointments.
+
+The customer can inspect the exact appointment reference and time through their own job status, then explicitly confirm or decline that appointment. A generic yes/no is not treated as confirmation. Only the owning customer's explicit confirmation changes the internal job status to `BOOKED`; declining leaves the accepted quote in place so the provider can propose another time. Appointment and decision history is append-only.
+
+This is an internal mrAI booking record only. It does not create an external calendar event, send either party a WhatsApp message, collect payment or prove the provider attended. External notifications/calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
