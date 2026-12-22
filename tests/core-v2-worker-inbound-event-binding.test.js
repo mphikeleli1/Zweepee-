@@ -10,6 +10,14 @@ function fakeDb() {
       return {
         bind(...args) {
           return {
+            async first() {
+              if (!sql.includes('SELECT core_prepared_result_json')) return null;
+              const [provider, messageId, token, actorId, hash] = args;
+              const row = db.rows.get(provider + ':' + messageId);
+              if (!row || row.status !== 'PROCESSING' || row.processing_token !== token ||
+                  row.core_actor_id !== actorId || row.core_message_hash !== hash) return null;
+              return { core_prepared_result_json: row.core_prepared_result_json ?? null };
+            },
             async run() {
               const key = sql.includes('SET core_actor_id =') ? args[3] + ':' + args[4] : args[2] + ':' + args[3];
               const row = rows.get(key);
@@ -131,4 +139,46 @@ test('invalid identities and oversized results fail closed', async () => {
   assert.equal((await binding.recordPreparedResult({
     ...identity, result: { payload: 'x'.repeat(121000) }
   })).code, 'WORKER_CORE_PREPARED_RESULT_INVALID_OR_TOO_LARGE');
+});
+
+
+test('claim returns the exact prepared answer for recovery under the same Worker token', async () => {
+  const db = fakeDb();
+  const prepared = {
+    code: 'VALIDATED_JOURNEY_ANSWER',
+    journeyId: 'journey-1',
+    questionId: 'question-2',
+    expectedJourneyVersion: 7,
+    answer: 'Sandton',
+    evidence: { start: 0, end: 7, text: 'Sandton' },
+    inboundEventId: 'GREEN_API:message-1'
+  };
+  db.rows.set('GREEN_API:message-1', {
+    status: 'PROCESSING', processing_token: identity.workerClaimToken,
+    core_actor_id: identity.actorId, core_message_hash: identity.messageHash,
+    core_prepared_result_json: JSON.stringify(prepared)
+  });
+  const binding = createWorkerInboundEventBinding(db);
+  const claimed = await binding.claim({
+    ...identity, message: 'Sandton', payload: null, eventTimestamp: 1000, now: 30
+  });
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.claimed, true);
+  assert.equal(claimed.token, identity.workerClaimToken);
+  assert.deepEqual(claimed.preparedResult, prepared);
+});
+
+test('claim fails closed when the persisted prepared answer is corrupt', async () => {
+  const db = fakeDb();
+  db.rows.set('GREEN_API:message-1', {
+    status: 'PROCESSING', processing_token: identity.workerClaimToken,
+    core_actor_id: identity.actorId, core_message_hash: identity.messageHash,
+    core_prepared_result_json: '{not-json'
+  });
+  const binding = createWorkerInboundEventBinding(db);
+  const claimed = await binding.claim({
+    ...identity, message: 'Sandton', payload: null, eventTimestamp: 1000, now: 30
+  });
+  assert.equal(claimed.ok, false);
+  assert.equal(claimed.code, 'WORKER_CORE_EVENT_PREPARED_RESULT_CORRUPT');
 });
