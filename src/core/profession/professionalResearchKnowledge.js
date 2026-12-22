@@ -56,6 +56,42 @@ function assessDeclaredAuthority(source) {
         basis: 'No recognised authority classification was supplied; do not infer authority from title or ranking.' };
 }
 
+function compareExplicitClaims(sources) {
+  const groups = new Map();
+  for (const source of sources) {
+    if (!Array.isArray(source.claims)) continue;
+    for (const claim of source.claims) {
+      if (!isRecord(claim) || typeof claim.claimKey !== 'string' ||
+          typeof claim.position !== 'string' ||
+          !['AFFIRMS', 'DENIES'].includes(claim.position)) continue;
+      const key = claim.claimKey.trim().toLocaleLowerCase();
+      if (!key || key.length > 180) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({
+        sourceId: source.sourceId,
+        title: source.title,
+        publisher: source.publisher || null,
+        url: source.url || null,
+        position: claim.position,
+        statement: typeof claim.statement === 'string' ? claim.statement.slice(0, 500) : null,
+        provenance: 'PROVIDER_STRUCTURED_CLAIM_NOT_INDEPENDENTLY_VERIFIED'
+      });
+    }
+  }
+  const comparisons = [...groups.entries()].filter(([, entries]) =>
+    entries.some((entry) => entry.position === 'AFFIRMS') &&
+    entries.some((entry) => entry.position === 'DENIES'));
+  return {
+    conflictAssessment: comparisons.length ? 'EXPLICIT_OPPOSING_POSITIONS_FOUND' :
+      groups.size ? 'NO_EXPLICIT_OPPOSING_POSITIONS_FOUND' : 'NO_STRUCTURED_CLAIMS_AVAILABLE',
+    conflicts: comparisons.map(([claimKey, entries]) => ({
+      claimKey, status: 'UNRESOLVED_CONFLICT', positions: entries
+    })),
+    comparedClaimCount: groups.size,
+    limitation: 'Only provider-supplied structured claim positions are compared. This does not independently verify claims or detect unstated semantic contradictions.'
+  };
+}
+
 export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '', { now = Date.now(), limit = 12 } = {}) {
   if (!isRecord(record) || record.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
     return { ok: false, code: 'PROFESSIONAL_WORK_RECORD_INVALID' };
@@ -119,21 +155,23 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
     .slice(0, Math.max(1, Math.min(30, limit)));
   const referencedIds = new Set(rankedKnowledge.flatMap((item) => item.sourceReferences));
   const missingReferences = [...referencedIds].filter((id) => !sources.some((source) => source.sourceId === id));
+  const claimComparison = compareExplicitClaims(sources);
   return {
     ok: true, query: String(query || '').slice(0, 300),
     matchingSources: rankedSources, matchingKnowledge: rankedKnowledge,
     sourceReferenceGaps: missingReferences,
+    claimComparison,
     researchQuality: {
       authorityClassification: 'DECLARED_SOURCE_TYPE_ONLY',
       jurisdictionAssessment: requestedJurisdiction ? 'MATCHED_WHEN_SOURCE_JURISDICTION_IS_RECORDED' : 'NO_RECORD_JURISDICTION_FILTER',
-      conflictAssessment: 'NOT_PERFORMED_CONTENT_COMPARISON_REQUIRED',
+      conflictAssessment: claimComparison.conflictAssessment,
       currentnessAssessment: 'PUBLICATION_AGE_AND_RECORDED_EFFECTIVE_DATES_ONLY'
     },
     limitations: [
       'Search is based on recorded text and tags, not a comprehensive web or scholarly search.',
       'Authority tiers are provider-declared signals, not independent publisher or source authentication.',
       'Jurisdiction is only compared when the work record contains an explicit jurisdiction.',
-      'Conflicting claims are not detected by comparing titles or metadata; source content must be reviewed.',
+      'Conflict detection compares only explicit provider-supplied structured claim positions; it does not independently verify or infer semantic contradictions.',
       'Publication age and recorded effective dates do not prove that a source remains current.',
       'Do not treat a matching source or stored knowledge as a current standard or professional conclusion.'
     ]
