@@ -72,7 +72,9 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       sourceVersion,sourcePayload,state
     });
     const plan = planLegacyJourneyHandover(inventory);
-    if (!plan.ok) return {ok:false,code:plan.code};
+    if (!plan.ok || plan.automaticTransferAllowed !== true) {
+      return {ok:false,code:plan.code || 'CROSS_DB_HANDOVER_REQUIRES_REVIEW'};
+    }
     if (identity.provider === 'META_WEBHOOK' && identity.actorId !== legacyPhoneNumber) {
       return {ok:false,code:'CROSS_DB_META_ACTOR_MISMATCH'};
     }
