@@ -1028,6 +1028,38 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               reason: entity('reason')
             });
             break;
+          case 'SHARE_CLIENT_ITEM': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item) =>
+              item.consentStatus === 'CONSENTED' &&
+              (clientReference ? item.clientRef === clientReference
+                : clientName ? normalise(item.displayLabel) === normalise(clientName) : true));
+            const engagements = (record.engagementRecords || []).filter((item) =>
+              clients.some((client) => client.clientRef === item.clientReference) &&
+              (engagementReference ? item.engagementId === engagementReference : true));
+            if (clients.length !== 1 || engagements.length !== 1) {
+              return saveClarification(clients.length === 0
+                ? 'Which client has consented to receive this information?'
+                : 'Which client engagement should I share this with?');
+            }
+            const itemType = String(entity('item_type') || 'UPDATE').toUpperCase();
+            const title = entity('title');
+            const content = entity('content') || entity('description') || task.evidence?.map((item) => item.text).join(' ');
+            if (!title || !content) {
+              return saveClarification(!title
+                ? 'What title should I put on the information you want to share?'
+                : 'What exact information should I share with the client?');
+            }
+            commandResult = await this.shareClientItem({
+              ...input, clientRef: clients[0].clientRef,
+              engagementId: engagements[0].engagementId, itemType, title, content
+            });
+            break;
+          }
           case 'START_CLIENT_INTAKE': {
             const clientName = entity('client_name') || entity('recipient') || '';
             const engagementTitle = entity('engagement_title') || '';
