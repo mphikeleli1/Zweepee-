@@ -87,11 +87,23 @@ export function createWorkerCoreBridge({
     if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
       return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
     }
+    const suppliedPhone = typeof senderAddress === 'string'
+      ? senderAddress.trim().match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/)?.[1]
+      : null;
+    if (suppliedPhone !== senderPhoneNumber) {
+      return { ok: false, code: 'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH', retrySafe: true };
+    }
     try { await assertWriteOwnership(); }
     catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
-    return actorLinkStore.resolveActorForInbound({
+    const identity = await actorLinkStore.resolveActorForInbound({
       provider, messageId: eventId, processingToken: workerClaimToken, senderAddress, now
     });
+    if (!identity?.ok || identity.address !== senderPhoneNumber + '@c.us') {
+      return identity?.ok
+        ? { ok:false, code:'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH', retrySafe:true }
+        : identity;
+    }
+    return identity;
   }
 
   return Object.freeze({
