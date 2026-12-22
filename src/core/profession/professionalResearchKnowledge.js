@@ -101,7 +101,7 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
   const knowledge = Array.isArray(record.knowledge) ? record.knowledge.filter(isRecord) : [];
   const score = (entry) => {
     const title = new Set(tokens(entry.title));
-    const body = new Set(tokens([entry.content, entry.notes, entry.publisher, entry.topic,
+    const body = new Set(tokens([entry.content, entry.contentText, entry.notes, entry.publisher, entry.topic,
       entry.jurisdiction, ...(Array.isArray(entry.tags) ? entry.tags : [])].join(' ')));
     return queryTokens.reduce((total, token) => total + (title.has(token) ? 4 : body.has(token) ? 1 : 0), 0);
   };
@@ -135,6 +135,9 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
       sourceToolId: source.sourceToolId || null,
       sourceProviderIds: Array.isArray(source.sourceProviderIds) ? source.sourceProviderIds : [],
       sourceToolIds: Array.isArray(source.sourceToolIds) ? source.sourceToolIds : [],
+      contentExcerpt: typeof source.contentText === 'string' ? source.contentText.slice(0, 4000) : null,
+      contentStatus: source.contentStatus || (source.contentText ? 'PROVIDER_SUPPLIED_TEXT_NOT_AUTHENTICATED' : 'CONTENT_NOT_CAPTURED'),
+      claims: Array.isArray(source.claims) ? source.claims : [],
       authorityAssessment: authority, currentness, jurisdictionMatch,
       matchScore: lexicalScore + (jurisdictionMatch ? 3 : 0) -
         (jurisdictionMismatch ? 5 : 0) + authority.rank,
@@ -168,6 +171,7 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
       currentnessAssessment: 'PUBLICATION_AGE_AND_RECORDED_EFFECTIVE_DATES_ONLY'
     },
     limitations: [
+      'Source text is only available when a connected provider supplies it; captured text is not independently authenticated or checked against the live source.',
       'Search is based on recorded text and tags, not a comprehensive web or scholarly search.',
       'Authority tiers are provider-declared signals, not independent publisher or source authentication.',
       'Jurisdiction is only compared when the work record contains an explicit jurisdiction.',
