@@ -181,6 +181,17 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'SEARCH_RESEARCH' && result.result?.sources) {
+      const sources = Array.isArray(result.result.sources) ? result.result.sources : [];
+      const lines = ['Found and saved ' + sources.length + ' research source lead(s):'];
+      for (const source of sources.slice(0, 5)) {
+        lines.push('- ' + text(source.title, 180) +
+          (source.publisher ? ' — ' + text(source.publisher, 100) : '') +
+          (source.url ? ' (' + text(source.url, 240) + ')' : ''));
+      }
+      lines.push('These are unverified source leads. Check the original publications, authority, relevance and currentness before relying on them.');
+      return { text: lines.join('\\n').slice(0, 1400), handled: true, outcome, retrySafe: false };
+    }
     if (result.command === 'REQUEST_PROFESSIONAL_REVIEW' && result.result?.reviewRequest) {
       const request = result.result.reviewRequest;
       return {
