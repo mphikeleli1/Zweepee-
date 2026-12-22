@@ -81,6 +81,19 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
     risks: list(work.riskRegister, 20),
+    evidenceLibrary: list(record.evidenceLibrary, 100).map((item) => ({
+      evidenceId: item.evidenceId,
+      description: item.description,
+      sourceTitle: item.sourceTitle || null,
+      reference: item.reference || null,
+      provenance: item.provenance || 'UNSPECIFIED',
+      verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
+      recordedAt: item.recordedAt || null,
+      links: {
+        workPackageIds: Array.isArray(item.links?.workPackageIds) ? item.links.workPackageIds : [],
+        productVersions: Array.isArray(item.links?.productVersions) ? item.links.productVersions : []
+      }
+    })),
     workPackageEvidence: list(record.workPackageEvidence, 100).map((item) => ({
       evidenceId: item.evidenceId, workPackageId: item.workPackageId,
       description: item.description, verificationStatus: item.verificationStatus
@@ -90,6 +103,8 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       .map((x) => ({ workPackageId: x.id, issue: x.blocker || x.instruction })),
     counts: {
       products: products.length, sources: sources.length,
+      evidenceItems: list(record.evidenceLibrary, 1000).length,
+      evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
       actions: actions.length, decisions: decisions.length
     },
     dataLimitations: [
