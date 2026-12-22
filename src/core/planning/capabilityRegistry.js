@@ -26,6 +26,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   SASSA: 'services.sa_administration',
   TRADES_HIRE: 'commerce.trades',
   TRADES_QUOTE: 'commerce.trades',
+  TRADES_PROVIDER_REGISTER: 'commerce.trades',
   LEGAL_HELP: 'services.legal_navigation',
   HEALTH_REFERRAL: 'services.health_navigation',
   TRAVEL_BOOKING: 'travel.booking',
