@@ -209,3 +209,68 @@ test('Core preview-only runtime explicitly reports plan-only mode', () => {
   assert.equal(runtime.executionMode, 'PLAN_ONLY');
   assert.equal(starts, 0);
 });
+
+
+test('Core recovery never advances a journey answer already recorded for the inbound event', async () => {
+  const inboundEventId = 'META_WEBHOOK:message-recovered-answer';
+  const journey = {
+    schemaVersion: 1, journeyId: 'journey-recovery-1', actorId: 'actor-1',
+    taskId: 'task-1', status: 'ACTIVE', version: 3, capability: 'commerce.food',
+    confirmedAnswers: [{ inboundEventId, value: 'yes', evidence: null }],
+    currentQuestion: { questionId: 'next-question', text: 'What else?' },
+    data: {}
+  };
+  let advances = 0;
+  let completed = 0;
+  const adapter = {
+    capabilityId: 'commerce.food',
+    supportedIntents: ['FOOD_GROCERY_ORDER'],
+    async start() { return { ok: true }; },
+    async advance() { advances += 1; return { ok: true, outcome: 'MUST_NOT_ADVANCE' }; },
+    async reconcile() { return { ok: true }; }
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() { return null; },
+            async all() {
+              if (sql.includes('core_v2_journeys')) {
+                return { results: [{
+                  actor_id: journey.actorId, journey_id: journey.journeyId,
+                  task_id: journey.taskId, status: journey.status, version: journey.version,
+                  record_json: JSON.stringify(journey)
+                }] };
+              }
+              return { results: [] };
+            },
+            async run() { return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const inboundEventStore = {
+    async claim() {
+      return { ok: true, recovery: true, claimed: true, token: 'worker-claim-token-123456', preparedResult: null };
+    },
+    async recordPreparedResult() { return { ok: true }; },
+    async complete() { completed += 1; return { ok: true }; },
+    async markRecoveryRequired() { return { ok: true }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { CORE_DB: db, AI: { async run() { throw new Error('Recovery must not reinterpret'); } } },
+    capabilityAdapters: { 'commerce.food': adapter },
+    inboundEventStore
+  });
+  const result = await runtime.coordinateInbound({
+    actorId: 'actor-1', provider: 'META_WEBHOOK', eventId: 'message-recovered-answer',
+    message: 'yes', eventTimestamp: 1000
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'INBOUND_EVENT_ANSWER_ALREADY_APPLIED');
+  assert.equal(advances, 0);
+  assert.equal(completed, 1);
+});
