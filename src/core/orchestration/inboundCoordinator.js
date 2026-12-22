@@ -190,6 +190,34 @@ async function coordinateClaimedInboundMessage({
           (typeof professionalWorkContext !== 'object' || Array.isArray(professionalWorkContext))) {
         return fail('PROFESSIONAL_WORK_CONTEXT_INVALID');
       }
+      if (professionalWorkContext != null && typeof taskStore.listByActor === 'function') {
+        const storedTasks = await taskStore.listByActor(actorId);
+        if (!Array.isArray(storedTasks)) return fail('PROFESSIONAL_WORK_CONTINUITY_UNAVAILABLE', { retrySafe: true });
+        const activeProfessionalWork = storedTasks
+          .filter((item) => item.actorId === actorId &&
+            item.capabilityId === 'productivity.work_assistant' &&
+            item.intent === 'WORK_ASSISTANT' &&
+            item.preparedActionRef?.kind === 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' &&
+            !['COMPLETED', 'FAILED', 'CANCELLED'].includes(item.status))
+          .slice(-10)
+          .map((item) => ({
+            taskId: item.taskId,
+            status: item.status,
+            version: item.version,
+            profession: item.preparedActionRef.workSystem?.profession || null,
+            specialisation: item.preparedActionRef.workSystem?.specialisation || null,
+            task: item.preparedActionRef.workSystem?.task?.summary || null,
+            state: item.preparedActionRef.state || null,
+            deliverables: (item.preparedActionRef.workSystem?.expectedDeliverables || []).slice(0, 12),
+            nextWorkPackage: item.preparedActionRef.workSystem?.workPackages?.find((part) =>
+              !['APPROVED', 'COMPLETED'].includes(part.status)
+            )?.instruction || null
+          }));
+        const resolved = professionalWorkContext.ok === true && professionalWorkContext.context
+          ? { ...professionalWorkContext, context: { ...professionalWorkContext.context, activeProfessionalWork } }
+          : { ...(professionalWorkContext || {}), activeProfessionalWork };
+        professionalWorkContext = resolved;
+      }
     } catch (_) {
       return fail('PROFESSIONAL_WORK_CONTEXT_UNAVAILABLE', { retrySafe: true });
     }
