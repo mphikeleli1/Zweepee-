@@ -176,7 +176,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
-      'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE']),
+      'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -190,7 +191,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
-          'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE'].includes(task.intent)) {
+          'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,7 +361,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_RECORD_PROCUREMENT' || task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -397,8 +399,121 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               work.task.status !== 'PREPARED' ||
               work.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
               work.task.preparedActionRef?.actorId !== actorId) return fail('TRADES_PROCUREMENT_WORKSTREAM_NOT_OWNED');
-          if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+          if (task.intent === 'TRADES_SUPPLIER_RFQ_PREPARE') {
+            if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
+            const title = readEntity(task, ['title', 'materials', 'material', 'item']);
+            const description = readEntityValues(task, ['description', 'specification', 'materials', 'notes'], 2800);
+            const quantityText = readEntity(task, ['quantity']);
+            const normalizedQuantity = quantityText ? quantityText.replace(/,/g, '').trim() : '';
+            if (normalizedQuantity && !/^\\d{1,8}(?:\\.\\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_SUPPLIER_RFQ_QUANTITY_INVALID');
+            const quantity = normalizedQuantity ? Number(normalizedQuantity) : null;
+            const unit = readEntity(task, ['unit', 'capacity_unit']) || null;
+            const rfqId = 'trades-rfq-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-48);
+            const record = await professionalWork.recordProcurement({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId: rfqId, procurementId: rfqId, procurementType: 'REQUISITION',
+              title, description: description || null, quantity, unit,
+              scopeReference, relatedReference: jobId, status: 'DRAFT',
+              notes: 'RFQ draft only. No supplier has been contacted, no RFQ distributed and no purchase authorised.'
+            });
+            if (!record.ok) return record;
+            result = { ok: true, rfqId, requisition: record.entry, workstreamTaskId: work.task.taskId,
+              jobId, privateToProvider: true, externalActionsPerformed: false };
+            message = 'Supplier RFQ draft ' + rfqId + ' saved for job ' + jobId +
+              '. Requirements: ' + title + (description ? '. ' + description : '') +
+              (quantity == null ? '' : '. Quantity: ' + quantity + (unit ? ' ' + unit : '')) +
+              '. This is not sent to any supplier. Review the specification and arrange supplier contact through an authorised channel.';
+            preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_PREPARED', jobId, rfqId,
+              scopeReference, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE') {
+            if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
+            const rfqId = readEntity(task, ['rfq_reference', 'procurement_id', 'rfq_id']);
+            const supplier = readEntity(task, ['supplier', 'supplier_name']);
+            const title = readEntity(task, ['title', 'item', 'material']);
+            const amountText = readEntity(task, ['amount', 'price', 'quoted_amount']);
+            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\\s*/i, '').replace(/,/g, '').trim() : '';
+            if (!rfqId || !supplier || !title || !normalizedAmount || !/^\\d{1,10}(?:\\.\\d{1,2})?$/.test(normalizedAmount)) {
+              return { ok: false, code: 'TRADES_SUPPLIER_RFQ_RESPONSE_DETAILS_REQUIRED',
+                message: 'Give the exact RFQ reference, supplier name, quoted item or package, total amount and currency. No response has been recorded.' };
+            }
+            const rfq = (work.task.preparedActionRef.procurementRecords || []).find((item) =>
+              item.procurementId === rfqId && item.recordId === rfqId &&
+              item.procurementType === 'REQUISITION' && item.relatedReference === jobId &&
+              item.scopeReference === scopeReference);
+            if (!rfq) return fail('TRADES_SUPPLIER_RFQ_REFERENCE_NOT_FOUND');
+            const amount = Number(normalizedAmount);
+            const currency = (readEntity(task, ['currency']) || 'ZAR').toUpperCase();
+            if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) return fail('TRADES_SUPPLIER_RFQ_RESPONSE_AMOUNT_INVALID');
+            const quantityText = readEntity(task, ['quantity']);
+            const quantity = quantityText ? Number(quantityText.replace(/,/g, '').trim()) : null;
+            if (quantityText && (!Number.isFinite(quantity) || quantity <= 0)) return fail('TRADES_SUPPLIER_RFQ_RESPONSE_QUANTITY_INVALID');
+            const responseRecord = await professionalWork.recordProcurement({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId: 'trades-rfq-response-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40),
+              procurementId: rfqId, procurementType: 'QUOTATION', title, supplier, amount, currency,
+              quantity, unit: readEntity(task, ['unit', 'capacity_unit']) || rfq.unit || null,
+              description: readEntityValues(task, ['description', 'specification', 'delivery_terms', 'validity'], 2500) || null,
+              scopeReference, relatedReference: jobId, status: 'RECEIVED',
+              notes: 'Provider-recorded supplier response received outside mrAI. Supplier, quotation, VAT, stock and delivery are not independently verified.'
+            });
+            if (!responseRecord.ok) return responseRecord;
+            result = { ok: true, rfqId, quotation: responseRecord.entry, workstreamTaskId: work.task.taskId,
+              jobId, privateToProvider: true, externalActionsPerformed: false };
+            message = 'Supplier quotation from ' + supplier + ' recorded against RFQ ' + rfqId +
+              ': ' + currency + ' ' + amount + '. It was entered by you from a response received outside mrAI; it has not been independently verified and has not been accepted or ordered.';
+            preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_RESPONSE', jobId, rfqId,
+              procurementRecordId: responseRecord.entry.recordId, workstreamTaskId: work.task.taskId,
+              externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_SUPPLIER_RFQ_COMPARE') {
+            const rfqId = readEntity(task, ['rfq_reference', 'procurement_id', 'rfq_id']);
+            if (!rfqId) return { ok: false, code: 'TRADES_SUPPLIER_RFQ_REFERENCE_REQUIRED',
+              message: 'Give the exact RFQ reference. No comparison has been created.' };
             const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
+              ? work.task.preparedActionRef.procurementRecords.filter((item) => item.procurementId === rfqId &&
+                  item.relatedReference === jobId && item.scopeReference === scopeReference)
+              : [];
+            const requisition = records.find((item) => item.procurementType === 'REQUISITION' && item.recordId === rfqId);
+            const quotations = records.filter((item) => item.procurementType === 'QUOTATION' && item.status === 'RECEIVED');
+            if (!requisition) return fail('TRADES_SUPPLIER_RFQ_REFERENCE_NOT_FOUND');
+            if (quotations.length < 2) return { ok: false, code: 'TRADES_SUPPLIER_RFQ_MORE_QUOTES_REQUIRED',
+              message: 'At least two supplier quotations recorded against this exact RFQ are needed for comparison.' };
+            const groups = new Map();
+            for (const quotation of quotations) {
+              const currency = String(quotation.currency || '').toUpperCase();
+              if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(quotation.amount)) continue;
+              if (!groups.has(currency)) groups.set(currency, []);
+              groups.get(currency).push(quotation);
+            }
+            const comparisons = [...groups.entries()].map(([currency, entries]) => ({
+              currency, quotes: entries.sort((left, right) => left.amount - right.amount).map((item) => ({
+                supplier: item.supplier, title: item.title, amount: item.amount,
+                description: item.description, quantity: item.quantity, unit: item.unit,
+                recordedAt: item.recordedAt, verificationStatus: item.verificationStatus
+              }))
+            }));
+            const comparisonRecord = await professionalWork.recordProcurement({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId: 'trades-rfq-comparison-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-36),
+              procurementId: rfqId, procurementType: 'COMPARISON',
+              title: 'Supplier quote comparison for ' + rfqId,
+              description: 'Compared ' + quotations.length + ' provider-recorded supplier quotations for the same RFQ. Prices are ranked only within the same currency.',
+              scopeReference, relatedReference: jobId, status: 'DRAFT',
+              notes: 'Price-only comparison. Verify exact specification, quantities, VAT, delivery, warranty, quote validity and supplier identity before any decision. No supplier selected; no spend approved; no order issued.'
+            });
+            if (!comparisonRecord.ok) return comparisonRecord;
+            result = { ok: true, rfqId, comparisons, comparison: comparisonRecord.entry,
+              workstreamTaskId: work.task.taskId, privateToProvider: true, externalActionsPerformed: false };
+            message = 'Supplier quote comparison for RFQ ' + rfqId + ':\\n' + comparisons.map((group) =>
+              'Currency ' + group.currency + ':\\n' + group.quotes.map((item, index) =>
+                (index + 1) + '. ' + item.supplier + ' — ' + group.currency + ' ' + item.amount +
+                (item.description ? '; details: ' + item.description : '')).join('\\n')
+            ).join('\\n') +
+              '\\nThis is a price-only comparison within each currency. It does not establish best value. Check specifications, VAT, delivery, warranty and validity. No supplier has been selected and no order has been placed.';
+            preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_COMPARISON', jobId, rfqId,
+              quotationCount: quotations.length, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+            const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
+ Array.isArray(work.task.preparedActionRef.procurementRecords)
               ? work.task.preparedActionRef.procurementRecords.filter((item) => item.relatedReference === jobId)
               : [];
             message = records.length
