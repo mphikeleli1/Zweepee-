@@ -99,3 +99,27 @@ test('Worker Core bridge rejects an unverified sender identity', async () => {
   });
   assert.equal(identity.code, 'WHATSAPP_INBOUND_IDENTITY_NOT_VERIFIED');
 });
+
+
+test('Worker Core bridge rejects a sender address outside the locked sender identity', async () => {
+  let databaseReads = 0;
+  const trackedDb = {
+    prepare() {
+      databaseReads += 1;
+      return { bind() { return { async first() { return null; } }; } };
+    },
+    async batch() { return []; }
+  };
+  const bridge = createWorkerCoreBridge({
+    env: { DB: trackedDb, CORE_DB: db(), AI: { async run() { return { response: '{}' }; } } },
+    senderPhoneNumber: '27820000000',
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+  });
+  const result = await bridge.resolveActor({
+    provider: 'GREEN_API', eventId: 'other-sender-event',
+    workerClaimToken: 'worker_claim_token_123456',
+    senderAddress: '27821111111@c.us', now: 1700000000000
+  });
+  assert.equal(result.code, 'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH');
+  assert.equal(databaseReads, 0);
+});
