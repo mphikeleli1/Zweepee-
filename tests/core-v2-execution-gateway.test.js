@@ -154,8 +154,7 @@ test('uncertain execution is not retried after the approval is consumed', async 
     executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-1',
     executionId: 'execution-1', approvalId: 'approval-1', now: 201
   });
-  assert.equal(replay.ok, true);
-  assert.equal(replay.outcome, 'NOT_VERIFIED');
+  assert.equal(replay.code, 'EXECUTION_NOT_PREPARED');
   assert.equal(service.executes, 1);
 });
 
