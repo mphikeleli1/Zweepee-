@@ -1343,7 +1343,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if (!searched.ok) return searched;
           if (!Array.isArray(searched.results) || searched.results.length === 0) return {
             ok: true, outcome: 'TRADES_SUPPLIER_SEARCH_NO_MATCHES', results: [],
-            message: 'The connected supplier source returned no matching offers. No supplier has been contacted and no prices or stock have been assumed.'
+            sourceStatuses: Array.isArray(searched.sourceStatuses) ? searched.sourceStatuses : [],
+            searchedSourceCount: searched.searchedSourceCount || 0,
+            failedSourceCount: searched.failedSourceCount || 0,
+            message: 'No offers were returned by the supplier sources that completed the search.' +
+              ((searched.failedSourceCount || 0) ? ' ' + searched.failedSourceCount + ' other source(s) failed and were not treated as no-match results.' : '') +
+              ' No supplier has been contacted and no prices or stock have been assumed.'
           };
           if (searched.results.length > 30) return fail('TRADES_SUPPLIER_RESULT_LIMIT_EXCEEDED');
           const offers = [];
