@@ -282,3 +282,24 @@ test('Core recovery never advances a journey answer already recorded for the inb
   assert.equal(reconciliations, 1);
   assert.equal(completed, 1);
 });
+
+
+test('Core refuses structured WhatsApp approval buttons until an explicit modality adapter is registered', async () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  const runtime = createCoreV2Runtime({
+    env: { CORE_DB: db, AI: { async run() { return { response: '{}' }; } } }
+  });
+  const result = await runtime.coordinateInboundEnvelope({
+    envelope: {
+      schemaVersion: '2.0',
+      provider: 'META_WEBHOOK',
+      eventId: 'wamid.approval-test',
+      actorId: 'actor-1',
+      receivedAt: 100,
+      content: { type: 'BUTTON', buttonId: 'approve:task-1:approval-1' }
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INBOUND_MODALITY_ADAPTER_UNAVAILABLE');
+  assert.equal(result.contentType, 'BUTTON');
+});
