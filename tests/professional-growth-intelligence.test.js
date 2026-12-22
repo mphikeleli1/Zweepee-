@@ -30,9 +30,13 @@ const base = {
 };
 
 test('daily briefing prioritises recorded overdue work, blockers and evidence gaps', () => {
-  const brief = buildProfessionalDailyBriefing(base, { now: Date.parse('2026-12-24T08:00:00Z') });
+  const now = Date.parse('2026-12-24T08:00:00Z');
+  const fixture = { ...base, actions: base.actions.map((item) => item.actionId === 'a-today'
+    ? { ...item, dueAt: now + 2 * 60 * 60 * 1000 } : item) };
+  const brief = buildProfessionalDailyBriefing(fixture, { now });
   assert.equal(brief.ok, true);
   assert.equal(brief.priorities[0].type, 'OVERDUE_COMMITMENT');
+  assert.ok(brief.priorities.some((item) => item.type === 'DUE_WITHIN_24_HOURS'));
   assert.ok(brief.priorities.some((item) => item.type === 'WORK_BLOCKED'));
   assert.ok(brief.priorities.some((item) => item.type === 'EVIDENCE_MISSING'));
   assert.ok(brief.priorities.some((item) => item.type === 'DECISION_WAITING'));
