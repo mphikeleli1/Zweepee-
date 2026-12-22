@@ -119,6 +119,10 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
         return { ok: false, code: 'VAULT_CUSTODY_METADATA_INVALID' };
       }
       const ownerKey = await ownerLookupKey(owner, encryptionSecret);
+      const contentHash = sourceEventKey
+        ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+            .map((value) => value.toString(16).padStart(2, '0')).join('')
+        : null;
       if (sourceEventKey) {
         const existing = await db.prepare(
           'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND source_event_key = ? LIMIT 1'
@@ -126,6 +130,14 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
         if (existing) {
           const key = await deriveKey(encryptionSecret);
           const metadata = await decryptMetadata(existing.metadata_ciphertext, key, owner, existing.item_id);
+          if (metadata.contentHash !== contentHash || metadata.category !== category ||
+              metadata.contentType !== contentType || metadata.fileName !== fileName ||
+              metadata.size !== bytes.length ||
+              metadata.custody?.purpose !== input.custody?.purpose ||
+              metadata.custody?.consentId !== input.custody?.consentId ||
+              metadata.custody?.workflowRef !== (input.custody?.workflowRef || null)) {
+            return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
+          }
           return { ok: true, item: { itemId: existing.item_id, ...metadata }, replayed: true };
         }
       }
@@ -134,6 +146,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       const key = await deriveKey(encryptionSecret);
       const metadata = {
         fileName, contentType, category, size: bytes.length,
+        ...(contentHash ? { contentHash } : {}),
         createdAt: now(), updatedAt: now(),
         ...(typeof input.description === 'string' && input.description.trim()
           ? { description: input.description.trim().slice(0, 240) } : {}),
@@ -171,6 +184,14 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
           if (existing) {
             const key = await deriveKey(encryptionSecret);
             const savedMetadata = await decryptMetadata(existing.metadata_ciphertext, key, owner, existing.item_id);
+            if (savedMetadata.contentHash !== contentHash || savedMetadata.category !== category ||
+                savedMetadata.contentType !== contentType || savedMetadata.fileName !== fileName ||
+                savedMetadata.size !== bytes.length ||
+                savedMetadata.custody?.purpose !== input.custody?.purpose ||
+                savedMetadata.custody?.consentId !== input.custody?.consentId ||
+                savedMetadata.custody?.workflowRef !== (input.custody?.workflowRef || null)) {
+              return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
+            }
             return { ok: true, item: { itemId: existing.item_id, ...savedMetadata }, replayed: true };
           }
         }
