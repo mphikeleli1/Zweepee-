@@ -308,23 +308,25 @@ export function createWorkerCoreBridge({
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
-      if (result?.ok && result.outcome === 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED') {
-        const recipient = result.deliveryRecipient;
-        const token = result.token;
+      const clientInvitation = result?.result;
+      if (result?.ok && clientInvitation?.outcome === 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED') {
+        const recipient = clientInvitation.deliveryRecipient;
+        const token = clientInvitation.token;
         if (previewOnly || typeof sendResponseMessage !== 'function' ||
             typeof recipient !== 'string' || !/^\\d{7,15}$/.test(recipient) ||
             typeof token !== 'string') {
           await professionalClientWhatsAppIdentityStore.revokeInvitation({ actorId:identity.actorId,token });
-          return { ok:false,code:'CLIENT_INVITATION_DELIVERY_NOT_CONFIGURED' };
+          return { ...result, ok:false, code:'CLIENT_INVITATION_DELIVERY_NOT_CONFIGURED' };
         }
         try {
           await assertWriteOwnership();
           const receipt = await sendResponseMessage(recipient, {
-            text: `A professional has invited you to join a specific mrAI engagement as a ${result.memberRole.toLowerCase().replaceAll('_',' ')}. To accept, reply: ACCEPT ${token}. To decline, reply: DECLINE ${token}. Your access will not start until you explicitly accept. You will only see information deliberately shared with this engagement. This invitation expires at ${new Date(result.expiresAt).toISOString()}.`
+            text: `A professional has invited you to join a specific mrAI engagement as a ${clientInvitation.memberRole.toLowerCase().replaceAll('_',' ')}. To accept, reply: ACCEPT ${token}. To decline, reply: DECLINE ${token}. Your access will not start until you explicitly accept. You will only see information deliberately shared with this engagement. This invitation expires at ${new Date(clientInvitation.expiresAt).toISOString()}.`
           });
           if (receipt?.success !== true) throw new Error('CLIENT_INVITATION_SEND_NOT_CONFIRMED');
-          const { token: _token, deliveryRecipient: _recipient, ...safe } = result;
-          return { ...safe, deliveryStatus:'SENT', deliveryMessageId:receipt.messageId || null };
+          const { token: _token, deliveryRecipient: _recipient, ...safeCommandResult } = clientInvitation;
+          return { ...result, result: { ...safeCommandResult, deliveryStatus:'SENT',
+            deliveryMessageId:receipt.messageId || null } };
         } catch (_) {
           await professionalClientWhatsAppIdentityStore.revokeInvitation({ actorId:identity.actorId,token });
           return { ok:false,code:'CLIENT_INVITATION_DELIVERY_FAILED',retrySafe:true };
