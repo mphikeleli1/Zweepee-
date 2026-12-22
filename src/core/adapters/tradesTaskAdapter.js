@@ -171,7 +171,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
+      'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
+      'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -180,7 +182,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT'].includes(task.intent)) {
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
+          'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
+          'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -200,6 +204,17 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const appointmentResult = await jobLifecycleStore.getAppointment({ actorId, jobId: job.jobId });
           if (!appointmentResult.ok) return appointmentResult;
           const currentAppointment = appointmentResult.appointment;
+          const workHistoryResult = await jobLifecycleStore.getWorkHistory({ actorId, jobId: job.jobId, limit: 40 });
+          if (!workHistoryResult.ok) return workHistoryResult;
+          const workEvents = workHistoryResult.events || [];
+          const workHistoryText = workEvents.length
+            ? '\nWork history:\n' + workEvents.map((event) =>
+              '- ' + event.eventType + ': ' +
+              (event.details?.note || event.details?.description || event.details?.summary ||
+                event.details?.decision || 'recorded') +
+              (event.details?.completionId ? ' [' + event.details.completionId + ']' : '')).join('\n')
+            : '';
+          const latestCompletion = [...workEvents].reverse().find((event) => event.eventType === 'COMPLETION_SUBMITTED');
           const quoteStateText = currentQuote?.status === 'SUBMITTED'
             ? ' A quote is awaiting your decision; the job is not booked.'
             : currentQuote?.status === 'ACCEPTED'
@@ -223,7 +238,10 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             quoteId: currentQuote?.quoteId || null, quoteStatus: currentQuote?.status || 'NONE',
             appointmentId: currentAppointment?.appointmentId || null,
             appointmentStatus: currentAppointment?.status || 'NONE',
+            latestCompletionId: latestCompletion?.details?.completionId || null,
+            workEventCount: workEvents.length,
             externalActionsPerformed: false };
+          message += workHistoryText;
           result = { ok: true, job };
         } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
           const jobs = await jobStore.listOwned(actorId, { limit: 20 });
@@ -266,9 +284,84 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
               (job.status === 'QUOTE_ACCEPTED'
                 ? '. The customer accepted your quote. Propose an appointment for this job.'
-                : '. Prepare or revise the quote for this job.')).join('\n') : '');
+                : ['BOOKED','IN_PROGRESS'].includes(job.status)
+                  ? '. Record progress, attach evidence and submit completion when the work is finished.'
+                  : job.status === 'COMPLETION_SUBMITTED'
+                    ? '. Your completion submission is awaiting the customer.'
+                    : '. Prepare or revise the quote for this job.')).join('\n') : '');
           preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
             acceptedJobCount: accepted.jobs.length, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_RECORD_PROGRESS') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const note = readEntity(task, ['progress_note', 'note', 'description']) ||
+            (task.evidence || []).map((item) => item.text).filter(Boolean).join(' ');
+          if (!requested || !note || note.trim().length < 3) return { ok: false, code: 'TRADES_JOB_PROGRESS_DETAILS_REQUIRED',
+            message: 'Please identify the booked job and describe the work completed so far. Nothing has been recorded yet.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.recordWorkProgress({ providerActorId: actorId, jobId: requested,
+            note, eventId: 'trades-progress:' + task.taskId, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = 'Progress recorded for job ' + requested + '. The job is now ' + result.job.status +
+            '. This updates the job record only; it does not notify the customer.';
+          preparedActionRef = { kind: 'TRADES_JOB_PROGRESS', jobId: requested,
+            eventId: 'trades-progress:' + task.taskId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_ATTACH_EVIDENCE') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const description = readEntity(task, ['evidence_description', 'description', 'title']);
+          const reference = readEntity(task, ['evidence_reference', 'source_url', 'reference']) || null;
+          if (!requested || !description) return { ok: false, code: 'TRADES_JOB_EVIDENCE_DETAILS_REQUIRED',
+            message: 'Please identify the job and describe the supporting evidence. You may include a document or photo reference, but this chat action does not upload files.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.attachWorkEvidence({ providerActorId: actorId, jobId: requested,
+            description, reference, eventId: 'trades-evidence:' + task.taskId, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = 'Evidence description recorded for job ' + requested +
+            (reference ? '. The supplied reference was saved but not fetched or verified.' : '.') +
+            ' No file was uploaded and the customer has not been notified.';
+          preparedActionRef = { kind: 'TRADES_JOB_EVIDENCE', jobId: requested,
+            eventId: 'trades-evidence:' + task.taskId, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_SUBMIT_COMPLETION') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const summary = readEntity(task, ['completion_summary', 'summary', 'description']);
+          if (!requested || !summary || summary.trim().length < 10) return { ok: false, code: 'TRADES_JOB_COMPLETION_DETAILS_REQUIRED',
+            message: 'Please identify the job and provide a clear completion summary. At least one evidence record must already be attached. Nothing has been submitted.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.submitWorkCompletion({ providerActorId: actorId, jobId: requested,
+            summary, eventId: 'trades-completion-submit:' + task.taskId, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = 'Completion ' + result.completion.completionId + ' submitted for job ' + requested +
+            '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
+          preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
+            completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_REVIEW_COMPLETION') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const completionId = readEntity(task, ['completion_id', 'completionid']);
+          const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
+          const decision = /^(accept|accepted|approve|approved|complete|completed)$/i.test(decisionValue) ? 'ACCEPT'
+            : /^(changes|request changes|revise|redo|not complete)$/i.test(decisionValue) ? 'REQUEST_CHANGES'
+              : /^(dispute|disputed|raise dispute)$/i.test(decisionValue) ? 'DISPUTE' : null;
+          if (!requested || !completionId || !decision) return { ok: false, code: 'TRADES_JOB_COMPLETION_REVIEW_DETAILS_REQUIRED',
+            message: 'Please identify the exact job and completion reference, then explicitly say accept, request changes or dispute. A plain yes or no is not enough. Nothing has changed.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.reviewWorkCompletion({ customerActorId: actorId, jobId: requested,
+            completionId, decision, note: readEntity(task, ['review_note', 'notes', 'description']) || null,
+            eventId: 'trades-completion-review:' + task.taskId, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = decision === 'ACCEPT'
+            ? 'You accepted completion ' + completionId + '. Job ' + requested + ' is now marked completed in mrAI. This is customer sign-off, not an independent technical certification.'
+            : decision === 'DISPUTE'
+              ? 'Your dispute for job ' + requested + ' has been recorded. The job is marked disputed; no independent resolution has occurred.'
+              : 'You requested changes to completion ' + completionId + '. The job has returned to in-progress status for the provider to address.';
+          preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_REVIEW', jobId: requested,
+            completionId, decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_PROVIDER_PROPOSE_APPOINTMENT') {
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
           const startsAt = readEntity(task, ['starts_at', 'start_time', 'appointment_start', 'appointment_time']);
