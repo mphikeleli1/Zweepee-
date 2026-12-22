@@ -216,6 +216,25 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 columns: entity('columns'),
                 rows: entity('rows')
               };
+            } else if (toolId === 'professional.research_compare') {
+              const storedSources = (target.task.preparedActionRef.researchSources || []).map((source) => ({
+                id: source.sourceId, title: source.title, publisher: source.publisher || null,
+                url: source.url || null, sourceType: source.sourceType || 'UNSPECIFIED',
+                jurisdiction: source.jurisdiction || null, topic: source.topic || null,
+                publishedAt: source.publishedAt ?? null, effectiveFrom: source.effectiveFrom || null,
+                effectiveTo: source.effectiveTo || null, sourceStatus: source.sourceStatus || 'STATUS_UNKNOWN',
+                verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
+                notes: source.notes || null
+              }));
+              const sourceIds = entity('source_ids');
+              const selectedSources = Array.isArray(sourceIds) && sourceIds.length
+                ? storedSources.filter((source) => sourceIds.includes(source.id))
+                : storedSources;
+              toolInput = {
+                title: entity('title') || 'Professional research comparison',
+                query: entity('research_query') || entity('content') || '',
+                sources: selectedSources
+              };
             } else if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report') {
               const storedEvidence = toolId === 'professional.evidence_report'
                 ? (target.task.preparedActionRef.evidenceLibrary || []).map((item) => ({
@@ -249,7 +268,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             }
             const toolResult = nativeTools.run({ toolId, input: toolInput });
             if (!toolResult.ok) return toolResult;
-            if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report') {
+            if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report' ||
+                toolId === 'professional.research_compare') {
               const saved = await this.saveWorkProduct({
                 ...input,
                 productId: target.task.preparedActionRef.workProducts?.slice(-1)[0]?.title === toolResult.title
@@ -277,6 +297,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                       unresolvedEvidenceReferences: toolResult.unresolvedEvidenceReferences,
                       unreferencedEvidenceIds: toolResult.unreferencedEvidenceIds,
                       gapCount: toolResult.gapCount
+                    } : {}),
+                    ...(toolId === 'professional.research_compare' ? {
+                      sourceCount: toolResult.sourceCount,
+                      gapCount: toolResult.gapCount,
+                      duplicateUrlCount: toolResult.duplicateUrlCount
                     } : {}),
                     productId: saved.workProducts?.slice(-1)[0]?.productId || null
                   },
