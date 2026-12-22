@@ -359,7 +359,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (task.intent === 'TRADES_JOB_RECORD_PROCUREMENT' || task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
               ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
@@ -377,6 +377,14 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId });
           if (!quoteResult.ok) return quoteResult;
           if (!quoteResult.quote || quoteResult.quote.status !== 'ACCEPTED') return fail('TRADES_JOB_ACCEPTED_QUOTE_REQUIRED');
+          const scopeReference = readEntity(task, ['scope_reference', 'variation_id']) || quoteResult.quote.quoteId;
+          if (scopeReference !== quoteResult.quote.quoteId) {
+            const variations = await jobLifecycleStore.getVariations({ actorId, jobId });
+            if (!variations.ok) return variations;
+            if (!variations.variations.some((item) => item.variationId === scopeReference && item.status === 'ACCEPTED')) {
+              return fail('TRADES_SUPPLIER_SCOPE_REFERENCE_NOT_ACCEPTED');
+            }
+          }
           const context = professionalWorkContext?.ok === true && professionalWorkContext.context
             ? professionalWorkContext.context : (professionalWorkContext || {});
           const workstreams = Array.isArray(context.activeProfessionalWork) ? context.activeProfessionalWork : [];
@@ -405,7 +413,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const description = readEntityValues(task, ['description', 'specification', 'materials', 'notes'], 2800);
             const quantityText = readEntity(task, ['quantity']);
             const normalizedQuantity = quantityText ? quantityText.replace(/,/g, '').trim() : '';
-            if (normalizedQuantity && !/^\\d{1,8}(?:\\.\\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_SUPPLIER_RFQ_QUANTITY_INVALID');
+            if (normalizedQuantity && !/^\d{1,8}(?:\.\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_SUPPLIER_RFQ_QUANTITY_INVALID');
             const quantity = normalizedQuantity ? Number(normalizedQuantity) : null;
             const unit = readEntity(task, ['unit', 'capacity_unit']) || null;
             const rfqId = 'trades-rfq-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-48);
@@ -431,8 +439,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const supplier = readEntity(task, ['supplier', 'supplier_name']);
             const title = readEntity(task, ['title', 'item', 'material']);
             const amountText = readEntity(task, ['amount', 'price', 'quoted_amount']);
-            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\\s*/i, '').replace(/,/g, '').trim() : '';
-            if (!rfqId || !supplier || !title || !normalizedAmount || !/^\\d{1,10}(?:\\.\\d{1,2})?$/.test(normalizedAmount)) {
+            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim() : '';
+            if (!rfqId || !supplier || !title || !normalizedAmount || !/^\d{1,10}(?:\.\d{1,2})?$/.test(normalizedAmount)) {
               return { ok: false, code: 'TRADES_SUPPLIER_RFQ_RESPONSE_DETAILS_REQUIRED',
                 message: 'Give the exact RFQ reference, supplier name, quoted item or package, total amount and currency. No response has been recorded.' };
             }
@@ -503,12 +511,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             if (!comparisonRecord.ok) return comparisonRecord;
             result = { ok: true, rfqId, comparisons, comparison: comparisonRecord.entry,
               workstreamTaskId: work.task.taskId, privateToProvider: true, externalActionsPerformed: false };
-            message = 'Supplier quote comparison for RFQ ' + rfqId + ':\\n' + comparisons.map((group) =>
-              'Currency ' + group.currency + ':\\n' + group.quotes.map((item, index) =>
+            message = 'Supplier quote comparison for RFQ ' + rfqId + ':\n' + comparisons.map((group) =>
+              'Currency ' + group.currency + ':\n' + group.quotes.map((item, index) =>
                 (index + 1) + '. ' + item.supplier + ' — ' + group.currency + ' ' + item.amount +
-                (item.description ? '; details: ' + item.description : '')).join('\\n')
-            ).join('\\n') +
-              '\\nThis is a price-only comparison within each currency. It does not establish best value. Check specifications, VAT, delivery, warranty and validity. No supplier has been selected and no order has been placed.';
+                (item.description ? '; details: ' + item.description : '')).join('\n')
+            ).join('\n') +
+              '\nThis is a price-only comparison within each currency. It does not establish best value. Check specifications, VAT, delivery, warranty and validity. No supplier has been selected and no order has been placed.';
             preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_COMPARISON', jobId, rfqId,
               quotationCount: quotations.length, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
