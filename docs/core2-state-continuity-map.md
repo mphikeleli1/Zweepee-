@@ -85,6 +85,12 @@ This is deliberately read-only. Cloudflare KV does not provide compare-and-swap 
 - Google OAuth account records and encrypted credentials remain in their existing Google tables/secrets; Core must not copy bearer credentials into task/journey JSON.
 - Durable Object user passports, KV user/catalogue/cache records, queues and dead-letter/recovery state are independent state sources and are not migrated merely by creating Core task/journey tables.
 
+## Database isolation boundary
+
+The Core runtime now requires an explicit `CORE_DB` D1 binding for its journey, task, approval and Core-owned event tables. It deliberately does not fall back to `env.DB`, which is the existing Worker database binding. This prevents an accidental Core runtime initialisation from writing its new state tables into the current production Worker database.
+
+The Worker inbound-event binding is a separate dependency: when the eventual bridge is wired, `createWorkerInboundEventBinding(env.DB)` must be injected as the runtime `inboundEventStore`. That adapter writes only the existing Worker-owned `whatsapp_inbound_events` ledger, while the Core runtime's own state stores use `CORE_DB`. The Core D1 migrations must be applied to the separately provisioned database, not to the Worker database. No `CORE_DB` binding or database ID is provisioned by this code change, and no migration has been applied.
+
 ## New Core 2.0 state (separate and not yet a replacement)
 - `core_v2_journeys`: typed Core-owned journeys.
 - `core_v2_tasks`: typed, actor-owned task lifecycle.
