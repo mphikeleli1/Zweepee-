@@ -265,6 +265,18 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'CAPTURE_VOICE_NOTE' && result.result?.task) {
+      const notes = result.result.task.preparedActionRef?.voiceNotes || [];
+      const note = notes.slice(-1)[0] || {};
+      return {
+        text: 'Voice note saved to your professional work record.' +
+          (note.clientReference ? ' Client: ' + text(note.clientReference, 100) + '.' : '') +
+          (note.projectReference ? ' Project: ' + text(note.projectReference, 100) + '.' : '') +
+          ' Transcript: “' + text(note.transcript, 900) + '”' +
+          ' This is a captured transcript, not a verified instruction or completed action.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'START_CLIENT_INTAKE' &&
         result.outcome === 'PROFESSIONAL_CLIENT_INTAKE_STARTED') {
       const client = result.result?.client || {};
