@@ -96,7 +96,7 @@ export function resolveSouthAfricanTradeAuthority(trade) {
   // Do not let an unrecognised spelling or composite trade description bypass
   // a statutory authority check by falling through to a general partner.
   const statutorySignals = [
-    { key: 'GAS', pattern: /\b(GAS PRACTITIONER|GAS INSTALLER|GAS FITTER|GAS INSTALLATION|GAS FITTING|LPG|NATURAL GAS|REFRIGERANT GAS|COMPRESSED GAS)\b/ },
+    { key: 'GAS', pattern: /\b(GAS PRACTITIONER|GAS INSTALLER|GAS FITTER|GAS INSTALLATION|GAS FITTING|LPG|NATURAL GAS|REFRIGERANT GAS|COMPRESSED GAS|GAS)\b/ },
     { key: 'PLUMBING', pattern: /\b(PLUMBER|PLUMBING)\b/ },
     { key: 'ELECTRICAL', pattern: /\b(ELECTRICIAN|ELECTRICAL)\b/ },
     { key: 'CONSTRUCTION_MANAGEMENT', pattern: /\bCONSTRUCTION (PROJECT )?MANAGER\b/ }
