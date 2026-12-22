@@ -191,7 +191,7 @@ test('Core 2.0 refuses to use the Worker DB as its Core database', () => {
 });
 
 
-test('Core preview-only runtime advertises plan-only mode and withholds domain adapters', () => {
+test('Core preview-only runtime explicitly reports plan-only mode', () => {
   const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
   let starts = 0;
   const foodAdapter = {
