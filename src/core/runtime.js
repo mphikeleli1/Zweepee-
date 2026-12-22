@@ -10,6 +10,7 @@ import { createD1TaskStore } from './tasks/d1TaskStore.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
+import { buildAssistantOperatingDashboard } from './orchestration/assistantOperatingDashboard.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
@@ -926,6 +927,27 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
+    async getAssistantOperatingDashboard({ actorId, now = Date.now() } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim()) {
+        return { ok:false,code:'ASSISTANT_DASHBOARD_ACTOR_REQUIRED' };
+      }
+      try {
+        const [tasks,journeys]=await Promise.all([
+          taskStore.listByActor(actorId),
+          journeyStore.listByActor(actorId)
+        ]);
+        if (!Array.isArray(tasks) || !Array.isArray(journeys)) {
+          return { ok:false,code:'ASSISTANT_DASHBOARD_STATE_INVALID',retrySafe:true };
+        }
+        return buildAssistantOperatingDashboard({
+          tasks:tasks.filter(item=>item.actorId===actorId),
+          journeys:journeys.filter(item=>item.actorId===actorId),
+          now
+        });
+      } catch (_) {
+        return { ok:false,code:'ASSISTANT_DASHBOARD_LOOKUP_FAILED',retrySafe:true };
+      }
+    },
 
     professionalProfiles,
     verifyProfessionalReviewerAuthority(input) {
