@@ -497,7 +497,11 @@ export async function coordinateInboundMessage(input = {}) {
       return fail('INBOUND_EVENT_RECOVERY_HANDLER_REQUIRED', { retrySafe: true });
     }
     let recovered;
-    const recoveryPayload = claimed.previousResult?.recoveryPayload ?? claimed.previousResult;
+    // Prefer the exact answer intent durably prepared before any journey
+    // mutation. This survives an isolate interruption and avoids a second
+    // AI interpretation of the same inbound free-text message.
+    const recoveryPayload = claimed.previousResult?.recoveryPayload ??
+      claimed.previousResult ?? claimed.preparedResult ?? null;
     try {
       recovered = await input.recoverInboundEvent({
         actorId, provider, eventId, messageHash,
