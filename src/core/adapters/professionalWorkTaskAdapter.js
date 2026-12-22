@@ -200,19 +200,36 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             break;
           }
           case 'RECORD_LIFECYCLE_STAGE': {
-            const stageId = entity('stage_reference')?.toLowerCase().replace(/\s+/g, '-') || null;
-            const requestedStatus = (entity('stage_status') || '').toUpperCase().replace(/[\s-]+/g, '_');
+            const stageReference = entity('stage_reference');
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const lifecycleStages = target.task.preparedActionRef.lifecycle?.stages || [];
+            const matchedStage = lifecycleStages.find((stage) =>
+              normalise(stage.id) === normalise(stageReference) ||
+              normalise(stage.name) === normalise(stageReference));
+            const stageId = matchedStage?.id || null;
+            const rawStatus = normalise(entity('stage_status'));
+            const statusAliases = {
+              started: 'IN_PROGRESS', underway: 'IN_PROGRESS', 'in progress': 'IN_PROGRESS',
+              'ready for review': 'READY_FOR_REVIEW', review: 'READY_FOR_REVIEW',
+              complete: 'COMPLETED', completed: 'COMPLETED', done: 'COMPLETED', finished: 'COMPLETED',
+              blocked: 'BLOCKED', deferred: 'DEFERRED',
+              'not applicable': 'NOT_APPLICABLE', 'not needed': 'NOT_APPLICABLE'
+            };
+            const requestedStatus = statusAliases[rawStatus] || rawStatus.toUpperCase().replace(/\s+/g, '_');
             const allowedStatuses = new Set(['IN_PROGRESS', 'READY_FOR_REVIEW', 'COMPLETED', 'BLOCKED', 'DEFERRED', 'NOT_APPLICABLE']);
             if (!stageId || !allowedStatuses.has(requestedStatus)) {
               return saveClarification('Which work stage should I update, and is it started, ready for review, completed, blocked, deferred or not applicable?');
             }
+            const userStatement = task.evidence?.map((item) => item.text).join(' ') || '';
             const transitionEvidence = {
               ...(entity('transition_reason') ? { reason: entity('transition_reason') } : {}),
-              ...(entity('completion_record') ? { completionRecord: entity('completion_record') } : {}),
-              ...(entity('completed_by') ? { completedBy: entity('completed_by') } : {}),
+              ...(requestedStatus === 'COMPLETED' ? {
+                completedBy: actorId,
+                completionRecord: entity('completion_record') || 'USER_REPORTED_COMPLETION: ' + userStatement
+              } : {}),
               ...(entity('verified_capability') ? { verifiedCapability: entity('verified_capability') } : {}),
               ...(entity('permission_record') ? { permissionRecord: entity('permission_record') } : {}),
-              ...(task.evidence?.length ? { userStatement: task.evidence.map((item) => item.text).join(' ') } : {})
+              ...(userStatement ? { userStatement } : {})
             };
             commandResult = await this.recordLifecycleStage({
               ...input, stageId, nextStatus: requestedStatus, evidence: transitionEvidence
