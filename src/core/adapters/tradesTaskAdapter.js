@@ -194,7 +194,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         }
         const provider = result.provider;
         const verificationText = {
-          AWAITING_INDEPENDENT_REVIEW: 'Awaiting independent verification review',
+          AWAITING_INDEPENDENT_REVIEW: 'No independent verification decision has been recorded yet',
           MORE_EVIDENCE_REQUIRED: 'The reviewer has requested more evidence',
           VERIFIED_CURRENT: 'Independently verified and current',
           REVERIFICATION_REQUIRED: 'Verification has expired and must be renewed',
