@@ -108,11 +108,22 @@ export function renderWhatsAppCoreOutcome(result) {
       const tool = result.result.toolResult;
       const number = (value) => Number.isFinite(value) ? String(Number(value.toPrecision(10))) : 'unavailable';
       let summary;
-      if (tool.toolId === 'professional.document_assemble') {
+      if (tool.toolId === 'professional.document_assemble' || tool.toolId === 'professional.evidence_report') {
         const product = (result.workProducts || result.result?.workProducts || []).slice(-1)[0] || null;
-        summary = 'Document draft saved: ' + text(tool.title, 160) + ', ' +
-          tool.sectionCount + ' sections and ' + tool.characterCount + ' characters.' +
+        summary = (tool.toolId === 'professional.evidence_report' ? 'Evidence report draft saved: ' : 'Document draft saved: ') +
+          text(tool.title, 160) + ', ' + tool.sectionCount + ' sections and ' + tool.characterCount + ' characters.' +
           (product ? ' Version ' + product.version + ' is in your professional work record.' : ' It is saved in your professional work record.');
+        if (tool.toolId === 'professional.evidence_report') {
+          summary += ' ' + tool.evidenceCount + ' evidence items recorded; ' + tool.gapCount +
+            ' evidence gaps or limitations identified.';
+          if (tool.unresolvedEvidenceReferences?.length) {
+            summary += ' Unmatched references: ' + tool.unresolvedEvidenceReferences.slice(0, 10).join(', ') + '.';
+          }
+          if (tool.unreferencedEvidenceIds?.length) {
+            summary += ' Evidence not linked to a section: ' + tool.unreferencedEvidenceIds.slice(0, 10).join(', ') + '.';
+          }
+          summary += ' Sources remain unverified and the report is not approved or signed.';
+        }
       } else if (tool.toolId === 'professional.dataset_profile') {
         const columns = Array.isArray(tool.columns) ? tool.columns : [];
         summary = 'Dataset profile: ' + tool.rowCount + ' rows, ' + tool.columnCount +
