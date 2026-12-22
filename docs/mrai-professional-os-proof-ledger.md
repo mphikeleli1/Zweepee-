@@ -217,3 +217,15 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests, builds, migrations or deployments were run.
 
 **Status: SOURCE IMPLEMENTED — NOT RUNTIME OR PRODUCTION VERIFIED.**
+
+
+## Implementation slice: secure professional client intake token foundation
+
+- Added migration `0087_mrai_professional_client_intake_tokens.sql` for actor/workstream-bound intake tokens, expiry, bounded submission counts and revocation.
+- Added `professionalClientIntakeTokenStore.js`: generates 256-bit random bearer tokens, persists only SHA-256 digests, supports bounded expiry (1 minute to 30 days), atomic D1 claim/counting and actor-scoped revocation.
+- The raw token is returned only at issue time; it is not written into professional work records or token-table columns.
+- This is the secure token-store foundation only. Public form rendering, issue/revoke natural-language actions, document upload handling, Vault association, client consent capture and submission audit records remain to be connected.
+- Migration 0087 is source only and has NOT been applied. No tests/builds/merges/deployments were run.
+- Security boundary: claim consumes a bounded submission slot before any later upload processing; the future submission route must add idempotent submission receipts/recovery before accepting documents, and must never expose owner/task identifiers from untrusted form fields.
+
+**Status: TOKEN STORE SOURCE IMPLEMENTED — NOT CONNECTED OR VERIFIED.**
