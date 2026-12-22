@@ -173,7 +173,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
     capabilityId: 'commerce.trades',
     supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
       'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
-      'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',\n      'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION']),
+      'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
+      'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -184,7 +185,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (!found.ok) return found;
       if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
           'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
-          'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',\n          'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION'].includes(task.intent)) {
+          'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
+          'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -204,7 +206,17 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const appointmentResult = await jobLifecycleStore.getAppointment({ actorId, jobId: job.jobId });
           if (!appointmentResult.ok) return appointmentResult;
           const currentAppointment = appointmentResult.appointment;
-          const variationResult = await jobLifecycleStore.getVariations({ actorId, jobId: job.jobId });\n          if (!variationResult.ok) return variationResult;\n          const variations = variationResult.variations || [];\n          const variationText = variations.length ? '\\nChange orders:\\n' + variations.map((item) => '- ' + item.variationId + ' (' + item.status + '): ' + item.variation.scopeChange + (item.variation.priceDeltaCents == null ? '' : ' | price change R' + (item.variation.priceDeltaCents / 100).toFixed(2)) + (item.variation.timeImpactDays == null ? '' : ' | time impact ' + item.variation.timeImpactDays + ' days')).join('\\n') : '';\n          const workHistoryResult = await jobLifecycleStore.getWorkHistory({ actorId, jobId: job.jobId, limit: 40 });
+          const variationResult = await jobLifecycleStore.getVariations({ actorId, jobId: job.jobId });
+          if (!variationResult.ok) return variationResult;
+          const variations = variationResult.variations || [];
+          const variationText = variations.length
+            ? '\nChange orders:\n' + variations.map((item) =>
+              '- ' + item.variationId + ' (' + item.status + '): ' + item.variation.scopeChange +
+              (item.variation.priceDeltaCents == null ? '' : ' | price change R' + (item.variation.priceDeltaCents / 100).toFixed(2)) +
+              (item.variation.timeImpactDays == null ? '' : ' | time impact ' + item.variation.timeImpactDays + ' days')
+            ).join('\n')
+            : '';
+          const workHistoryResult = await jobLifecycleStore.getWorkHistory({ actorId, jobId: job.jobId, limit: 40 });
           if (!workHistoryResult.ok) return workHistoryResult;
           const workEvents = workHistoryResult.events || [];
           const workHistoryText = workEvents.length
