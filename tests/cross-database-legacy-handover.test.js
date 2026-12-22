@@ -12,9 +12,9 @@ function db() {
 }
 
 test('cross-database handover requires both D1 bindings and a sender-fence verifier', () => {
-  assert.throws(() => createCrossDatabaseLegacyHandover({ workerDb: db(), coreDb: db() }), /sender-fence verifier/);
+  assert.throws(() => createCrossDatabaseLegacyHandover({ workerDb: db(), coreDb: db(), senderPhoneNumber: '27820000000' }), /sender-fence verifier/);
   assert.throws(() => createCrossDatabaseLegacyHandover({
-    workerDb: db(), assertWriteOwnership: async () => true
+    workerDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
   }), /coreDb/);
 });
 
@@ -90,7 +90,7 @@ test('manual-review legacy state cannot enter automatic cross-database transfer'
 
 test('recovery cannot proceed without a durable Worker handover intent', async () => {
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb: db(), coreDb: db(), assertWriteOwnership: async () => true
+    workerDb: db(), coreDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
   });
   const result = await coordinator.recover('missing-intent', 1700000000000);
   assert.deepEqual(result, { ok: false, code: 'CROSS_DB_INTENT_NOT_FOUND' });
