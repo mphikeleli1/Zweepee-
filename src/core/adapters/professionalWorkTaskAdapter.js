@@ -109,6 +109,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           case 'RESUME_WORK':
             commandResult = await this.getOperatingDashboard(input);
             break;
+          case 'RECORD_PROGRESS': {
+            const packages = target.task.preparedActionRef.workSystem?.workPackages || [];
+            const reference = entity('work_package_reference')?.toLocaleLowerCase() || null;
+            const matchingPackages = reference
+              ? packages.filter((part) => String(part.instruction || '').toLocaleLowerCase().includes(reference))
+              : packages.filter((part) => part.status === 'IN_PROGRESS');
+            if (matchingPackages.length !== 1) return fail('PROFESSIONAL_WORK_PACKAGE_SELECTION_REQUIRED', {
+              clarificationRequired: true,
+              question: 'Which part of the work have you progressed?'
+            });
+            commandResult = await this.advance({
+              ...input, workPackageId: matchingPackages[0].id,
+              note: entity('progress_note') || task.evidence?.map((item) => item.text).join(' ')
+            });
+            break;
+          }
           case 'SAVE_WORK_PRODUCT': {
             if (!task.workProductDraft) return fail('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
             commandResult = await this.saveWorkProduct({
