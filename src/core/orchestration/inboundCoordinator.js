@@ -219,7 +219,12 @@ async function coordinateClaimedInboundMessage({
           deliverables: (item.preparedActionRef.workSystem?.expectedDeliverables || []).slice(0, 12),
           nextWorkPackage: item.preparedActionRef.workSystem?.workPackages?.find((part) =>
             !['APPROVED', 'COMPLETED'].includes(part.status)
-          )?.instruction || null
+          )?.instruction || null,
+          operatingBrief: item.preparedActionRef.operatingBrief || null,
+          workProducts: (item.preparedActionRef.workProducts || []).slice(-8).map((product) => ({
+            productId: product.productId, version: product.version,
+            title: product.title, type: product.type, status: product.status
+          }))
         }));
       const base = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context }
