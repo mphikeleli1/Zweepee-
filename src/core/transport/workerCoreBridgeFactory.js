@@ -378,7 +378,7 @@ export function createWorkerCoreBridge({
             roomAccessDelivery:roomLink ? 'SENT' : operation === 'ACCEPT' ? 'NOT_CONFIGURED_OR_UNAVAILABLE' : 'NOT_APPLICABLE' };
         } catch (_) {
           if (roomLink) await professionalClientRoomAccessStore.revokeGrant({
-            actorId:response.actorId,clientRef:response.clientRef,
+            actorId:response.actorId,workTaskId:response.workTaskId,clientRef:response.clientRef,
             engagementId:response.engagementId,memberId:response.memberId,token:roomLink.token
           });
           return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
