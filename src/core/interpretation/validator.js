@@ -153,12 +153,12 @@ export function validateInterpretationEnvelope(input, message, options = {}) {
         (rawTask.intent !== 'WORK_ASSISTANT' || !PROFESSIONAL_WORK_ACTIONS.includes(rawTask.workAction))) {
       return failure('INVALID_PROFESSIONAL_WORK_ACTION');
     }
-    if (rawTask.workAction === 'SAVE_WORK_PRODUCT' && rawTask.workProductDraft == null) {
+    if (['SAVE_WORK_PRODUCT', 'CREATE_HANDOVER'].includes(rawTask.workAction) && rawTask.workProductDraft == null) {
       return failure('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
     }
     if (rawTask.workProductDraft != null) {
       const draft = rawTask.workProductDraft;
-      if (rawTask.intent !== 'WORK_ASSISTANT' || rawTask.workAction !== 'SAVE_WORK_PRODUCT' ||
+      if (rawTask.intent !== 'WORK_ASSISTANT' || !['SAVE_WORK_PRODUCT', 'CREATE_HANDOVER'].includes(rawTask.workAction) ||
           !isRecord(draft) || !isText(draft.title, 180) ||
           !/^[A-Z_]{2,40}$/.test(draft.type || '') ||
           typeof draft.content !== 'string' || draft.content.trim().length < 80 ||
