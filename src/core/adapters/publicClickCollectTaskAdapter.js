@@ -5,6 +5,8 @@
  */
 import { AnyPublicBusinessAdapter } from '../../commerce/publicClickCollect.js';
 import { TransportAggregator } from '../../transport/aggregator.js';
+import { RestaurantMenuService } from '../../commerce/restaurantMenus.js';
+import { calculateFoodDeliveryPrice } from '../../commerce/foodPricing.js';
 import { isPublicHttps, isRegistrablePublicHostname } from '../../commerce/cloudflareBrowserRun.js';
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
@@ -22,6 +24,7 @@ const questionFor = (field, candidates = []) => {
       candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
     answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
   };
+  if (field === 'item') return { questionId: 'merchant-item', text: 'What item or meal should I find?', answerContract: { type: 'free_text', maxLength: 160 } };
   return {
     questionId: field === 'merchant' ? 'merchant-name' : field === 'area' ? 'collection-area' : 'delivery-address',
     text: field === 'merchant'
@@ -59,7 +62,7 @@ export function resolvePublicClickCollectOperation(task) {
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'candidate'].includes(journey.data?.awaiting)) return null;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate'].includes(journey.data?.awaiting)) return null;
   const max = journey.data.awaiting === 'merchant' ? 120 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
@@ -72,20 +75,22 @@ export function resolvePublicClickCollectAnswerSchema(journey) {
 }
 
 export function createPublicClickCollectTaskAdapter({
-  taskStore, journeyStore, env = {}, fetchImpl,
-  capabilityId = 'commerce.food', supportedIntents = ['FOOD_GROCERY_ORDER']
+  taskStore, journeyStore, env = {}, fetchImpl, commerceDb,
+  capabilityId = 'commerce.retail', capabilityIds = ['commerce.food', 'commerce.retail'],
+  supportedIntents = ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
 } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
   const discovery = new AnyPublicBusinessAdapter({ env, ...(fetchImpl ? { fetchImpl } : {}) });
   const courier = new TransportAggregator({ env, ...(fetchImpl ? { fetchImpl } : {}) });
+  const menus = new RestaurantMenuService(commerceDb);
 
   async function askForMissingInput({ actorId, task, merchant, area, address, now }) {
-    const awaiting = !merchant ? 'merchant' : !area ? 'area' : 'address';
+    const awaiting = !merchant ? 'merchant' : !area ? 'area' : !address ? 'address' : (task.intent === 'FOOD_GROCERY_ORDER' && !value(task, 'item') && !value(task, 'product') && !value(task, 'food_item') ? 'item' : 'merchant');
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: capabilityId,
       currentQuestion: questionFor(awaiting),
-      data: { adapter: ADAPTER, merchant, area, address, awaiting }
+      data: { adapter: ADAPTER, merchant, area, address, item: value(task, 'item') || value(task, 'product') || value(task, 'food_item'), awaiting }
     }, now);
     if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
       journey = await getJourney(journeyStore, actorId, journeyId);
@@ -146,8 +151,18 @@ export function createPublicClickCollectTaskAdapter({
     return { ok: true, task: saved.task, journey: journey.journey };
   }
 
-  async function findVerifiedChannel(merchant, area) {
+  async function findVerifiedChannel(merchant, area, intent, item) {
     try {
+      if (intent === 'FOOD_GROCERY_ORDER') {
+        if (!commerceDb || typeof commerceDb.prepare !== 'function') return fail('FOOD_MENU_DATABASE_NOT_CONNECTED', { retrySafe: true });
+        const matches = await menus.search(item);
+        const eligible = matches.filter((entry) => !merchant || merchant.toLowerCase() === 'any nearby' || String(entry.storeName || '').toLowerCase().includes(merchant.toLowerCase()));
+        const distinct = eligible.filter((entry,index,all) => all.findIndex(other => other.id === entry.id) === index);
+        if (distinct.length !== 1) return fail(distinct.length ? 'FOOD_ITEM_MATCH_NEEDS_SELECTION' : 'NO_CURRENT_OWNER_CONFIRMED_MENU_MATCH', { retrySafe: true, candidates: distinct.slice(0,8).map((entry,index)=>({id:String(index+1),itemId:entry.id,itemName:entry.name,merchant:entry.storeName,priceCents:entry.priceCents})) });
+        const entry = distinct[0];
+        if (!entry.pickupAddress || !Number.isSafeInteger(entry.priceCents) || entry.priceCents <= 0) return fail('OWNER_CONFIRMED_FOOD_ITEM_OR_PICKUP_INVALID');
+        return { ok: true, discovery: { businessVerified: true, businessName: entry.storeName, category: 'Food', collectionAddress: entry.pickupAddress, area, fulfilment: 'CLICK_AND_COLLECT', catalogue: [{id:entry.id,name:entry.name,priceCents:entry.priceCents,currency:'ZAR',available:true,priceStatus:'OWNER_CONFIRMED'}], catalogueStatus:'OWNER_CONFIRMED_MENU', selectedItem:{id:entry.id,name:entry.name,priceCents:entry.priceCents}, storeId:entry.storeId } };
+      }
       const result = await discovery.discover({ query: merchant, area, fulfilment: 'CLICK_AND_COLLECT' });
       if (!result?.available) return fail(result?.code || 'MERCHANT_DISCOVERY_UNAVAILABLE', {
         retrySafe: ['PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE','PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'].includes(result?.code),
@@ -182,11 +197,12 @@ export function createPublicClickCollectTaskAdapter({
 
   return Object.freeze({
     capabilityId,
+    capabilityIds: Object.freeze(['commerce.food', 'commerce.retail']),
     supportedIntents: Object.freeze([...supportedIntents]),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId || !task.taskId ||
-          !this.supportedIntents.includes(task.intent) || task.capabilityId !== this.capabilityId) {
+          !this.supportedIntents.includes(task.intent) || !['commerce.food', 'commerce.retail'].includes(task.capabilityId)) {
         return fail('INVALID_CLICK_COLLECT_TASK');
       }
       const operation = resolvePublicClickCollectOperation(task);
@@ -201,14 +217,15 @@ export function createPublicClickCollectTaskAdapter({
           : fail('CLICK_COLLECT_CLARIFICATION_RECOVERY_PENDING', { retrySafe: true });
       }
       if (found.task.status !== 'PLANNED') return fail('CLICK_COLLECT_TASK_NOT_STARTABLE');
-      const merchant = value(task, 'store') || value(task, 'merchant');
+      const merchant = value(task, 'store') || value(task, 'merchant') || value(task, 'restaurant');
       const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'suburb');
       const address = value(task, 'delivery_address') || value(task, 'delivery_location', 240);
-      if (!merchant || !area || !address) {
+      const item = value(task, 'item') || value(task, 'product') || value(task, 'food_item');
+      if (!merchant || !area || !address || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
         const asked = await askForMissingInput({ actorId, task, merchant, area, address, now });
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
-      const checked = await findVerifiedChannel(merchant, area);
+      const checked = await findVerifiedChannel(merchant, area, task.intent, item);
       if (!checked.ok) {
         if (checked.code === 'HUMAN_SELECTION_REQUIRED') {
           const asked = await askForCandidateSelection({
@@ -235,7 +252,7 @@ export function createPublicClickCollectTaskAdapter({
     },
 
     async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
-      if (!journey || journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER ||
+      if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) || journey.data?.adapter !== ADAPTER ||
           journey.taskId == null || journey.status !== 'ACTIVE') return fail('CLICK_COLLECT_JOURNEY_NOT_OWNED_BY_ADAPTER');
       const taskResult = await getTask(taskStore, actorId, journey.taskId);
       if (!taskResult.ok) return taskResult;
@@ -243,7 +260,7 @@ export function createPublicClickCollectTaskAdapter({
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
       const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
-      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : !data.address ? 'address' : null;
+      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : !data.address ? 'address' : (journey.capability === 'commerce.food' && !data.item ? 'item' : null);
       if (nextAwaiting) {
         const nextQuestion = questionFor(nextAwaiting);
         const advanced = await advanceJourney(journeyStore, {
@@ -303,7 +320,7 @@ export function createPublicClickCollectTaskAdapter({
           catalogueStatus: catalogue.length ? 'VERIFIED_ITEMS_AVAILABLE' : 'LIVE_CATALOGUE_UNAVAILABLE'
         } };
       } else {
-        checked = await findVerifiedChannel(data.merchant, data.area);
+        checked = await findVerifiedChannel(data.merchant, data.area, task.intent, data.item);
       }
       if (!checked.ok) return checked;
       if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
@@ -335,7 +352,7 @@ export function createPublicClickCollectTaskAdapter({
       const found = await getJourney(journeyStore, actorId, journeyId);
       if (!found.ok) return found;
       const journey = found.journey;
-      if (journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER) {
+      if (!['commerce.food', 'commerce.retail'].includes(journey.capability) || journey.data?.adapter !== ADAPTER) {
         return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
       }
       const taskResult = await getTask(taskStore, actorId, journey.taskId);
