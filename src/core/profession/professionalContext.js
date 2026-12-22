@@ -1,5 +1,6 @@
 import { resolveProfessionalDisciplineBlueprint } from './disciplineBlueprints.js';
 import { discoverProfessionalDomain, PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT } from './professionalDomainCatalogue.js';
+import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -192,11 +193,20 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
+  const workspace = resolveProfessionalWorkspacePack({
+    domainId: domainDiscovery.ok ? domainDiscovery.domain?.id : null,
+    profession: current.profession.title,
+    specialisation: requestedSpecialisation
+  });
   const context = Object.freeze({
     profileId: current.profileId,
     professionalDomain: domainDiscovery.ok ? domainDiscovery.domain : null,
     professionalDomainStatus: domainDiscovery.ok ? domainDiscovery.status : 'PROFESSION_DISCOVERY_REQUIRED',
     workspaceDepthContract: PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT,
+    professionalWorkspacePack: workspace.ok ? workspace.pack : null,
+    professionalWorkspaceStatus: workspace.ok ? workspace.status : 'OPEN_SPECIALIST_DISCOVERY_REQUIRED',
+    professionalWorkspaceClarificationQuestions: workspace.ok ? workspace.clarificationQuestions || [] : [],
+    professionalWorkspaceSpecialisationKnown: workspace.ok ? workspace.specialisationKnown !== false : false,
     disciplineBlueprint: discipline.ok ? discipline.blueprint : null,
     disciplineClarificationRequired: Boolean(discipline.clarificationRequired),
     profession: current.profession,
@@ -223,8 +233,8 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   return {
     ok: true,
     context,
-    clarificationRequired: !specialisationKnown,
-    code: specialisationKnown ? 'PROFESSIONAL_CONTEXT_READY' : 'SPECIALISATION_CONFIRMATION_REQUIRED'
+    clarificationRequired: !specialisationKnown || Boolean(workspace.clarificationRequired) || !workspace.pack,
+    code: !specialisationKnown ? 'SPECIALISATION_CONFIRMATION_REQUIRED' : !workspace.pack ? 'PROFESSIONAL_SPECIALIST_DISCOVERY_REQUIRED' : workspace.clarificationRequired ? 'PROFESSIONAL_SPECIALISATION_CONFIRMATION_REQUIRED' : 'PROFESSIONAL_CONTEXT_READY'
   };
 }
 
