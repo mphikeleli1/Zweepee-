@@ -29,7 +29,7 @@ const questionFor = (field, candidates = []) => {
       : field === 'area'
         ? 'Which town, suburb or area should I check for collection?'
         : 'What is the full delivery address, including suburb and city?',
-    answerContract: { type: 'free_text', maxLength: 160 }
+    answerContract: { type: 'free_text', maxLength: field === 'address' ? 240 : 160 }
   };
 };
 
