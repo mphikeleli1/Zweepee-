@@ -163,6 +163,12 @@ The customer can inspect the exact appointment reference and time through their 
 This is an internal mrAI booking record only. It does not create an external calendar event, collect payment or prove the provider attended. A cross-party WhatsApp notice is queued when the recipient has a current verified actor link; actual delivery remains a separate outbox-dispatch step. Actual outbox delivery, external calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
 
 
+## Pre-work job cancellation
+
+Either the customer or the assigned provider can cancel an owned job while it is still before work start: requested, provider-accepted, quote-submitted, quote-accepted or booked. The cancellation requires the exact job reference and current job version. Any active proposed or confirmed appointment is cancelled in the same lifecycle operation and its cancellation is retained in the appointment history. The job cancellation is recorded in its own append-only audit table with actor, role, prior status and reason.
+
+Once work has moved to `IN_PROGRESS` or beyond, this simple cancellation path is blocked. The parties must use the existing completion/change/dispute process rather than silently erase work already underway. Cancellation does not process a payment or refund. A cross-party notice is queued only when the other party has a current verified WhatsApp actor link; actual delivery requires outbox dispatch. Migration `0021_core_trades_job_cancellations.sql` is source-only and has not been applied.
+
 ## Job progress, evidence and customer completion sign-off
 
 A booked job can move into `IN_PROGRESS` when its assigned provider records the start of work. The provider can append progress notes and evidence descriptions or user-supplied references. These are job-specific delivery milestones only: references are not fetched or independently verified, and this flow does not upload files. The append-only job work history is visible to the customer and assigned provider.
