@@ -20,7 +20,7 @@ async function sourceEventKey(provider, eventId, secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   const key = await crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signed = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(provider + ':' + eventId)));
-  return btoa(String.fromCharCode(...signed)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  return btoa(String.fromCharCode(...signed)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/g, '');
 }
 
 /** Adapt the existing encrypted Vault to the idempotent custody-store contract. */
