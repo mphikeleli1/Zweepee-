@@ -139,7 +139,9 @@ export async function collectCore2ArchitectureAudit() {
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
-    coreDatabaseIsolation,\n    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),\n    core2RuntimeImportedByWorker: /from ['\"]\.\/core\/runtime\.js['\"]/.test(worker),
+    coreDatabaseIsolation,
+    core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
+    core2RuntimeImportedByWorker: /from ['\"]\.\/core\/runtime\.js['\"]/.test(worker),
     core2RuntimeInstantiatedByWorker: worker.includes('createCoreV2Runtime('),
     coreWhatsAppBridgeImportedByWorker: /from ['\"]\.\/core\/transport\/whatsappCoreBridge\.js['\"]/.test(worker),
     coreInboundCoordinatorCalledByWorker: worker.includes('coordinateInboundEnvelope('),
