@@ -355,6 +355,10 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_RECORD_PROCUREMENT' || task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+          if (found.task.status === 'PREPARED' &&
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS'].includes(found.task.preparedActionRef?.kind)) {
+            return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
+          }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
           if (!jobId) return { ok: false, code: 'TRADES_JOB_PROCUREMENT_JOB_REFERENCE_REQUIRED',
             message: 'Please give the exact Trades job reference. Nothing has been recorded.' };
@@ -410,8 +414,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const supplier = readEntity(task, ['supplier', 'counterparty']) || null;
             const amountText = readEntity(task, ['amount', 'price']);
             const quantityText = readEntity(task, ['quantity']);
-            const amount = amountText ? Number(amountText.replace(/[, ]/g, '')) : null;
-            const quantity = quantityText ? Number(quantityText.replace(/[, ]/g, '')) : null;
+            const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\\s*/i, '').replace(/,/g, '').trim() : '';
+            if (normalizedAmount && !/^\\d{1,10}(?:\\.\\d{1,2})?$/.test(normalizedAmount)) return fail('TRADES_JOB_PROCUREMENT_AMOUNT_INVALID');
+            const amount = normalizedAmount ? Number(normalizedAmount) : null;
+            const normalizedQuantity = quantityText ? quantityText.replace(/,/g, '').trim() : '';
+            if (normalizedQuantity && !/^\\d{1,8}(?:\\.\\d{1,3})?$/.test(normalizedQuantity)) return fail('TRADES_JOB_PROCUREMENT_QUANTITY_INVALID');
+            const quantity = normalizedQuantity ? Number(normalizedQuantity) : null;
             const currency = readEntity(task, ['currency']) || (amountText ? 'ZAR' : null);
             const allowedTypes = ['REQUISITION', 'QUOTATION', 'COMPARISON', 'APPROVAL_REQUEST',
               'PURCHASE_ORDER_DRAFT', 'DELIVERY_RECORD', 'INVOICE_RECORD', 'MATCH_REVIEW'];
@@ -419,6 +427,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               ok: false, code: 'TRADES_JOB_PROCUREMENT_DETAILS_REQUIRED',
               message: 'Please state the exact job, what material or procurement record this is, and its type (requisition, supplier quotation, comparison, approval request, purchase-order draft, delivery, invoice or match review). Nothing has been recorded.'
             };
+            if (procurementType === 'QUOTATION' && amount == null) return { ok: false, code: 'TRADES_JOB_SUPPLIER_QUOTE_AMOUNT_REQUIRED',
+              message: 'Please include the supplier’s quoted amount and currency. Nothing has been recorded.' };
             if ((procurementType === 'QUOTATION' || procurementType === 'PURCHASE_ORDER_DRAFT' ||
                  procurementType === 'DELIVERY_RECORD' || procurementType === 'INVOICE_RECORD') && !supplier) {
               return { ok: false, code: 'TRADES_JOB_PROCUREMENT_SUPPLIER_REQUIRED',
@@ -427,12 +437,12 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             if (amountText && (!Number.isFinite(amount) || amount < 0) ||
                 quantityText && (!Number.isFinite(quantity) || quantity <= 0)) return fail('TRADES_JOB_PROCUREMENT_AMOUNT_OR_QUANTITY_INVALID');
             const scopeReference = readEntity(task, ['scope_reference', 'variation_id']) || quoteResult.quote.quoteId;
-            if (scopeReference !== quoteResult.quote.quoteId && scopeReference.startsWith('trades-variation-')) {
+            if (scopeReference !== quoteResult.quote.quoteId) {
               const variations = await jobLifecycleStore.getVariations({ actorId, jobId });
               if (!variations.ok) return variations;
               if (!variations.variations.some((item) => item.variationId === scopeReference && item.status === 'ACCEPTED')) {
-                return { ok: false, code: 'TRADES_JOB_PROCUREMENT_VARIATION_NOT_ACCEPTED',
-                  message: 'That change order has not been accepted by the customer. Procurement cannot be linked to it yet.' };
+                return { ok: false, code: 'TRADES_JOB_PROCUREMENT_SCOPE_REFERENCE_INVALID',
+                  message: 'Procurement can only be linked to the accepted quote or an exact customer-accepted change order. Nothing has been recorded.' };
               }
             }
             const record = await professionalWork.recordProcurement({
