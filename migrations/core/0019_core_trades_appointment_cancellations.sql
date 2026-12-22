@@ -5,6 +5,23 @@ ALTER TABLE core_trades_job_appointments ADD COLUMN cancelled_at INTEGER;
 ALTER TABLE core_trades_job_appointments ADD COLUMN cancelled_by TEXT;
 ALTER TABLE core_trades_job_appointments ADD COLUMN cancellation_reason TEXT;
 
+-- Replace the original overlap trigger so cancelled confirmed slots can be reused.
+DROP TRIGGER IF EXISTS trg_core_trades_appointments_no_provider_overlap;
+
+CREATE TRIGGER IF NOT EXISTS trg_core_trades_appointments_no_provider_overlap
+BEFORE INSERT ON core_trades_job_appointments
+WHEN NEW.status IN ('PROPOSED','CONFIRMED')
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM core_trades_job_appointments existing
+    WHERE existing.provider_actor_id=NEW.provider_actor_id
+      AND existing.status IN ('PROPOSED','CONFIRMED')
+      AND existing.cancelled_at IS NULL
+      AND existing.starts_at_ms < NEW.ends_at_ms
+      AND existing.ends_at_ms > NEW.starts_at_ms
+  ) THEN RAISE(ABORT, 'Trades provider appointment time overlap') END;
+END;
+
 CREATE INDEX IF NOT EXISTS idx_core_trades_appointments_active_provider_time
   ON core_trades_job_appointments(provider_actor_id,status,cancelled_at,starts_at_ms,ends_at_ms);
 
