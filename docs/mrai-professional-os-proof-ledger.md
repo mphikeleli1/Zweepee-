@@ -499,3 +499,10 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 ### Client document upload route prerequisites
 
 The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `MRAI_CLIENT_PHONE_HASH_SECRET`, Worker D1 migrations 0088/0089/0092, `MRAI_VAULT_BUCKET`, and `VAULT_DATA_ENCRYPTION_KEY`. It intentionally refuses uploads in `APP_ENV=preview` or when `DISABLE_EXTERNAL_SIDE_EFFECTS=true`.
+
+
+## Implementation slice: client appointment coordination requests
+
+- Added `CLIENT_APPOINTMENT_REQUEST` to the same AI-gated client message route. The sender's exact active relationship and stored `COORDINATE_APPOINTMENTS` role are checked before the request is recorded.
+- Appointment requests are stored as inbound `APPOINTMENT_REQUEST` client interactions with the exact message and any AI-extracted date/time/availability evidence retained by the inbound task. The client is told explicitly that no appointment is booked or changed until the professional confirms it.
+- This is request capture and professional follow-up, not calendar booking or schedule mutation. Calendar integration and confirmation remain unconnected/unverified.
