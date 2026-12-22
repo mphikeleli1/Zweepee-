@@ -164,7 +164,11 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           WHERE phone_hash=? AND status='ACTIVE' AND provider=?
           ORDER BY consented_at DESC LIMIT 25`)
           .bind(phoneHash,provider).all();
-        const relationships = result?.results || [];
+        const relationships = (result?.results || []).map(row => ({
+          ...row,
+          memberRole: row.member_role,
+          permissions: rolePermissions(row.member_role)
+        }));
         return { ok:true, relationships, requiresSelection:relationships.length > 1 };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_UNAVAILABLE', retrySafe:true };
