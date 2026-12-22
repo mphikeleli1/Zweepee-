@@ -412,10 +412,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const memberName = readEntity(task, ['resource_name', 'team_member', 'subcontractor', 'person_name', 'title']);
             const role = readEntity(task, ['team_role', 'role']);
             const responsibility = readEntityValues(task, ['responsibility', 'description', 'notes'], 1200);
-            const assignmentType = (readEntity(task, ['assignment_type', 'worker_type']) || 'EMPLOYEE').toUpperCase();
-            if (!memberName || !role || !['EMPLOYEE','SUBCONTRACTOR','SELF'].includes(assignmentType)) {
+            const assignmentTypeText = readEntity(task, ['assignment_type', 'worker_type']);
+            const assignmentType = assignmentTypeText ? assignmentTypeText.toUpperCase() : null;
+            if (!memberName || !role || !assignmentType || !['EMPLOYEE','SUBCONTRACTOR','SELF'].includes(assignmentType)) {
               return { ok: false, code: 'TRADES_CREW_ASSIGNMENT_DETAILS_REQUIRED',
-                message: 'Please provide the crew member or subcontractor name, their job role and whether they are an employee, subcontractor or yourself. Nothing has been assigned.' };
+                message: 'Please provide the crew member or subcontractor name, their job role, and whether they are an employee, subcontractor or yourself. Nothing has been assigned.' };
             }
             const assignmentId = 'trades-crew-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
             const record = await professionalWork.recordResource({
