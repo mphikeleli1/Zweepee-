@@ -27,8 +27,8 @@ const questionFor = (field, candidates = []) => {
   if (field === 'fulfilment') return { questionId: 'merchant-fulfilment-method', text: 'Would you like to collect it yourself, or have it delivered? Reply “collect” or “delivery”.', answerContract: { type: 'choice', values: ['CLICK_AND_COLLECT', 'DELIVERY'] } };
   if (field === 'candidate') return {
     questionId: 'merchant-channel-choice',
-    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\\n' +
-      candidates.map((item) => item.id + '. ' + item.title).join('\\n'),
+    text: 'I found possible ordering pages. Which one should I verify? Reply with the number:\n' +
+      candidates.map((item) => item.id + '. ' + item.title).join('\n'),
     answerContract: { type: 'choice', values: candidates.map((item) => item.id) }
   };
   if (field === 'item') return { questionId: 'merchant-item', text: 'What item or meal should I find?', answerContract: { type: 'free_text', maxLength: 160 } };
@@ -124,12 +124,12 @@ export function createPublicClickCollectTaskAdapter({
 
   function resolveBasketSelection(answer, catalogue) {
     const raw = String(answer || '').trim();
-    const requests = raw.split(/[\\n;,]+/).map((part) => part.trim()).filter(Boolean);
+    const requests = raw.split(/[\n;,]+/).map((part) => part.trim()).filter(Boolean);
     if (!requests.length || requests.length > 20) return fail('MERCHANT_BASKET_SELECTION_LIMIT_EXCEEDED');
     const basket = [];
     const seen = new Set();
     for (const request of requests) {
-      const quantityMatch = request.match(/^([1-9]\\d?)\\s*(?:x|×)\\s*(.+)$/i);
+      const quantityMatch = request.match(/^([1-9]\d?)\s*(?:x|×)\s*(.+)$/i);
       const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
       const requested = (quantityMatch ? quantityMatch[2] : request).trim().toLocaleLowerCase();
       const matches = catalogue.filter((entry) => {
