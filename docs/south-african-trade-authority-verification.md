@@ -208,3 +208,14 @@ Trades labour time is recorded as a job-linked `TIME_ENTRY` in the existing Prof
 The job cost summary reads only records explicitly linked to the exact job and accepted baseline/variation scope. It separates labour cost, supplier invoices, purchase-order drafts not yet invoiced, other reported actual expenses and commitments by currency. It does not add different currencies together or count an invoiced PO draft again as an uninvoiced commitment.
 
 The accepted customer quote is currently stored as free text, not a structured revenue amount. Therefore the summary must not infer contract revenue, profit or margin. Accepted variation price adjustments may be shown separately. This view is indicative job-cost tracking, not verified accounting, tax calculation or financial sign-off.
+
+
+## Trades job crew and subcontractor coordination
+
+- Crew assignments reuse the existing actor-owned Professional Work `resources` register; no duplicate crew database is introduced.
+- Each assignment is linked to the exact Trades job and records the person's name, job role, stated responsibility and relationship type (employee, subcontractor or self).
+- The crew summary reads only active assignments linked to the exact job in the selected Professional Work workspace.
+- These are provider-entered internal allocations. They do not verify identity, skills, licences, availability, attendance or safety induction, and do not establish an accepted subcontract.
+- No external invitation, supplier/subcontractor contact, contract, payment or schedule booking is sent or created. Those require separately authorised workflows and connected providers.
+- Labour hours and expenses remain in the existing time and financial registers and can be linked to the same job. Subcontractor payment is not inferred from an assignment; any amount must be separately recorded as a user-reported cost with its own evidence and approval process.
+- This component is source-wired only. Runtime behaviour and permissions remain unverified until the authorised test and deployment process is run.
