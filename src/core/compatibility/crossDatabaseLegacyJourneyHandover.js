@@ -50,12 +50,11 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
         identity.channel !== 'WHATSAPP' ||
         identity.address !== legacyPhoneNumber+'@c.us' ||
         !PROVIDERS.has(identity.provider) || !/^\d{1,16}$/.test(identity.identityVersion || '') ||
-        inboundClaim?.ok !== true || inboundClaim.status !== 'PROCESSING' ||
-        inboundClaim.authority !== 'SHARED_INBOUND_EVENT_STORE' ||
-        inboundClaim.actorId !== identity.actorId || inboundClaim.provider !== identity.provider ||
-        typeof inboundClaim.eventId !== 'string' || typeof inboundClaim.messageId !== 'string' ||
-        inboundClaim.eventId !== identity.provider+':'+inboundClaim.messageId ||
-        typeof inboundClaim.fencingToken !== 'string' || inboundClaim.fencingToken.length < 16 ||
+        inboundClaim?.claimed !== true || inboundClaim.provider !== identity.provider ||
+        typeof inboundClaim.messageId !== 'string' || !inboundClaim.messageId.trim() ||
+        inboundClaim.messageId.length > 256 ||
+        typeof inboundClaim.token !== 'string' || inboundClaim.token.length < 16 ||
+        inboundClaim.token.length > 256 ||
         !HASH.test(messageHash || '') || !timeOk(now) ||
         coreJourney?.schemaVersion !== 1 || coreJourney.actorId !== identity.actorId ||
         coreJourney.status !== 'ACTIVE' || !ID.test(coreJourney.journeyId || '') ||
@@ -89,6 +88,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       return {ok:false,code:'CROSS_DB_CORE_RECORD_CONTAINS_LEGACY_STATE'};
     }
     const messageId = inboundClaim.messageId;
+    const processingToken = inboundClaim.token;
     const accepted = senders(legacyPhoneNumber);
     try {
       const results = await workerDb.batch([
@@ -103,10 +103,10 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
             WHERE provider=? AND message_id=? AND status='PROCESSING'
               AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?))`)
           .bind(intentId,identity.actorId,legacyPhoneNumber,identity.provider,messageId,
-            inboundClaim.fencingToken,sourceVersion,sourceHash,sourcePayload,
+            processingToken,sourceVersion,sourceHash,sourcePayload,
             coreJourney.journeyId,coreJourney.taskId,recordJson,coreJourney.createdAt,coreJourney.updatedAt,messageHash,now,now,
             legacyPhoneNumber,sourceVersion,sourcePayload,identity.provider,messageId,
-            inboundClaim.fencingToken,...accepted),
+            processingToken,...accepted),
         guard(workerDb),
         workerDb.prepare(`UPDATE mrai_journey_state SET journey_owner='TRANSFER_PENDING'
           WHERE phone_number=? AND journey_owner='LEGACY' AND updated_at=? AND state_json=?
