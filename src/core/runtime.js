@@ -24,6 +24,7 @@ import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
+import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -419,7 +420,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     };
   }
 
-  return Object.freeze({
+  const runtime = {
     executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
     taskStore,
@@ -652,5 +653,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         envelope, eventStore, modalityAdapters, now
       });
     }
-  });
+  };
+  if (!previewOnly && executionService) {
+    modalityAdapters = {
+      ...modalityAdapters,
+      BUTTON: createTaskApprovalButtonAdapter({
+        approvalStore, taskStore,
+        executeTaskAction: (input) => runtime.executeTaskAction(input),
+        recoverTaskAction: (input) => runtime.recoverTaskAction(input),
+        assertWriteOwnership
+      })
+    };
+  }
+  return Object.freeze(runtime);
 }
