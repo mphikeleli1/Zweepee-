@@ -128,3 +128,14 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - External write tools or tools requiring approval are rejected before provider invocation; a separate trusted approval workflow remains outstanding.
 - Added `tests/professional-tool-registry.test.js` for actor scoping, read-only invocation, approval denial and missing authorization. Tests are authored but not run.
 - No external provider is claimed connected. No tests, builds, migrations or deployments were run.
+
+
+## Implementation slice: export real professional work-product files to encrypted Vault
+
+- Added explicit EXPORT_WORK_PRODUCT_TO_VAULT action through the shared professional-work interpretation contract.
+- The action requires an exact saved work-product ID and Markdown or plain-text format; it never exports implicitly when a draft is created.
+- The adapter exports the exact saved content with an explicit DRAFT / not approved / not signed / not issued notice, then routes bytes through the existing owner-scoped encrypted Vault upload method.
+- Existing Vault PIN, consent and action-approval gates remain mandatory. If any gate or Vault dependency is unavailable, export fails closed.
+- The file is indexed in the professional document register and linked to the source work-product ID.
+- Supported output at this slice: .md and .txt. PDF/DOCX rendering and direct client delivery remain outstanding.
+- Automated tests have not been run; a dedicated export integration test is still required. No migrations, builds or deployments were performed.
