@@ -89,8 +89,16 @@ export function rankPublicMerchantCandidates(candidates, query, area, limit = 5)
       if (/^(utm_.+|gclid|fbclid|yclid)$/i.test(key)) url.searchParams.delete(key);
     }
     const canonical = url.toString();
-    if (seen.has(canonical)) continue;
-    seen.add(canonical);
+    // Search engines often return the same merchant page with www/non-www,
+    // trailing-slash, reordered-query or tracking variants. Deduplicate those
+    // variants without changing the actual URL shown for customer selection.
+    const dedupeUrl = new URL(canonical);
+    dedupeUrl.hostname = dedupeUrl.hostname.toLowerCase().replace(/^www\\./, '');
+    if (dedupeUrl.pathname.length > 1) dedupeUrl.pathname = dedupeUrl.pathname.replace(/\\/+$/, '');
+    dedupeUrl.searchParams.sort();
+    const dedupeKey = dedupeUrl.origin + dedupeUrl.pathname + dedupeUrl.search;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     const haystack = discoveryWords([
       candidate?.title, url.hostname, url.pathname
     ].join(' '));
