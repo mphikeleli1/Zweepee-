@@ -115,7 +115,7 @@ function safeProfessionalWorkContext(value) {
     'professionalMethod', 'workPackages', 'expectedDeliverables', 'evidenceChecklist',
     'riskRegister', 'toolCategoriesToVerify', 'standardsAndRequirementsToVerify',
     'naturalLanguageContract', 'executionAuthority', 'contextOnly', 'activeProfessionalWork',
-    'professionalOperatingPromise', 'operatingBrief', 'workProducts'
+    'professionalOperatingPromise', 'operatingBrief', 'operatingDashboard', 'workProducts'
   ];
   const safe = {};
   for (const key of allowed) {
