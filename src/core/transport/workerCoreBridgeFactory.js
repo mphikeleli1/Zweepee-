@@ -258,6 +258,7 @@ export function createWorkerCoreBridge({
         const authorised = await professionalClientWhatsAppIdentityStore.authorizeMemberAction({
           senderPhone:senderPhoneNumber,provider:input.provider,
           messageId:input.eventId,processingToken:input.workerClaimToken,
+          actorId:relationship.actor_id,workTaskId:relationship.work_task_id,
           clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
           permission:'MESSAGE_PROFESSIONAL',
           now:typeof input.now === 'function' ? input.now() : Date.now()
@@ -327,7 +328,7 @@ export function createWorkerCoreBridge({
           });
           if (!synced?.ok) {
             await professionalClientWhatsAppIdentityStore.revoke({
-              actorId:response.actorId,clientRef:response.clientRef,
+              actorId:response.actorId,workTaskId:response.workTaskId,clientRef:response.clientRef,
               engagementId:response.engagementId,senderPhone:senderPhoneNumber,
               now:typeof input.now === 'function' ? input.now() : Date.now()
             });
@@ -468,7 +469,7 @@ export function createWorkerCoreBridge({
             });
             if (receipt?.success !== true) {
               await professionalClientRoomAccessStore.revokeGrant({
-                actorId:identity.actorId,clientRef:roomRequest.clientReference,
+                actorId:identity.actorId,workTaskId:roomRequest.taskId,clientRef:roomRequest.clientReference,
                 engagementId:roomRequest.engagementId,memberId:member.memberId,token:grant.token
               });
               outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_UNCERTAIN'});
@@ -477,7 +478,7 @@ export function createWorkerCoreBridge({
             outcomes.push({ok:true});
           } catch (_) {
             if (grant?.ok) await professionalClientRoomAccessStore.revokeGrant({
-              actorId:identity.actorId,clientRef:roomRequest.clientReference,
+              actorId:identity.actorId,workTaskId:roomRequest.taskId,clientRef:roomRequest.clientReference,
               engagementId:roomRequest.engagementId,memberId:member.memberId,token:grant.token
             });
             outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_FAILED'});
@@ -543,7 +544,7 @@ export function createWorkerCoreBridge({
       catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
       return professionalClientWhatsAppIdentityStore.authorizeMemberAction({
         senderPhone:senderPhoneNumber, provider, messageId:eventId,
-        processingToken:workerClaimToken, clientRef, engagementId, permission, now
+        processingToken:workerClaimToken, actorId, workTaskId, clientRef, engagementId, permission, now
       });
     },
     async resolveProfessionalClientWhatsAppRelationships({ provider, eventId, workerClaimToken, now = Date.now() } = {}) {
@@ -648,7 +649,7 @@ export function createWorkerCoreBridge({
           access:'READ_ONLY_SHARED_ROOM',deliveryStatus:'SENT' };
       } catch (_) {
         await professionalClientRoomAccessStore.revokeGrant({
-          actorId:identity.actorId,clientRef,engagementId,memberId,token:issued.token
+          actorId:identity.actorId,workTaskId:taskId,clientRef,engagementId,memberId,token:issued.token
         });
         return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_FAILED',retrySafe:true };
       }
