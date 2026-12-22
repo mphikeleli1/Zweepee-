@@ -111,6 +111,24 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
       }
     },
 
+    async revokeInvitation({ actorId, token, now: at = now() } = {}) {
+      if (!validId(actorId) || typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token) || !validTime(at)) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_REVOKE_INVALID' };
+      }
+      try {
+        const invitationHash = await hashInvitation(token);
+        const result = await db.prepare(`UPDATE mrai_professional_client_whatsapp_invitations
+          SET status='REVOKED',responded_at=?
+          WHERE actor_id=? AND invitation_hash=? AND status='PENDING'`)
+          .bind(at,actorId,invitationHash).run();
+        return Number(result?.meta?.changes || 0) === 1
+          ? { ok:true,revoked:true }
+          : { ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_NOT_PENDING' };
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_INVITATION_REVOKE_UNAVAILABLE',retrySafe:true };
+      }
+    },
+
     async respond({ token, senderPhone, decision, provider, messageId, processingToken, now: at = now() } = {}) {
       const phone = normalizePhone(senderPhone);
       if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token) ||
