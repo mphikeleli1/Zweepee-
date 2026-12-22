@@ -171,6 +171,15 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
           nationalAdmissionsGuidanceUrl: 'https://www.education.gov.za/Informationfor/Parents/SchoolAdmissions/tabid/597/Default.aspx',
           deadline: '2027-01-31',
           support: { phone: '0800 000 789', whatsapp: '060 891 0361', email: 'gdeinfo@gauteng.gov.za' },
+          requiredDocuments: [
+            'Parent or guardian identity document or passport',
+            'Learner birth certificate or passport',
+            'Permanent residence or study permit, where applicable',
+            'Proof of home address',
+            'Proof of work address',
+            ...(grade === 8 ? ['Most recent Grade 7 school report'] : []),
+            ...(grade === 1 ? ['Clinic card or immunisation report'] : [])
+          ],
           restrictions: [
             'This late window is only for new Grade 1 and Grade 8 applications for the 2027 school year.',
             'Only schools with available space are shown by the official portal.',
