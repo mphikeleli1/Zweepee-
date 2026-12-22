@@ -352,16 +352,18 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             break;
           case 'CREATE_HANDOVER': {
             if (!task.workProductDraft) return fail('PROFESSIONAL_HANDOVER_DRAFT_REQUIRED');
+            const handoverProductId = makeId('handoverdoc');
             commandResult = await this.createHandover({
               ...input, handoverId: makeId('handover'),
               recipient: entity('recipient'),
-              summary: task.workProductDraft.content
+              summary: task.workProductDraft.content,
+              productId: handoverProductId, productVersion: 1
             });
             if (commandResult.ok) {
               commandResult = await this.saveWorkProduct({
                 actorId, taskId: target.task.taskId,
                 expectedVersion: commandResult.task.version,
-                productId: makeId('handoverdoc'),
+                productId: handoverProductId,
                 sourceCommandTaskId: task.taskId,
                 title: task.workProductDraft.title,
                 type: 'HANDOVER',
@@ -369,6 +371,16 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
                 requestContext: (task.evidence || []).map((item) => ({ description: item.text }))
               });
             }
+            break;
+          }
+          case 'REQUEST_PROFESSIONAL_REVIEW': {
+            const productId = entity('product_id') || target.task.preparedActionRef.workProducts?.slice(-1)[0]?.productId;
+            const reviewer = entity('reviewer') || entity('recipient');
+            if (!reviewer) return saveClarification('Who is the competent professional who should review this draft?');
+            commandResult = await this.requestProfessionalReview({
+              ...input, productId, reviewer,
+              reviewScope: entity('description') || entity('notes')
+            });
             break;
           }
           case 'QUALITY_REVIEW': {
@@ -822,16 +834,20 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
     },
 
-    async createHandover({ actorId, taskId, expectedVersion, handoverId, recipient, summary, openItems = [], risks = [], references = [], now = Date.now() } = {}) {
+    async createHandover({ actorId, taskId, expectedVersion, handoverId, recipient, summary, productId, productVersion = 1, openItems = [], risks = [], references = [], now = Date.now() } = {}) {
       if (typeof handoverId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(handoverId) ||
           typeof recipient !== 'string' || !recipient.trim() || recipient.length > 180 ||
           typeof summary !== 'string' || !summary.trim() || summary.length > 5000 ||
+          typeof productId !== 'string' || !productId.trim() ||
+          !Number.isInteger(productVersion) || productVersion < 1 ||
           !Array.isArray(openItems) || openItems.length > 50 ||
           !Array.isArray(risks) || risks.length > 30 ||
           !Array.isArray(references) || references.length > 50) return fail('PROFESSIONAL_HANDOVER_INVALID');
       return appendRegister({ actorId, taskId, expectedVersion, register: 'handovers',
-        entry: { handoverId, recipient: recipient.trim(), summary: summary.trim(), openItems, risks, references,
-          status: 'DRAFT' }, now });
+        entry: { handoverId, recipient: recipient.trim(), summary: summary.trim(),
+          productId, productVersion, openItems, risks, references,
+          qualityReviewStatus: 'NOT_REVIEWED', professionalReviewStatus: 'NOT_REQUESTED',
+          approvalStatus: 'NOT_APPROVED', deliveryStatus: 'NOT_DELIVERED', status: 'DRAFT' }, now });
     },
 
     async recordLifecycleStage({ actorId, taskId, expectedVersion, stageId, nextStatus, evidence = {}, now = Date.now() } = {}) {
@@ -890,6 +906,37 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_REVIEW_RECORDED',
             task: updated.task, review: updated.task.preparedActionRef.qualityReviews.slice(-1)[0] }
+        : updated;
+    },
+
+    async requestProfessionalReview({ actorId, taskId, expectedVersion, productId, reviewer, reviewScope = null, now = Date.now() } = {}) {
+      if (typeof productId !== 'string' || !productId.trim() ||
+          typeof reviewer !== 'string' || !reviewer.trim() || reviewer.length > 180 ||
+          (reviewScope != null && (typeof reviewScope !== 'string' || reviewScope.length > 1000))) {
+        return fail('PROFESSIONAL_REVIEW_REQUEST_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const product = (record.workProducts || []).filter((item) => item.productId === productId).slice(-1)[0];
+          if (!product) throw new Error('WORK_PRODUCT_NOT_FOUND');
+          if (!Array.isArray(record.professionalReviews)) record.professionalReviews = [];
+          if (record.professionalReviews.length >= 200) throw new Error('PROFESSIONAL_REVIEW_LIMIT_REACHED');
+          record.professionalReviews.push({
+            reviewRequestId: makeId('reviewreq'), productId, productVersion: product.version,
+            reviewer: reviewer.trim(), reviewScope: reviewScope ? reviewScope.trim() : null,
+            status: 'REQUESTED', reviewerIdentityStatus: 'NOT_VERIFIED',
+            reviewerCompetenceStatus: 'NOT_VERIFIED', approvalGranted: false,
+            professionalSignOffGranted: false, requestedAt: now, requestedBy: actorId
+          });
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_REVIEW_REQUESTED', task: updated.task,
+            reviewRequest: updated.task.preparedActionRef.professionalReviews.slice(-1)[0] }
         : updated;
     },
 
