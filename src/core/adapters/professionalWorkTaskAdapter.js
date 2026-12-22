@@ -167,7 +167,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           case 'SAVE_WORK_PRODUCT': {
             if (!task.workProductDraft) return fail('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
             commandResult = await this.saveWorkProduct({
-              ...input, productId: makeId('product'),
+              ...input,
+              productId: target.task.preparedActionRef.workProducts?.slice(-1)[0]?.title === task.workProductDraft.title
+                ? target.task.preparedActionRef.workProducts.slice(-1)[0].productId : makeId('product'),
+              sourceCommandTaskId: task.taskId,
               title: task.workProductDraft.title,
               type: task.workProductDraft.type,
               content: task.workProductDraft.content,
@@ -356,6 +359,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         const product = await this.saveWorkProduct({
           actorId, taskId: task.taskId, expectedVersion: saved.task.version,
           productId: 'product-' + task.taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64),
+          sourceCommandTaskId: task.taskId,
           title: task.workProductDraft.title, type: task.workProductDraft.type,
           content: task.workProductDraft.content,
           evidence: (task.evidence || []).map((item) => ({ description: item.text }))
@@ -457,7 +461,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : updated;
     },
 
-    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], now = Date.now() } = {}) {
+    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], sourceCommandTaskId = null, now = Date.now() } = {}) {
       if (typeof productId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(productId) ||
           typeof title !== 'string' || !title.trim() || title.length > 180 ||
           typeof type !== 'string' || !/^[A-Z_]{2,40}$/.test(type) ||
@@ -473,10 +477,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         update: (record) => {
           if (!Array.isArray(record.workProducts)) record.workProducts = [];
           const previous = record.workProducts.filter((item) => item.productId === productId);
+          if (sourceCommandTaskId && previous.some((item) => item.sourceCommandTaskId === sourceCommandTaskId)) return record;
           if (previous.length >= 30) throw new Error('WORK_PRODUCT_VERSION_LIMIT_REACHED');
           const latest = previous[previous.length - 1];
-          if (latest) return record;
-          const version = 1;
+          const version = latest ? latest.version + 1 : 1;
           record.workProducts.push({
             productId, version, title: title.trim(), type,
             content: content.trim(),
@@ -488,6 +492,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             createdAt: now,
             createdBy: actorId,
             supersedesVersion: latest?.version || null,
+            sourceCommandTaskId,
             approvalGranted: false,
             professionalSignOffGranted: false
           });
