@@ -122,7 +122,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         const matching = workReference
           ? active.filter((item) => String(item.task || '').toLocaleLowerCase().includes(workReference))
           : active;
-        const selected = active.length === 1 ? active[0] : matching.length === 1 ? matching[0] : null;
+        const selected = task.workTargetTaskId
+          ? active.find((item) => item.taskId === task.workTargetTaskId) || null
+          : active.length === 1 ? active[0] : matching.length === 1 ? matching[0] : null;
         if (!selected) {
           return fail(active.length > 1
             ? 'PROFESSIONAL_WORK_SELECTION_REQUIRED'
