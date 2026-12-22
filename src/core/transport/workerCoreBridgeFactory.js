@@ -231,6 +231,68 @@ export function createWorkerCoreBridge({
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
       }
+      const invitationTasks = input.validatedInterpretation?.tasks || [];
+      if (invitationTasks.length === 1 &&
+          invitationTasks[0]?.intent === 'CLIENT_WHATSAPP_INVITATION_RESPONSE') {
+        if (previewOnly || !professionalClientWhatsAppIdentityStore ||
+            typeof sendResponseMessage !== 'function') {
+          return { ok:false,code:'CLIENT_INVITATION_RESPONSE_NOT_CONFIGURED' };
+        }
+        const task = invitationTasks[0];
+        const value = (type) => task.entities.find((item) => item.type === type)?.value || null;
+        const operation = String(value('operation') || '').toUpperCase();
+        const token = value('invitation_token');
+        if (!['ACCEPT','DECLINE'].includes(operation) ||
+            typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token)) {
+          return { ok:false,code:'CLIENT_INVITATION_RESPONSE_INVALID' };
+        }
+        try { await assertWriteOwnership(); }
+        catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+        const response = await professionalClientWhatsAppIdentityStore.respond({
+          token, senderPhone:senderPhoneNumber, decision:operation,
+          provider:input.provider, messageId:input.eventId,
+          processingToken:input.workerClaimToken,
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!response?.ok) return response;
+        if (operation === 'ACCEPT') {
+          const synced = await runtime.confirmProfessionalClientWhatsAppConsent({
+            actorId:response.actorId, taskId:response.workTaskId,
+            clientRef:response.clientRef, engagementId:response.engagementId,
+            consentVersion:response.consentVersion || 'CLIENT_WHATSAPP_LINK_V1',
+            provider:input.provider, messageId:input.eventId,
+            consentedAt:response.consentedAt
+          });
+          if (!synced?.ok) {
+            await professionalClientWhatsAppIdentityStore.revoke({
+              actorId:response.actorId,clientRef:response.clientRef,
+              engagementId:response.engagementId,senderPhone:senderPhoneNumber,
+              now:typeof input.now === 'function' ? input.now() : Date.now()
+            });
+            return { ok:false,code:'CLIENT_CONSENT_RECORD_SYNC_FAILED',retrySafe:true };
+          }
+        }
+        try {
+          await assertWriteOwnership();
+          const receipt = await sendResponseMessage(senderPhoneNumber, {
+            text:operation === 'ACCEPT'
+              ? 'Thank you. Your WhatsApp identity is now linked to this specific engagement. You can use mrAI to share information and view updates that the professional makes available to you.'
+              : 'You have declined the engagement invitation. Your WhatsApp number has not been linked to this client workspace.'
+          });
+          if (receipt?.success !== true) {
+            return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
+              consentRecorded:operation === 'ACCEPT' };
+          }
+          return { ok:true,outcome:operation === 'ACCEPT'
+            ? 'CLIENT_WHATSAPP_ENGAGEMENT_ACCEPTED' : 'CLIENT_WHATSAPP_ENGAGEMENT_DECLINED',
+            consentRecorded:operation === 'ACCEPT',provider:input.provider,
+            inboundMessageId:input.eventId };
+        } catch (_) {
+          return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
+            consentRecorded:operation === 'ACCEPT' };
+        }
+      }
+
       const identity = await resolveActor({
         provider: input.provider,
         eventId: input.eventId,
