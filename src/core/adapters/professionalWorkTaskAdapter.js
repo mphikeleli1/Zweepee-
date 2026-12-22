@@ -335,8 +335,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }
 
       if (action !== 'START_WORK' && action !== 'SAVE_WORK_PRODUCT') {
-        return fail('PROFESSIONAL_WORKSTREAM_REQUIRED', { clarificationRequired: true,
-          question: 'Let us first set up the professional workstream. What is the project or assignment about?' });
+        return saveClarification('Let us first set up the professional workstream. What is the project or assignment about?');
       }
 
 
