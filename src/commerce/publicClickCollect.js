@@ -451,6 +451,7 @@ export class AnyPublicBusinessAdapter {
       channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType)
         ? result.channelType : 'WEB',
       identityEvidenceId: String(result.identityEvidenceId),
+      branchEvidence: result.branchEvidence,
       fulfilment: 'CLICK_AND_COLLECT'
     };
   }
