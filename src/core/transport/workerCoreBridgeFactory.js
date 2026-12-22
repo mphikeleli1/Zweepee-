@@ -322,9 +322,35 @@ export function createWorkerCoreBridge({
       });
       if (!consent?.ok) return { ok: false, code: 'PROFESSIONAL_CLIENT_CONSENT_SYNC_REQUIRED',
         retrySafe: true, reason: consent?.code || 'CONSENT_RECORD_NOT_CONFIRMED' };
-      return runtime.getProfessionalClientWorkspace({
+      const workspace = await runtime.getProfessionalClientWorkspace({
         actorId: relationship.actor_id, taskId: relationship.work_task_id,
         clientRef: relationship.client_ref, engagementId: relationship.engagement_id
+      });
+      if (!workspace?.ok) return workspace;
+      return {
+        ...workspace,
+        workspace: {
+          ...workspace.workspace,
+          membership: {
+            role: relationship.memberRole,
+            permissions: relationship.permissions,
+            memberId: relationship.phone_hash
+          }
+        }
+      };
+    },
+    async listProfessionalClientTeamMembers({ taskId, clientRef, engagementId } = {}) {
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+      return runtime.listProfessionalClientTeamMembers({
+        actorId, taskId, clientRef, engagementId
+      });
+    },
+    async revokeProfessionalClientTeamMember({ taskId, clientRef, engagementId, memberId, now = Date.now() } = {}) {
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+      return runtime.revokeProfessionalClientTeamMember({
+        actorId, taskId, clientRef, engagementId, memberId, now
       });
     },
     async respondToProfessionalClientWhatsAppInvitation({ token, decision, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
