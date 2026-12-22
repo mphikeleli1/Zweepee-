@@ -270,11 +270,19 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             }
             const products = target.task.preparedActionRef.workProducts || [];
             const requestedProductId = entity('product_id');
+            const requestedProductTitle = entity('title');
+            const productIds = [...new Set(products.map((item) => item.productId))];
             const matchingProducts = requestedProductId
-              ? products.filter((item) => item.productId === requestedProductId)
-              : products.slice(-1);
-            if (requestedProductId && matchingProducts.length !== 1) {
+              ? products.filter((item) => item.productId === requestedProductId).slice(-1)
+              : requestedProductTitle
+                ? products.filter((item) => normalise(item.title) === normalise(requestedProductTitle)).slice(-1)
+                : packageMatches.length === 1 ? []
+                  : productIds.length === 1 ? products.filter((item) => item.productId === productIds[0]).slice(-1) : [];
+            if ((requestedProductId || requestedProductTitle) && matchingProducts.length !== 1) {
               return saveClarification('Which saved draft should this evidence support?');
+            }
+            if (!requestedProductId && !requestedProductTitle && packageMatches.length !== 1 && productIds.length > 1) {
+              return saveClarification('Which saved draft or work package should this evidence support?');
             }
             commandResult = await this.attachWorkEvidence({
               ...input,
