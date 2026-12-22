@@ -73,6 +73,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   if (!rawDb || typeof rawDb.prepare !== 'function' || typeof rawDb.batch !== 'function') {
     throw new TypeError('Core 2.0 requires a separately provisioned CORE_DB D1 binding; env.DB is not an acceptable fallback');
   }
+  // D1 binding presence alone does not prove physical database separation.
+  // This explicit operator attestation must remain unset until Cloudflare's
+  // Worker DB and Core DB IDs have been checked and confirmed different.
+  if (env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+    throw new TypeError('Core 2.0 is disabled until CORE_DB_ISOLATION_CONFIRMED=true after verifying distinct Worker and Core D1 database IDs');
+  }
   if (!env?.AI || typeof env.AI.run !== 'function') {
     throw new TypeError('Core 2.0 requires the configured Workers AI binding');
   }
