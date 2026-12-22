@@ -80,6 +80,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           specialisations: JSON.parse(row.specialisations_json), serviceAreas: JSON.parse(row.service_areas_json),
           experience: JSON.parse(row.experience_json), credentialClaims: JSON.parse(row.credential_claims_json),
           publicListingConsent: row.public_listing_consent === 1, verificationStatus: row.verification_status,
+          verificationValidUntil: row.verification_valid_until,
           availabilityStatus: row.availability_status, profileVersion: row.profile_version
         }};
       } catch (_) { return fail('TRADES_PROVIDER_RECORD_INVALID'); }
@@ -87,18 +88,20 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
     async listVerified({ trade, location, limit = 10 } = {}) {
       const wantedTrade = clean(trade, 120).toLocaleLowerCase();
       const wantedLocation = clean(location, 120).toLocaleLowerCase();
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
       if (!wantedTrade || !wantedLocation || !Number.isInteger(limit) || limit < 1 || limit > 25) {
         return fail('TRADES_PROVIDER_SEARCH_INVALID');
       }
       const result = await db.prepare(`
         SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-          experience_json,availability_status,profile_version
+          experience_json,availability_status,profile_version,verification_valid_until
         FROM core_trades_providers
-        WHERE verification_status='VERIFIED' AND public_listing_consent=1
+        WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
           AND availability_status IN ('AVAILABLE','LIMITED')
           AND lower(trade)=?
         ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
-      `).bind(wantedTrade, limit).all();
+      `).bind(now(), wantedTrade, limit).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
       for (const row of rows) {
