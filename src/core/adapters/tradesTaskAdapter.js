@@ -171,7 +171,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -180,7 +180,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS'].includes(task.intent)) {
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -194,7 +194,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           if (!job) return { ok: false, code: jobs.jobs.length > 1 ? 'TRADES_JOB_STATUS_NEEDS_JOB_REFERENCE' : 'TRADES_JOB_NOT_FOUND',
             message: jobs.jobs.length > 1 ? 'Please identify which trades job you mean.' : 'I cannot find a trades job saved to your account.' };
           const response = job.providerResponseStatus || 'NOT_SENT';
+          const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId: job.jobId });
+          if (!quoteResult.ok) return quoteResult;
+          const currentQuote = quoteResult.quote;
           message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
+            (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\\n' + currentQuote.quote.quoteDraft : '') +
             (response === 'ACCEPTED' ? ' The provider accepted the enquiry; no quote has been agreed and no booking has been made.'
               : response === 'DECLINED' ? ' The provider declined the enquiry; you can select another eligible provider.'
                 : response === 'AWAITING_RESPONSE' ? ' The provider has not responded yet.'
@@ -229,14 +233,40 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         } else if (task.intent === 'TRADES_PROVIDER_INBOX') {
           result = await jobLifecycleStore.listIncoming({ providerActorId: actorId, limit: 20 });
           if (!result.ok) return result;
-          message = result.jobs.length
+          const accepted = typeof jobLifecycleStore.listAcceptedForProvider === 'function'
+            ? await jobLifecycleStore.listAcceptedForProvider({ providerActorId: actorId, limit: 20 })
+            : { ok: true, jobs: [] };
+          if (!accepted.ok) return accepted;
+          message = (result.jobs.length
             ? 'Requests awaiting your response:\n' + result.jobs.map((job) =>
               '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
               ' (' + (job.request?.trade || 'trade not specified') + ', ' + (job.request?.location || 'location not specified') + ')').join('\n') +
               '\nReply accept or decline and identify the job reference.'
-            : 'You have no trades job requests awaiting your response.';
+            : 'You have no new trades job requests awaiting your response.') +
+            (accepted.jobs.length ? '\n\nAccepted jobs ready for a quote:\n' + accepted.jobs.map((job) =>
+              '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
+              '. Prepare a quote and include this job reference.').join('\n') : '');
           preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
-            externalActionsPerformed: false };
+            acceptedJobCount: accepted.jobs.length, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_APPROVE_QUOTE') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const quoteId = readEntity(task, ['quote_id', 'quoteid']);
+          const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
+          const decision = /^(accept|accepted|approve|approved)$/i.test(decisionValue) ? 'ACCEPT'
+            : /^(decline|declined|reject|rejected)$/i.test(decisionValue) ? 'DECLINE' : null;
+          if (!requested || !quoteId || !decision) return { ok: false, code: 'TRADES_JOB_QUOTE_APPROVAL_DETAILS_REQUIRED',
+            message: 'To record your decision, please say accept or decline and identify the exact job and quote reference. A plain yes or no is not enough. Nothing has changed.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.respondToQuote({ customerActorId: actorId,
+            jobId: requested, quoteId, decision, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = decision === 'ACCEPT'
+            ? 'You accepted quote ' + quoteId + '. The quote is agreed, but the job is not booked. Scheduling and booking are separate steps.'
+            : 'You declined quote ' + quoteId + '. No booking has been made.';
+          preparedActionRef = { kind: 'TRADES_JOB_QUOTE_DECISION', jobId: requested,
+            quoteId, decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else {
           const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
           const decision = /^(accept|accepted)$/.test(decisionValue) ? 'ACCEPT'
@@ -535,6 +565,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           ? 'VOICE_TRANSCRIPT' : 'TEXT';
         const data = {
           adapter: ADAPTER, mode: 'QUOTE', inputModality,
+          jobId: entity(['job_id', 'jobid', 'request_id']),
           trade: entity(['trade']),
           business: entity(['business', 'business_name']),
           vat: entity(['vat']),
@@ -660,12 +691,28 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED', task: found.task, replay: true };
       }
+      let submittedQuote = null;
+      if (clean(data.jobId, 160)) {
+        if (!jobLifecycleStore || typeof jobLifecycleStore.submitQuote !== 'function') {
+          return fail('TRADES_JOB_QUOTE_SUBMISSION_NOT_CONFIGURED');
+        }
+        submittedQuote = await jobLifecycleStore.submitQuote({
+          providerActorId: actorId, jobId: clean(data.jobId, 160), quoteDraft: quote,
+          quoteDetails: { trade: clean(data.trade, 120), business: clean(data.business, 80),
+            customer: clean(data.customer, 80), job: clean(data.job, 500),
+            location: clean(data.location, 160), inputModality: data.inputModality || 'TEXT' }
+        });
+        if (!submittedQuote.ok) return submittedQuote;
+      }
       const prepared = {
-        kind: 'TRADES_QUOTE_DRAFT',
+        kind: submittedQuote ? 'TRADES_JOB_QUOTE_SUBMISSION' : 'TRADES_QUOTE_DRAFT',
+        jobId: clean(data.jobId, 160) || null,
+        quoteId: submittedQuote?.quote?.quoteId || null,
         trade: clean(data.trade, 120), business: clean(data.business, 80),
         customer: clean(data.customer, 80), job: clean(data.job, 500),
         location: clean(data.location, 160), quoteDraft: quote,
-        quoteStatus: 'DRAFT_NOT_SENT', approvalStatus: 'NOT_REQUESTED',
+        quoteStatus: submittedQuote ? 'SUBMITTED_TO_CUSTOMER_IN_APP' : 'DRAFT_NOT_SENT',
+        approvalStatus: submittedQuote ? 'AWAITING_CUSTOMER_DECISION' : 'NOT_REQUESTED',
         externalActionsPerformed: false, customerContacted: false,
         source: 'CORE_TRADES_ADAPTER_REUSING_EXISTING_QUOTE_RULEBOOK',
         inputModality: data.inputModality || 'TEXT'
@@ -678,8 +725,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             .map(([key, value]) => ({ key, value })) }
       }, now);
       return saved.ok
-        ? { ok: true, outcome: 'TRADES_QUOTE_DRAFT_PREPARED', task: saved.task,
-            quote: prepared, journey, message: 'Your quotation draft is ready. It has not been sent to the customer.' }
+        ? { ok: true, outcome: submittedQuote ? 'TRADES_JOB_QUOTE_SUBMITTED' : 'TRADES_QUOTE_DRAFT_PREPARED',
+            task: saved.task, quote: prepared, journey,
+            message: submittedQuote
+              ? 'Your quote is saved against job ' + data.jobId + ' for the customer to review. Quote reference: ' + submittedQuote.quote.quoteId + '. No WhatsApp message has been sent and no booking has been made.'
+              : 'Your quotation draft is ready. It has not been sent to the customer.' }
         : fail('TRADES_QUOTE_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
     },
 
