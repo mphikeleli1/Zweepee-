@@ -35,7 +35,7 @@ Official source links:
 
 Each authority or contracted-partner connector must return an issuer/provider-confirmed status, exact actor and profile version, its own verifier ID, exact verified scopes, evidence references, attestation ID and expiry. A screenshot or uploaded card alone is not a successful authority check.
 
-Trades with a mapped statutory authority must use that authority's connector; a generic partner cannot replace a statutory register check. Trades without a mapped statutory register may use the separately contracted general-trade verification partner. If the required connector or partner is not configured, the provider remains pending and hidden. The code does not scrape authority websites or infer a public API.
+Trades with a mapped statutory authority must use that authority's connector; a generic partner cannot replace a statutory register check. Trade descriptions that signal multiple statutory authorities, or an unresolved statutory scope, are held for explicit authority mapping and cannot fall through to a general partner. Only non-statutory trades without a mapped register may use the separately contracted general-trade verification partner. If the required connector or partner is not configured, the provider remains pending and hidden. The code does not scrape authority websites or infer a public API.
 
 ## Expiry
 
