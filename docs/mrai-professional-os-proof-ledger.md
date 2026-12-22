@@ -321,3 +321,13 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Invitation tokens remain single-use and tied to the intended phone number. The invitation is not sent by this change.
 - The role permission map is not yet an end-to-end enforcement gate. Client-side AI routing, uploads, message sending and explicit decision acknowledgements must consult it before those actions are enabled.
 - Migration 0089 is source-only and has not been applied. No tests, builds, merges or deployments were run.
+
+
+## Client team permission enforcement boundary
+
+- Added a single member-action authorization check that requires the current authenticated inbound WhatsApp event, active non-revoked member link, exact client and engagement, and the requested permission.
+- The check derives permissions from the member's stored role on every request; it does not trust a role or permission supplied by the message.
+- The bridge exposes this check behind the existing sender-ownership fence.
+- Denied and unavailable checks fail closed. No action is performed by the authorization check itself.
+- This is the enforcement primitive for future client submissions, uploads, messages, appointment coordination and client decision acknowledgements. Those action handlers must call it immediately before their respective write or external side effect; those handlers are not yet connected.
+- No tests/builds run; migration 0089 remains unapplied; no deployment.
