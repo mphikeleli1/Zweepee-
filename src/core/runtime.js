@@ -45,8 +45,9 @@ import { validateProfessionalProfile, resolveProfessionalContext, buildProfessio
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
 import { createProfessionalWorkTaskAdapter } from './adapters/professionalWorkTaskAdapter.js';
 import { createProfessionalProfileService } from './profession/professionalProfileService.js';
+import { createProfessionalAuthorityService } from './profession/professionalAuthorityService.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -87,6 +88,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const taskStore = createD1TaskStore(db);
   const professionalProfiles = professionalProfileStore
     ? createProfessionalProfileService({ store: professionalProfileStore })
+    : null;
+  const professionalAuthority = professionalAuthorityProvider
+    ? createProfessionalAuthorityService({ provider: professionalAuthorityProvider })
     : null;
   const resolveProfessionalContextForActor = resolveProfessionalWorkContext || (professionalProfiles
     ? ({ actorId, message }) => professionalProfiles.resolve({ actorId, task: { purpose: message } })
@@ -856,6 +860,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     capabilityRegistry,
 
     professionalProfiles,
+    verifyProfessionalReviewerAuthority(input) {
+      if (!professionalAuthority) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_AUTHORITY_VERIFICATION_NOT_CONFIGURED' });
+      return professionalAuthority.verifyReviewer(input);
+    },
     saveProfessionalProfile(input) {
       if (!professionalProfiles) return { ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' };
       return professionalProfiles.save(input);
