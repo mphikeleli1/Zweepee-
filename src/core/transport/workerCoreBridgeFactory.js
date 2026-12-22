@@ -13,6 +13,7 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
 import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
 import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
+import { createTradesNotificationQueue } from '../commerce/tradesNotificationQueue.js';
 import { createProfessionalClientIntakeTokenStore } from '../profession/professionalClientIntakeTokenStore.js';
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
@@ -92,6 +93,10 @@ export function createWorkerCoreBridge({
       : null;
   // Browser room grants are stored beside the verified member identity, not in Core task data.
   const professionalClientRoomAccessStore = createProfessionalClientRoomAccessStore({ db: guardedWorkerDb });
+  let tradesNotificationQueue = null;
+  const queueTradesNotification = (input) => tradesNotificationQueue
+    ? tradesNotificationQueue.queueForTaskResult(input)
+    : Promise.resolve({ ok: false, code: 'TRADES_NOTIFICATION_QUEUE_NOT_READY' });
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -107,6 +112,7 @@ export function createWorkerCoreBridge({
     merchantCourierAdapter,
     professionalClientIntakeTokenStore,
     professionalClientWhatsAppIdentityStore,
+    queueTradesNotification,
     resolveProfessionalVaultOwner: async ({ actorId }) => {
       if (typeof actorId !== 'string' || !actorId.trim()) return null;
       return senderPhoneNumber;
@@ -115,6 +121,9 @@ export function createWorkerCoreBridge({
       action === 'LIST' || action === 'LINK'),
     verifyProfessionalVaultActionApproval: verifyProfessionalVaultActionApproval || (async ({ action }) =>
       action === 'LINK')
+  });
+  tradesNotificationQueue = createTradesNotificationQueue({
+    actorLinkStore, responseOutbox: runtime.responseOutbox
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
   if (previewOnly && sendResponseMessage !== null) {
