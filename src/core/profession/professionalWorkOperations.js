@@ -26,7 +26,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
   const sources = list(record.researchSources);
   const resources = list(record.resources);
   const resourceGroups = Object.values(resources.reduce((groups, item) => {
-    const key = [item.name, item.period || 'PERIOD_UNSPECIFIED', item.unit || 'UNIT_UNSPECIFIED'].join('|');
+    const key = [item.name, item.period || 'PERIOD_UNSPECIFIED', item.unit || 'UNIT_UNSPECIFIED', item.currency || 'CURRENCY_UNSPECIFIED'].join('|');
     groups[key] = groups[key] || { name: item.name, period: item.period || null, unit: item.unit || null,
       capacity: null, allocated: 0, hasAllocation: false, cost: 0, hasCost: false, currency: null, entries: 0 };
     const group = groups[key];
@@ -204,7 +204,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
       products: products.length, sources: sources.length,
       evidenceItems: list(record.evidenceLibrary, 1000).length,
       evidenceLinkedToWorkPackages: list(record.workPackageEvidence, 1000).length,
-      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length
+      actions: actions.length, decisions: decisions.length, lessons: list(record.lessons, 1000).length, plans: list(record.plans, 1000).length, resources: resources.length
     },
     dataLimitations: [
       'Deadlines and overdue labels use only explicitly recorded due dates.',
