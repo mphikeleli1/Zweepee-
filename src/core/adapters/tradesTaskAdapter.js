@@ -451,7 +451,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             if (!rfq) return fail('TRADES_SUPPLIER_RFQ_REFERENCE_NOT_FOUND');
             const amount = Number(normalizedAmount);
             const currencyText = readEntity(task, ['currency']);
-            const currency = (currencyText || (/^(?:R|ZAR)\\s*/i.test(amountText) ? 'ZAR' : '')).toUpperCase();
+            const currency = (currencyText || (/^(?:R|ZAR)\s*/i.test(amountText) ? 'ZAR' : '')).toUpperCase();
             if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) {
               return { ok: false, code: 'TRADES_SUPPLIER_RFQ_RESPONSE_AMOUNT_INVALID',
                 message: 'Give the quotation currency explicitly (for example ZAR or R). No response has been recorded.' };
