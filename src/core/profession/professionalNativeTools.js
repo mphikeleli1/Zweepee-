@@ -181,6 +181,16 @@ const TOOL_DESCRIPTORS = Object.freeze([
     input: Object.freeze(['values']),
     sideEffects: false,
     professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.dataset_profile',
+    name: 'Dataset quality profiler',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Profile a supplied rectangular dataset for missing values, distinct values, duplicate rows and numeric column summaries without inferring meaning.',
+    input: Object.freeze(['columns', 'rows']),
+    sideEffects: false,
+    professionalSignOff: false
   })
 ]);
 
@@ -259,6 +269,55 @@ export function createProfessionalNativeTools() {
           range: sorted[sorted.length - 1] - sorted[0],
           populationStandardDeviation: standardDeviation,
           provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.dataset_profile') {
+        const columns = input.columns;
+        const rows = input.rows;
+        if (!Array.isArray(columns) || columns.length < 1 || columns.length > 40 ||
+            columns.some((name) => typeof name !== 'string' || !name.trim() || name.length > 120) ||
+            new Set(columns.map((name) => name.trim().toLowerCase())).size !== columns.length ||
+            !Array.isArray(rows) || rows.length < 1 || rows.length > 200) {
+          return fail('DATASET_PROFILE_INPUT_INVALID');
+        }
+        if (rows.some((row) => !Array.isArray(row) || row.length !== columns.length ||
+            row.some((value) => value !== null && value !== '' &&
+              typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean'))) {
+          return fail('DATASET_PROFILE_ROWS_INVALID');
+        }
+        const rowKeys = rows.map((row) => JSON.stringify(row));
+        const duplicateRows = rowKeys.length - new Set(rowKeys).size;
+        const columnProfiles = columns.map((name, index) => {
+          const values = rows.map((row) => row[index]);
+          const present = values.filter((value) => value !== null && value !== '');
+          const numeric = present.filter((value) => typeof value === 'number' && finite(value));
+          const uniqueValues = new Set(present.map((value) => JSON.stringify(value))).size;
+          let numericSummary = null;
+          if (numeric.length) {
+            const sorted = [...numeric].sort((a, b) => a - b);
+            const sum = numeric.reduce((total, value) => total + value, 0);
+            numericSummary = {
+              numericCount: numeric.length,
+              sum,
+              mean: sum / numeric.length,
+              minimum: sorted[0],
+              maximum: sorted[sorted.length - 1]
+            };
+          }
+          return {
+            column: name,
+            missingCount: values.length - present.length,
+            distinctCount: uniqueValues,
+            numericSummary
+          };
+        });
+        return {
+          ok: true, toolId, toolVersion: 1,
+          rowCount: rows.length, columnCount: columns.length,
+          duplicateRowCount: duplicateRows, columns: columnProfiles,
+          provenance: 'DETERMINISTIC_IN_HOUSE_DATASET_PROFILE',
+          interpretation: 'DESCRIPTIVE_ONLY_NO_CAUSAL_OR_DOMAIN_INFERENCE',
           professionalSignOff: false
         };
       }
