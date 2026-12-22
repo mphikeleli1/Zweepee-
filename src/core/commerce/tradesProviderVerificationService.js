@@ -78,7 +78,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
           profileVersion: row.profile_version,
           reviewReason: row.latest_decision === 'MORE_EVIDENCE_REQUIRED'
-            ? 'PROVIDER_RESPONSE_RECEIVED'
+            ? (row.response_submitted_at ? 'PROVIDER_RESPONSE_RECEIVED' : 'AWAITING_PROVIDER_RESPONSE')
             : row.verification_status === 'VERIFIED' ? 'REVERIFICATION_REQUIRED' : 'NEW_PROVIDER',
           latestDecisionId: row.latest_decision_id || null,
           latestDecision: row.latest_decision || null,
