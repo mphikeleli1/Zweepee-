@@ -1,6 +1,7 @@
 import { resolveProfessionalDisciplineBlueprint } from './disciplineBlueprints.js';
 import { discoverProfessionalDomain, PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT } from './professionalDomainCatalogue.js';
 import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.js';
+import { resolveProfessionalSpecialistProfile } from './professionalSpecialistProfiles.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -201,6 +202,11 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     profession: current.profession.title,
     specialisation: requestedSpecialisation
   });
+  const specialist = resolveProfessionalSpecialistProfile({
+    domainId: domainDiscovery.ok ? domainDiscovery.domain?.id : null,
+    profession: current.profession.title,
+    specialisation: requestedSpecialisation
+  });
   const context = Object.freeze({
     profileId: current.profileId,
     professionalDomain: domainDiscovery.ok ? domainDiscovery.domain : null,
@@ -208,6 +214,8 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     workspaceDepthContract: PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT,
     professionalWorkspacePack: workspace.ok ? workspace.pack : null,
     professionalWorkspaceStatus: workspace.ok ? workspace.status : 'OPEN_SPECIALIST_DISCOVERY_REQUIRED',
+    professionalSpecialistProfile: specialist.ok ? specialist.profile : null,
+    professionalSpecialistStatus: specialist.ok ? specialist.status : 'SPECIALIST_PROFILE_NOT_YET_AVAILABLE',
     professionalWorkspaceClarificationQuestions: workspace.ok ? workspace.clarificationQuestions || [] : [],
     professionalWorkspaceSpecialisationKnown: workspace.ok ? workspace.specialisationKnown !== false : false,
     disciplineBlueprint: discipline.ok ? discipline.blueprint : null,
