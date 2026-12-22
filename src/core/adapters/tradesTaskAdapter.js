@@ -668,6 +668,23 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           ? { ok: true, outcome: 'TRADES_TASK_STATE_RECONCILED', task: synced.task }
           : fail('TRADES_RECONCILIATION_PENDING', { retrySafe: true, reason: synced.code });
       }
+      if (journey.status === 'COMPLETED' && journey.data?.mode === 'PROVIDER_AVAILABILITY' &&
+          taskResult.task.status === 'WAITING_FOR_USER_INPUT' &&
+          ['AVAILABLE', 'LIMITED', 'UNAVAILABLE'].includes(journey.data.availabilityStatus)) {
+        const availabilityStatus = journey.data.availabilityStatus;
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_AVAILABILITY_UPDATE',
+            availabilityStatus,
+            externalActionsPerformed: false
+          } }
+        }, now);
+        return prepared.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_AVAILABILITY_RECOVERED', task: prepared.task, journey, replay: true }
+          : fail('TRADES_PROVIDER_AVAILABILITY_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: prepared.code });
+      }
       if (journey.status === 'COMPLETED' && taskResult.task.status === 'PREPARED') {
         return { ok: true, outcome: 'TRADES_REQUEST_ALREADY_PREPARED', task: taskResult.task, replay: true };
       }
