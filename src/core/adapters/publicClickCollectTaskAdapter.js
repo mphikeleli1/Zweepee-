@@ -171,7 +171,7 @@ export function createPublicClickCollectTaskAdapter({
     return { ok: true, task: saved.task, journey: journey.journey };
   }
 
-  async function askForCandidateSelection({ actorId, task, merchant, area, candidates, now }) {
+  async function askForCandidateSelection({ actorId, task, merchant, area, address, fulfilment, item, candidates, now }) {
     const safeCandidates = (Array.isArray(candidates) ? candidates : []).slice(0, 5).flatMap((candidate, index) => {
       try {
         const url = new URL(String(candidate?.url || ''));
@@ -192,7 +192,7 @@ export function createPublicClickCollectTaskAdapter({
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
       currentQuestion: question,
-      data: { adapter: ADAPTER, merchant, area, awaiting: 'candidate', candidates: safeCandidates }
+      data: { adapter: ADAPTER, merchant, area, address, fulfilment, item, awaiting: 'candidate', candidates: safeCandidates }
     }, now);
     if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') journey = await getJourney(journeyStore, actorId, journeyId);
     if (!journey.ok) return journey;
@@ -397,7 +397,7 @@ export function createPublicClickCollectTaskAdapter({
       if (!checked.ok) {
         if (checked.code === 'HUMAN_SELECTION_REQUIRED') {
           const asked = await askForCandidateSelection({
-            actorId, task, merchant, area, candidates: checked.candidates, now
+            actorId, task, merchant, area, address, fulfilment, item, candidates: checked.candidates, now
           });
           return asked.ok
             ? { ok: true, outcome: 'CLICK_COLLECT_CANDIDATE_SELECTION_REQUIRED', ...asked }
