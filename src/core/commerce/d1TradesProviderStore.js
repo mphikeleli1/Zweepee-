@@ -60,6 +60,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             business_name=excluded.business_name, trade=excluded.trade,
             specialisations_json=excluded.specialisations_json, service_areas_json=excluded.service_areas_json,
             experience_json=excluded.experience_json, credential_claims_json=excluded.credential_claims_json,
+            authority_credentials_json=excluded.authority_credentials_json,
             public_listing_consent=excluded.public_listing_consent,
             verification_status='PENDING_REVIEW', verification_evidence_json='[]',
             verification_valid_until=NULL, availability_status='NOT_DECLARED', profile_version=core_trades_providers.profile_version+1,
