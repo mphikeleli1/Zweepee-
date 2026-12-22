@@ -179,3 +179,15 @@ Schema reconciliation found that migration `0079_legacy_journey_ownership_fence.
 The coordinator now also requires `plan.automaticTransferAllowed === true`; a merely valid inventory is insufficient. A regression test covers a `heavyweightJourney` manual-review field and asserts the coordinator performs zero database writes. Identity validation uses the canonical verified WhatsApp address format returned by the actor-link store for both Green API and Meta identities. These are code-level safeguards only; the test remains unexecuted.
 
 A contract audit found that the coordinator had been expecting a made-up shared-event authority/fencing-token shape. The real Worker claim is `{ claimed, token }`, where `token` is the `whatsapp_inbound_events.processing_token`; provider and raw message ID are supplied separately. The coordinator now validates and persists that exact token and raw message ID, while the sender Durable Object fence remains a separate check through `assertWriteOwnership`. It no longer treats the processing token as the sender fence. Both D1 bindings are wrapped with the existing sender-ownership guard, so reads and batches revalidate the current Durable Object fence rather than relying only on a phase-entry check. The audit also removed `RECOVERY_REQUIRED` from Worker event-status predicates: the actual Worker inbox lifecycle permits `PROCESSING`, `RETRYABLE`, `COMPLETED` and `UNCERTAIN`, not `RECOVERY_REQUIRED`. `resolveActorForInbound` now also returns the verified current-event identity metadata required by the handover (canonical `@c.us` address and the event's immutable `received_at` identity version), alongside the resolved Core actor ID. This lets identity proof come from the exact claimed event rather than depending on a previous completed event. Regression fixtures were updated accordingly. These changes have not been tested or connected to Worker routing.
+
+
+### Prepared-answer recovery continuity
+
+For a validated answer to an active journey, Core writes the exact answer intent to the
+Worker inbound event's `core_prepared_result_json` under the original processing token,
+actor binding, and message hash before invoking the journey adapter. When a stale Worker
+claim is recovered, the binding reads that prepared result back under the replacement
+processing token and returns it to the coordinator. Recovery uses this persisted
+`VALIDATED_JOURNEY_ANSWER` payload before considering any fresh interpretation. This
+prevents a retry from asking AI to reinterpret an answer whose original validated intent
+was already durably prepared. Corrupt or unbound prepared data fails closed.
