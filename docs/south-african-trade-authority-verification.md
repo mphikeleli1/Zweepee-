@@ -141,7 +141,7 @@ The Core Trades adapter now exposes natural-language task intents for:
 
 The adapter delegates to the existing D1 job and lifecycle stores. Customer job lookup is actor-scoped; provider inbox and response operations are provider-actor-scoped. Provider choice must match exactly one business in the job's stored discovery snapshot, and the lifecycle store rechecks current verification, expiry, consent, availability, trade/specialisation, service area and profile version before recording the selection. A provider response requires the assigned provider identity and current job version.
 
-These actions record lifecycle state only. They do not send WhatsApp messages, contact providers, agree a quote, create a booking, collect money or certify work. The customer must separately review and agree any submitted quote; acceptance still does not create a booking. The migration remains source-only; no database migration has been applied. No runtime or end-to-end tests are claimed by this source update.
+These actions record lifecycle state only; cross-party notices are queued in the durable response outbox when the recipient has a current verified WhatsApp actor link. Queued notices are not sent until the outbox dispatcher runs. No provider is contacted before customer selection, no quote is agreed, no booking is created, no money is collected and no work is certified. The customer must separately review and agree any submitted quote; acceptance still does not create a booking. Migrations remain source-only; no database migration has been applied. No runtime or end-to-end tests are claimed.
 
 ## Trades quote submission and customer decision
 
@@ -149,9 +149,9 @@ A provider can prepare a quotation using the existing Trades Rule Book and attac
 
 The customer can request the status of their own job to read the submitted quote and its exact quote reference. The customer decision journey requires the exact job reference, quote reference and an explicit accept or decline decision. A generic yes/no or acknowledgement is not treated as quote approval. The decision is checked against the customer-owned job, current job version and current submitted quote.
 
-Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date or collect payment. A cross-party notice is queued for a currently verified recipient link, but is not sent until the response outbox is dispatched. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, external calendar sync, payment and work-progress/completion remain separate work. Internal appointment proposal and mutual booking confirmation are handled in the next lifecycle stage.
+Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date or collect payment. A cross-party notice is queued for a currently verified recipient link, but is not sent until the response outbox is dispatched. Declining records the decision and leaves the job unbooked. Outbox delivery, external calendar sync and payment remain separate integrations. Internal appointment proposal and mutual booking confirmation are handled in the next lifecycle stage.
 
-Migration `0015_core_trades_quotes_and_lifecycle.sql` adds the provider-response column, lifecycle event table and quote table required by the existing provider-selection code and this quote stage. It is source-only and has not been applied. No tests, builds, deployments or production changes are claimed.
+`0015_core_trades_provider_selection.sql` creates the provider-response column and shared append-only lifecycle event ledger; `0015_core_trades_quotes_and_lifecycle.sql` creates the quote table. The quote migration does not recreate the shared ledger. Both are source-only and have not been applied. No tests, builds, deployments or production changes are claimed.
 
 
 ## Appointment proposal and internal booking
@@ -160,7 +160,7 @@ After the customer accepts a quote, the assigned provider can propose an exact a
 
 The customer can inspect the exact appointment reference and time through their own job status, then explicitly confirm or decline that appointment. A generic yes/no is not treated as confirmation. Only the owning customer's explicit confirmation changes the internal job status to `BOOKED`; declining leaves the accepted quote in place so the provider can propose another time. Appointment and decision history is append-only.
 
-This is an internal mrAI booking record only. It does not create an external calendar event, collect payment or prove the provider attended. A cross-party WhatsApp notice is queued when the recipient has a current verified actor link; actual delivery remains a separate outbox-dispatch step. External notifications/calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
+This is an internal mrAI booking record only. It does not create an external calendar event, collect payment or prove the provider attended. A cross-party WhatsApp notice is queued when the recipient has a current verified actor link; actual delivery remains a separate outbox-dispatch step. Actual outbox delivery, external calendar integration and later work-progress, completion and handover stages remain separate. Migration `0016_core_trades_appointments.sql` is source-only and has not been applied.
 
 
 ## Job progress, evidence and customer completion sign-off
