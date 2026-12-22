@@ -58,6 +58,32 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         ? professionalWorkContext.context : (professionalWorkContext || {});
       const active = Array.isArray(context.activeProfessionalWork)
         ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
+      if (action === 'SHOW_DASHBOARD' && active.length !== 1) {
+        const dashboards = [];
+        for (const item of active) {
+          const work = await getTask(taskStore, actorId, item.taskId);
+          if (work.ok && work.task.preparedActionRef?.kind === 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
+            dashboards.push(buildProfessionalOperatingDashboard(work.task.preparedActionRef));
+          }
+        }
+        const dashboard = { ok: true, activeWorkstreams: dashboards.length, workstreams: dashboards,
+          status: dashboards.length ? 'WORK_ACTIVE' : 'NO_OPEN_WORK' };
+        const receipt = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'PROFESSIONAL_WORK_COMMAND_RECEIPT',
+            actorId, taskId: task.taskId, targetTaskId: null,
+            action, resultOutcome: 'PROFESSIONAL_OPERATING_DASHBOARD_READY',
+            recordedAt: now, externalActionsPerformed: false,
+            professionalApprovalGranted: false, professionalSignOffGranted: false
+          } }
+        }, now);
+        return receipt.ok
+          ? { ok: true, outcome: 'PROFESSIONAL_OPERATING_DASHBOARD_READY',
+              dashboard, task: receipt.task }
+          : fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING', { retrySafe: true, reason: receipt.code });
+      }
       if (action === 'LIST_WORK') {
         const listed = await this.list({ actorId });
         if (!listed.ok) return listed;
