@@ -16,7 +16,7 @@ const PROVINCES = Object.freeze([
 ]);
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const clean = (value, max = 160) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-const normalize = (value) => clean(value, 80).toLowerCase().replace(/\s+/g, ' ');
+const normalize = (value) => clean(value, 240).toLowerCase().replace(/\s+/g, ' ');
 const QUESTION_STEPS = Object.freeze([
   { key: 'province', question: 'Which province must the public school be in? Reply with the province name.' },
   { key: 'academicYear', question: 'Which school year are you applying for? Enter the year, for example 2027.' },
