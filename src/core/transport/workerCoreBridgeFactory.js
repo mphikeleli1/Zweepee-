@@ -26,7 +26,7 @@ export function createWorkerCoreBridge({
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
     throw new TypeError('A verified Worker sender lock with token and fence is required');
   }
-  if (!/^\d{7,15}$/.test(senderPhoneNumber || '')) {
+  if (!/^\d{7,15}$/.test(senderPhoneNumber || '') || senderLock.phoneNumber !== senderPhoneNumber) {
     throw new TypeError('An authenticated normalized sender phone number is required');
   }
   if (!env?.DB || typeof env.DB.prepare !== 'function') {
