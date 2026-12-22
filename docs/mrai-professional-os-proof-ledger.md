@@ -261,3 +261,15 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - The HMAC secret is a required constructor input (minimum 32 characters); runtime/Worker binding, natural-language invitation delivery, inbound client-mode routing, client consent UX, and context isolation are NOT YET integrated.
 - The earlier intake bearer-token service remains separate and currently supports internal issue/claim/revoke only. Public intake pages, document submission, retry-safe submission receipts, and secure Vault handoff are NOT YET implemented.
 - No tests/builds run. Migration 0088 is source-only and unapplied. No merge/deployment/production activation.
+
+
+### WhatsApp client identity proof-boundary correction
+
+- Re-inspected the actual Worker inbound event writer and existing actor-link resolver before wiring the new client relationship store.
+- Confirmed the Worker writes the canonical verified sender into `whatsapp_inbound_events.actor_id` as digits only (for example, `2782...`), with `identity_verified=1`, and binds the exact provider, message ID and processing token.
+- Corrected both client invitation-response and client-relationship lookup queries to require that exact canonical digits-only `actor_id`; the previous query accepted alternate WhatsApp address formats that the Worker does not persist and would therefore fail to resolve legitimate clients.
+- The check remains bound to the exact currently PROCESSING inbound event and its claim token. It does not accept phone identity from message text or caller-supplied sender data alone.
+- This corrects the ledger-format mismatch only. The client identity store is still not instantiated by the Worker bridge; invitation delivery, explicit consent wording/UX, client-mode AI routing, client-owned memory and strict professional/client context isolation remain unimplemented.
+- No tests/builds were run. Migration 0088 remains unapplied. No merge, deployment or production activation.
+
+**Status: IDENTITY-PROOF QUERY CORRECTED IN SOURCE — NOT CONNECTED OR VERIFIED.**
