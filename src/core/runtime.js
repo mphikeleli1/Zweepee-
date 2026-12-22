@@ -1131,6 +1131,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
         resolveProfessionalWorkContext: resolveProfessionalContextForActor,
+        resolveProfessionalToolContext: ({ actorId }) => professionalToolRegistry.list({ actorId }),
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
