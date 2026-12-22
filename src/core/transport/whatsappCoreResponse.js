@@ -196,6 +196,18 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'LIST_VAULT_DOCUMENTS' && result.result?.ok === true) {
+      const items = Array.isArray(result.result.items) ? result.result.items : [];
+      return {
+        text: items.length
+          ? 'Your private Vault contains ' + items.length + ' document(s):\\n' +
+            items.map((item, index) => (index + 1) + '. ' + text(item.fileName, 160) +
+              ' — ' + text(item.category, 40) + ' — reference ' + text(item.itemId, 100)).join('\\n') +
+            '\\n\\nThese files remain private. Ask me to link a document to a professional work record by its reference.'
+          : 'Your private Vault is empty. Send me a PDF, DOC or DOCX document to store it securely.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'LINK_VAULT_DOCUMENT' && result.result?.task) {
       const records = result.result.task.preparedActionRef?.documentRecords || [];
       const item = records.slice(-1)[0] || {};
