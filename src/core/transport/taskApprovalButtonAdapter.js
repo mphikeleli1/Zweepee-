@@ -53,7 +53,7 @@ export function createTaskApprovalButtonAdapter({
 
   function deliveryContext(envelope) {
     if (!envelope || !['GREEN_API', 'META_WEBHOOK'].includes(envelope.provider) ||
-        typeof envelope.eventId !== 'string' || !/^\\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) return null;
+        typeof envelope.eventId !== 'string' || !/^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) return null;
     return {
       provider: envelope.provider,
       inboundEventId: envelope.eventId,
