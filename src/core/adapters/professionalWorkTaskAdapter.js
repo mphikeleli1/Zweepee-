@@ -251,6 +251,42 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             });
             break;
           }
+          case 'ATTACH_WORK_EVIDENCE': {
+            const description = entity('description');
+            const sourceTitle = entity('source_title');
+            const sourceUrl = entity('source_url');
+            const packageReference = entity('work_package_reference');
+            const packages = target.task.preparedActionRef.workSystem?.workPackages || [];
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const packageMatches = packageReference ? packages.filter((item) =>
+              normalise(item.id) === normalise(packageReference) ||
+              normalise(item.instruction) === normalise(packageReference) ||
+              normalise(item.output) === normalise(packageReference)) : [];
+            if (!description && !sourceTitle && !sourceUrl) {
+              return saveClarification('What supporting material should I attach? Give me its name, a short description or a link.');
+            }
+            if (packageReference && packageMatches.length !== 1) {
+              return saveClarification('Which work package should I attach this evidence to?');
+            }
+            const products = target.task.preparedActionRef.workProducts || [];
+            const requestedProductId = entity('product_id');
+            const matchingProducts = requestedProductId
+              ? products.filter((item) => item.productId === requestedProductId)
+              : products.slice(-1);
+            if (requestedProductId && matchingProducts.length !== 1) {
+              return saveClarification('Which saved draft should this evidence support?');
+            }
+            commandResult = await this.attachWorkEvidence({
+              ...input,
+              evidenceId: makeId('evidence'),
+              description: description || sourceTitle || sourceUrl,
+              reference: sourceUrl || null,
+              sourceTitle: sourceTitle || null,
+              workPackageId: packageMatches[0]?.id || null,
+              productId: matchingProducts[0]?.productId || null
+            });
+            break;
+          }
           case 'RECORD_PROJECT':
             commandResult = await this.recordProject({
               ...input, projectId: makeId('project'),
@@ -636,6 +672,70 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }, now);
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED', task: updated.task, workProducts: updated.task.preparedActionRef.workProducts }
+        : updated;
+    },
+
+    async attachWorkEvidence({ actorId, taskId, expectedVersion, evidenceId, description, reference = null, sourceTitle = null, workPackageId = null, productId = null, now = Date.now() } = {}) {
+      if (typeof evidenceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(evidenceId) ||
+          typeof description !== 'string' || !description.trim() || description.length > 1000 ||
+          (reference != null && (typeof reference !== 'string' || reference.length > 1000)) ||
+          (sourceTitle != null && (typeof sourceTitle !== 'string' || sourceTitle.length > 180))) {
+        return fail('PROFESSIONAL_EVIDENCE_INPUT_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const packages = Array.isArray(record.workSystem?.workPackages) ? record.workSystem.workPackages : [];
+          const linkedPackage = workPackageId ? packages.find((item) => item.id === workPackageId) : null;
+          if (workPackageId && !linkedPackage) throw new Error('PROFESSIONAL_WORK_PACKAGE_NOT_FOUND');
+          const evidence = {
+            evidenceId, description: description.trim(),
+            ...(sourceTitle ? { sourceTitle: sourceTitle.trim() } : {}),
+            ...(reference ? { reference: reference.trim() } : {}),
+            provenance: 'USER_SUPPLIED_SOURCE',
+            verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+            recordedAt: now, recordedBy: actorId
+          };
+          if (linkedPackage) {
+            if (!Array.isArray(linkedPackage.evidence)) linkedPackage.evidence = [];
+            if (linkedPackage.evidence.length >= 100) throw new Error('PROFESSIONAL_WORK_PACKAGE_EVIDENCE_LIMIT_REACHED');
+            linkedPackage.evidence.push(evidence);
+          }
+          let newProduct = null;
+          if (productId) {
+            const products = Array.isArray(record.workProducts) ? record.workProducts : [];
+            const previous = products.filter((item) => item.productId === productId).slice(-1)[0];
+            if (!previous) throw new Error('WORK_PRODUCT_NOT_FOUND');
+            if (previous.workPackageId && linkedPackage && previous.workPackageId !== linkedPackage.id) {
+              throw new Error('PROFESSIONAL_EVIDENCE_PACKAGE_MISMATCH');
+            }
+            const versionCount = products.filter((item) => item.productId === productId).length;
+            if (versionCount >= 30) throw new Error('WORK_PRODUCT_VERSION_LIMIT_REACHED');
+            newProduct = {
+              ...previous,
+              version: previous.version + 1,
+              evidence: [...(Array.isArray(previous.evidence) ? previous.evidence : []), evidence].slice(-30),
+              createdAt: now,
+              createdBy: actorId,
+              supersedesVersion: previous.version,
+              sourceCommandTaskId: null,
+              status: 'DRAFT',
+              approvalGranted: false,
+              professionalSignOffGranted: false
+            };
+            products.push(newProduct);
+            record.workProducts = products;
+          }
+          record.state = 'WORK_EVIDENCE_RECORDED';
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_WORK_EVIDENCE_ATTACHED',
+            task: updated.task, evidence: evidenceId,
+            product: productId ? updated.task.preparedActionRef.workProducts.filter((item) => item.productId === productId).slice(-1)[0] : null }
         : updated;
     },
 
