@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createProfessionalExternalToolGateway } from '../src/core/profession/professionalExternalToolGateway.js';
 import { createProfessionalToolRegistry } from '../src/core/profession/professionalToolRegistry.js';
 
-const fixture = ({ readOnly = true, requiresApproval = false, authorize = null } = {}) => {
+const fixture = ({ readOnly = true, requiresApproval = false, authorize = undefined } = {}) => {
   const calls = [];
   const provider = {
     async getConnectionStatus({ actorId }) {
@@ -20,10 +20,10 @@ const fixture = ({ readOnly = true, requiresApproval = false, authorize = null }
   };
   const gateway = createProfessionalExternalToolGateway({
     providers: { calendar: provider },
-    authorizeAction: authorize || (async ({ actorId, providerId, toolId }) => ({
+    authorizeAction: authorize === undefined ? (async ({ actorId, providerId, toolId }) => ({
       ok: true, actorId, providerId, toolId, authorizationReceipt: 'auth-receipt-1',
       approvalGranted: false
-    }))
+    })) : authorize
   });
   const nativeTools = {
     list: () => [],
@@ -72,6 +72,7 @@ test('external tools fail closed when server-side authorization is unavailable',
   const result = await registry.run({
     actorId: 'actor-1', providerId: 'calendar', toolId: 'calendar.list', input: {}
   });
-  assert.equal(result.ok, true);
-  assert.equal(calls.length, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'PROFESSIONAL_EXTERNAL_TOOL_AUTHORIZATION_NOT_CONFIGURED');
+  assert.equal(calls.length, 0);
 });
