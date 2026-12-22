@@ -472,7 +472,7 @@ export class AnyPublicBusinessAdapter {
         channelUrl: cleanUrl,
         verifiedHost: candidateUrl.hostname.toLowerCase(),
         businessName: String(query || '').trim(),
-        branch: String(candidate?.title || candidate?.name || '').trim(),
+        branch: '',
         area: String(area || '').trim()
       });
       const branch = verifiedBranch(result?.branch, result?.evidence,
