@@ -113,6 +113,16 @@ export function createD1ResponseOutbox(db) {
       return { ok: true, token, entry };
     },
 
+    async release(outboxId, token, now = Date.now()) {
+      if (typeof outboxId !== 'string' || typeof token !== 'string' || !token ||
+          !Number.isSafeInteger(now) || now < 0) return fail('INVALID_RESPONSE_OUTBOX_RELEASE');
+      const updated = await db.prepare(`
+        UPDATE ${TABLE} SET status='PENDING',claim_token=NULL,lease_expires_at=NULL,updated_at=?
+        WHERE outbox_id=? AND status='SENDING' AND claim_token=?
+      `).bind(now,outboxId,token).run();
+      return Number(updated?.meta?.changes || 0) === 1 ? { ok: true } : fail('RESPONSE_OUTBOX_RELEASE_CONFLICT');
+    },
+
     async markSent(outboxId, token, providerMessageId = null, now = Date.now()) {
       if (typeof outboxId !== 'string' || typeof token !== 'string' || !token) return fail('INVALID_RESPONSE_OUTBOX_COMPLETION');
       const updated = await db.prepare(`
