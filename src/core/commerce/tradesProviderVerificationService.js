@@ -94,6 +94,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         if (!record(credential) || credential.verified !== true ||
             credential.identityVerified !== true || credential.businessVerified !== true ||
             credential.credentialsCurrent !== true ||
+            !Number.isFinite(credential.validUntil) || credential.validUntil <= timestamp ||
             credential.providerActorId !== providerActorId ||
             credential.profileVersion !== expectedProfileVersion ||
             !clean(credential.verificationProvider, 120) ||
@@ -112,15 +113,16 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       const evidenceRefs = credential?.evidenceReferences || [];
       try {
         const update = db.prepare(`
-          UPDATE core_trades_providers SET verification_status=?, verification_evidence_json=?, updated_at=?
+          UPDATE core_trades_providers SET verification_status=?, verification_evidence_json=?,
+            verification_valid_until=?, updated_at=?
           WHERE actor_id=? AND profile_version=? AND verification_status='PENDING_REVIEW'
             AND public_listing_consent=1
-        `).bind(status, JSON.stringify(evidenceRefs), timestamp, providerActorId, expectedProfileVersion);
+        `).bind(status, JSON.stringify(evidenceRefs), credential?.validUntil || null, timestamp, providerActorId, expectedProfileVersion);
         const audit = db.prepare(`
           INSERT INTO core_trades_provider_verification_audit
           (decision_id,actor_id,profile_version,reviewer_actor_id,decision,verification_provider,
-           attestation_id,evidence_references_json,reason,decided_at)
-          SELECT ?,?,?,?,?,?,?,?,?,?
+           attestation_id,evidence_references_json,reason,decided_at,verification_valid_until)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?
           WHERE EXISTS (
             SELECT 1 FROM core_trades_providers
             WHERE actor_id=? AND profile_version=? AND verification_status=? AND updated_at=?
@@ -128,7 +130,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         `).bind(decisionId, providerActorId, expectedProfileVersion, authenticatedReviewerId,
           auditDecision, credential?.verificationProvider || 'REVIEWER_ONLY',
           credential?.attestationId || reviewer.attestationId, JSON.stringify(evidenceRefs),
-          reason == null ? null : reason.trim(), timestamp,
+          reason == null ? null : reason.trim(), timestamp, credential?.validUntil || null,
           providerActorId, expectedProfileVersion, status, timestamp);
         const results = await db.batch([update, audit]);
         const changed = Number(results?.[0]?.meta?.changes || 0);
