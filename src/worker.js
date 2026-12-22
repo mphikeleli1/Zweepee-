@@ -1536,22 +1536,18 @@ const worker = {
             const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
             pendingDocuments.push({
-              vaultItemId: uploaded.item.itemId, fileName: uploaded.item.fileName,
-              contentType: uploaded.item.contentType, size: uploaded.item.size,
-              receivedAt: uploaded.item.createdAt, storage: 'ENCRYPTED_MRAI_VAULT',
+              vaultItemId: uploaded.item.itemId,
+              storage: 'ENCRYPTED_MRAI_VAULT',
               classification: 'UNCLASSIFIED_BY_USER'
             });
             await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
             const intakeSession = await sessionEngine.getSession(sender);
-            intakeSession.pendingDocumentIntake = {
-              vaultItemId: uploaded.item.itemId, fileName: uploaded.item.fileName,
-              contentType: uploaded.item.contentType
-            };
+            intakeSession.pendingDocumentIntake = { vaultItemId: uploaded.item.itemId };
             await sessionEngine.saveSession(sender, intakeSession);
             messageText = [
               'The user uploaded a private document and it has been stored in their encrypted, owner-scoped mrAI Vault.',
               'Document reference: ' + uploaded.item.itemId,
-              'File name: ' + uploaded.item.fileName,
+              'The file name and descriptive metadata remain encrypted in the Vault.',
               'No document content has been extracted or interpreted.',
               'Ask what the user wants to do with this document and what type of document it is.',
               'Do not share, submit, or send it anywhere without a separate explicit approval.'
