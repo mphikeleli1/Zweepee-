@@ -696,8 +696,14 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           task.capabilityId !== this.capabilityId || data?.adapter !== ADAPTER || data?.mode !== 'QUOTE') {
         return fail('INVALID_TRADES_QUOTE_PREPARATION');
       }
-      const quote = TRADES.problems[0].finish(data, null, {});
-      if (typeof quote !== 'string' || !quote.includes('QUOTATION (DRAFT, not sent)')) {
+      const generatedQuote = TRADES.problems[0].finish(data, null, {});
+      const jobId = clean(data.jobId, 160);
+      const quote = jobId && typeof generatedQuote === 'string'
+        ? generatedQuote.replace(/I have \\*not\\* sent this to anyone\\.[^\\n]*/,
+            'This quotation is attached to job ' + jobId + ' for customer review. No external message or booking has been made.')
+        : generatedQuote;
+      if (typeof quote !== 'string' || !quote.includes('QUOTATION (DRAFT, not sent)') ||
+          (jobId && quote === generatedQuote)) {
         return fail('TRADES_QUOTE_DRAFT_GENERATION_FAILED');
       }
       const found = await getTask(taskStore, actorId, task.taskId);
