@@ -53,7 +53,7 @@ import { createProfessionalVaultAccessAuthorizer } from './profession/profession
 import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -111,7 +111,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const vaultAccessAuthorizer = authorizeProfessionalVaultAccess || createProfessionalVaultAccessAuthorizer({
     pinGuard: vaultPinGuard,
     verifyConsent: verifyProfessionalVaultConsent,
-    verifyActionApproval: verifyProfessionalVaultActionApproval
+    verifyActionApproval: verifyProfessionalVaultActionApproval,
+    resolveVaultOwner: resolveProfessionalVaultOwner
   });
   const professionalAuthority = professionalAuthorityProvider
     ? createProfessionalAuthorityService({ provider: professionalAuthorityProvider })
