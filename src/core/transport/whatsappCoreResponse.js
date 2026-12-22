@@ -118,7 +118,7 @@ export function renderWhatsAppCoreOutcome(result) {
         };
       }
     }
-    if (outcome === 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED' && result.result?.task) {
+    if ((result.command === 'CREATE_HANDOVER' || outcome === 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED') && result.result?.task) {
       const products = result.result.workProducts || result.result.task.preparedActionRef?.workProducts || [];
       const product = products.slice(-1)[0];
       if (product) return {
@@ -139,9 +139,9 @@ export function renderWhatsAppCoreOutcome(result) {
     if (result.command === 'REQUEST_PROFESSIONAL_REVIEW' && result.result?.reviewRequest) {
       const request = result.result.reviewRequest;
       return {
-        text: 'Review request recorded for "' + text(request.reviewer, 140) +
+        text: 'Review request recorded in your work record for "' + text(request.reviewer, 140) +
           '" against draft version ' + request.productVersion +
-          '. The reviewer’s identity and competence are not verified, and this request is not an approval or sign-off.',
+          '. No message has been sent. The reviewer’s identity and competence are not verified, and this request is not an approval or sign-off.',
         handled: true, outcome, retrySafe: false
       };
     }
