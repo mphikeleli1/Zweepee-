@@ -26,7 +26,8 @@ export function createWorkerCoreBridge({
   previewOnly = false,
   sendResponseMessage = null,
   sendInteractiveApproval = null,
-  merchantPaymentAdapter = null
+  merchantPaymentAdapter = null,
+  merchantOrderAdapter = null
 } = {}) {
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
@@ -83,7 +84,8 @@ export function createWorkerCoreBridge({
     assertWriteOwnership,
     inboundEventStore,
     previewOnly,
-    merchantPaymentAdapter
+    merchantPaymentAdapter,
+    merchantOrderAdapter
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
   if (previewOnly && sendResponseMessage !== null) {

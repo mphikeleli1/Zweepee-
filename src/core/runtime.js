@@ -33,8 +33,9 @@ import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
+import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -72,6 +73,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const universalMerchantOrders = createUniversalMerchantOrderStore(db);
   const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
+  });
+  const universalMerchantCheckout = createUniversalMerchantCheckoutCoordinator({
+    orderStore: universalMerchantOrders, merchantAdapter: merchantOrderAdapter, assertWriteOwnership
   });
   const merchantOrderApprovalAdapter = createUniversalMerchantOrderApprovalAdapter({
     approvalStore, orderStore: universalMerchantOrders, assertWriteOwnership
@@ -521,6 +525,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         approvalExpiresAt: expiresAt, paymentStatus: 'NOT_STARTED',
         merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
       };
+    },
+    submitUniversalMerchantOrder(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantCheckout.submitOrRecover(input);
     },
     startUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
