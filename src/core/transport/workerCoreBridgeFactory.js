@@ -143,6 +143,7 @@ export function createWorkerCoreBridge({
       return bridge.handle({
         ...input,
         actorId: identity.actorId,
+        receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
   }
