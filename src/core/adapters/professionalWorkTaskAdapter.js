@@ -146,9 +146,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         const makeId = (prefix) => prefix + '-' + task.taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
         switch (action) {
           case 'SHOW_DASHBOARD':
-          case 'LIST_WORK':
-          case 'RESUME_WORK':
             commandResult = await this.getOperatingDashboard(input);
+            break;
+          case 'RESUME_WORK':
+            commandResult = await this.resume({ actorId, taskId: target.task.taskId });
             break;
           case 'RECORD_PROGRESS': {
             const packages = target.task.preparedActionRef.workSystem?.workPackages || [];
