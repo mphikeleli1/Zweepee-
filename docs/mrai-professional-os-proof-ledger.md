@@ -146,3 +146,10 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - WhatsApp Core response renderer now confirms the encrypted Vault reference only after the adapter reports successful storage and explicitly says the file remains an unapproved, unsigned draft.
 - Added a renderer test for this success response. Test is authored but not run.
 - Corrected upload rollback to use the resolved Vault owner ID, preventing a wrong-owner delete attempt when the Core actor ID differs from the Vault owner identity.
+
+
+### Vault text-format support
+
+- Extended encrypted Vault validation to accept UTF-8 Markdown (.md) and plain text (.txt) files in addition to its existing supported formats.
+- Text files are checked for valid UTF-8, non-empty content and embedded NUL bytes before encryption; all existing owner-scoped encryption and metadata protection remain in force.
+- Added a Vault round-trip test for Markdown and rejection test for invalid UTF-8. Test authored, not run.
