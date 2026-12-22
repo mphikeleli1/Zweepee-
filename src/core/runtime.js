@@ -494,6 +494,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         }, now);
         return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
       }
+      if (execution?.state === 'PREPARED') {
+        // No provider submission has been claimed yet. Keep the task EXECUTING
+        // so recoverTaskAction can resume with the already-consumed approval.
+        return { ...result, task: latest.task, taskPersistence: 'CONFIRMED', retrySafe: true };
+      }
       if (execution?.state === 'FAILED' || result.outcome === 'FAILED') {
         const saved = await transitionTask(taskStore, {
           actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'FAILED',
@@ -530,7 +535,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         // the same consumed, task-bound approval; the service CAS is the gate.
         return this.executeTaskAction({ actorId, taskId, approvalId: task.approvalId, now });
       }
-      const recovered = await executionService.recoverUnknown({ executionId: task.executionId, userId: actorId });
+      let recovered;
+      try { recovered = await executionService.recoverUnknown({ executionId: task.executionId, userId: actorId }); }
+      catch (_) { return { ok: false, code: 'TASK_EXECUTION_RECOVERY_PENDING', retrySafe: true }; }
       if (!recovered || !['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(recovered.state)) {
         return { ok: false, code: 'EXECUTION_RECOVERY_RESULT_INVALID', retrySafe: true };
       }
@@ -539,7 +546,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       const source = latest.task.status === 'UNCERTAIN' ? 'RECONCILIATION' : 'USER_OR_SYSTEM';
       if (recovered.state === 'SUCCEEDED') {
         const reference = recovered.evidence?.reference || recovered.evidence?.receiptId;
-        if (typeof reference !== 'string' || !reference) return { ok: false, code: 'VERIFIED_PROVIDER_RECEIPT_REQUIRED', retrySafe: true };
+        if (typeof reference !== 'string' || !reference) {
+          if (latest.task.status === 'EXECUTING') {
+            await transitionTask(taskStore, {
+              actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'UNCERTAIN',
+              patch: { failureCode: 'VERIFIED_PROVIDER_RECEIPT_REQUIRED' }
+            }, now);
+          }
+          return { ok: false, code: 'VERIFIED_PROVIDER_RECEIPT_REQUIRED', retrySafe: true };
+        }
         const completionEvidence = issueVerifiedCompletionEvidence({
           kind: 'provider_receipt', reference, taskId, executionId: task.executionId
         });
