@@ -181,3 +181,72 @@ export function resolveIndustrialPsychologyWorkSystem({ profession, specialisati
     executionAuthority: 'NONE'
   };
 }
+
+
+/**
+ * Turn a specialist practice area into a concrete work plan. The AI layer
+ * chooses or clarifies the practice area; this function structures the work
+ * without deciding professional conclusions or granting execution authority.
+ */
+export function buildIndustrialPsychologyWorkPlan({ practiceAreaId = null, task = {}, jurisdiction = {} } = {}) {
+  const area = INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.practiceAreas.find((item) => item.id === practiceAreaId);
+  if (!area) {
+    return Object.freeze({
+      ok: true,
+      status: 'PRACTICE_AREA_DISCOVERY_REQUIRED',
+      availablePracticeAreas: INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.practiceAreas.map(({ id, name }) => ({ id, name })),
+      openingQuestions: [
+        'What are you trying to achieve for the person, team or organisation?',
+        'Is this assessment, selection, organisational development, employee support, research or another area?',
+        'Who is the client or organisation, and who will be affected?',
+        'Where will the work take place, and what professional role are you acting in?'
+      ],
+      executionAuthority: 'NONE'
+    });
+  }
+  const supplied = (key) => typeof task[key] === 'string' && task[key].trim()
+    ? task[key].trim()
+    : null;
+  const evidence = Array.isArray(task.evidence) ? task.evidence : [];
+  const requirements = Array.isArray(task.requirements) ? task.requirements : [];
+  return Object.freeze({
+    ok: true,
+    status: 'SPECIALIST_WORK_PLAN_PREPARED',
+    profession: INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.profession,
+    practiceArea: Object.freeze({ id: area.id, name: area.name }),
+    objective: supplied('purpose') || supplied('objective'),
+    clientOrOrganisation: supplied('client') || supplied('organisation'),
+    jurisdiction: Object.freeze({
+      country: jurisdiction.country || null,
+      region: jurisdiction.region || null,
+      currentRequirementsMustBeVerified: true,
+      requirementsToVerify: INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.southAfricaRequirementsToVerify
+    }),
+    knowledgeAreas: area.knowledge,
+    workflow: area.workflow.map((step, index) => Object.freeze({
+      step: index + 1,
+      instruction: step,
+      status: 'NOT_STARTED',
+      evidenceRequired: true,
+      professionalDecisionRequired: true
+    })),
+    expectedDeliverables: area.deliverables,
+    evidenceChecklist: area.evidence,
+    requirementsProvided: Object.freeze(requirements),
+    evidenceProvided: Object.freeze(evidence),
+    riskRegister: area.risks.map((risk) => Object.freeze({
+      risk,
+      status: 'UNASSESSED',
+      controlRequired: true
+    })),
+    completionConditions: Object.freeze([
+      'Required evidence and method limitations are documented.',
+      'Material findings are traceable to their sources.',
+      'The responsible competent practitioner has reviewed professional conclusions.',
+      'Any required client, employer or institutional approval is recorded.',
+      'The agreed deliverable and follow-up responsibilities are recorded.'
+    ]),
+    authorityBoundary: 'The plan structures professional work only. It does not authorise assessment administration, restricted test use, professional conclusions, employment decisions, external communication or submission.',
+    executionAuthority: 'NONE'
+  });
+}
