@@ -183,7 +183,6 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
         const request = await providerStore.getEvidenceRequest(actorId);
         if (!request.ok) return request;
         if (!request.request) return fail('TRADES_PROVIDER_NO_OPEN_EVIDENCE_REQUEST');
-        if (request.request.alreadyResponded) return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_ALREADY_SUBMITTED');
         const journeyId = 'trades-provider-evidence-' + task.taskId;
         const existing = await getJourney(journeyStore, actorId, journeyId);
         if (existing.ok) {
@@ -199,6 +198,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             ? { ok: true, outcome: 'TRADES_PROVIDER_EVIDENCE_RESPONSE_INPUT_REQUIRED',
                 task: synced.task, journey, replay: true }
             : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        if (request.request.alreadyResponded) {
+          return fail('TRADES_PROVIDER_EVIDENCE_RESPONSE_ALREADY_SUBMITTED');
         }
         const currentQuestion = {
           questionId: 'trades-provider:evidence-response',
