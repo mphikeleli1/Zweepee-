@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { inspectLegacyEmploymentOnboardingState } from '../src/core/compatibility/legacyEmploymentOnboarding.js';
+
+function snapshot(state) {
+  return {
+    ok: true,
+    source: 'job_onboard_kv',
+    rawValue: JSON.stringify(state)
+  };
+}
+
+test('prepares a Core employment journey from the exact active legacy KV interview state', async () => {
+  const state = {
+    step: 'AWAITING_INTENT',
+    data: { name: 'Candidate', existingNote: 'keep this answer' }
+  };
+  const result = await inspectLegacyEmploymentOnboardingState({
+    snapshot: snapshot(state),
+    actorId: 'actor:verified-123',
+    taskId: 'task-123'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'LEGACY_EMPLOYMENT_IMPORT_PREPARED');
+  assert.equal(result.journeyInput.capability, 'employment.candidate');
+  assert.equal(result.journeyInput.currentQuestion.questionId, 'employment:AWAITING_INTENT');
+  assert.match(result.journeyInput.currentQuestion.text, /kind of work/i);
+  assert.deepEqual(result.journeyInput.data.onboardingState, state);
+  assert.equal(result.journeyInput.data.legacySource.sourceHash, result.sourceHash);
+  assert.equal(result.writesPerformed, false);
+  assert.equal(result.migrationReady, false);
+});
+
+test('preserves a role-specific work-history interview without rebuilding its answers', async () => {
+  const state = {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: {
+      targetRole: 'Engineering Manager',
+      workHistoryInterview: {
+        index: 1,
+        questions: [
+          { field: 'employerAndTitle', question: 'Who employed you?' },
+          { field: 'dates', question: 'What dates?' }
+        ],
+        answers: { employerAndTitle: 'Example Engineering' }
+      }
+    }
+  };
+  const result = await inspectLegacyEmploymentOnboardingState({
+    snapshot: snapshot(state), actorId: 'actor:verified-123', taskId: 'task-456'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.journeyInput.currentQuestion.questionId,
+    'employment:WORK_HISTORY_INTERVIEW:1:dates');
+  assert.deepEqual(
+    result.journeyInput.data.onboardingState.data.workHistoryInterview.answers,
+    { employerAndTitle: 'Example Engineering' }
+  );
+});
+
+test('paused, upload-dependent and completed employment states remain with legacy owner', async () => {
+  for (const state of [
+    { step: 'AWAITING_INTENT', data: {}, isPaused: true },
+    { step: 'AWAITING_CV_UPLOAD', data: {} },
+    { step: 'AWAITING_CV_CONFIRMATION', data: {} },
+    { step: 'COMPLETED', data: {} }
+  ]) {
+    const result = await inspectLegacyEmploymentOnboardingState({
+      snapshot: snapshot(state), actorId: 'actor:verified-123', taskId: 'task-789'
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.writesPerformed, undefined);
+  }
+});
+
+test('rejects malformed or unrecognised employment state without exposing a partial import', async () => {
+  const malformed = await inspectLegacyEmploymentOnboardingState({
+    snapshot: { ok: true, source: 'job_onboard_kv', rawValue: '{bad json' },
+    actorId: 'actor:verified-123', taskId: 'task-999'
+  });
+  assert.equal(malformed.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
+
+  const unknown = await inspectLegacyEmploymentOnboardingState({
+    snapshot: snapshot({ step: 'UNKNOWN_STEP', data: {} }),
+    actorId: 'actor:verified-123', taskId: 'task-999'
+  });
+  assert.equal(unknown.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
+});
