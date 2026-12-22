@@ -134,6 +134,26 @@ export function createUniversalMerchantOrderStore(db) {
       return this.getOwnedOrder(actorId,orderId);
     },
 
+    async getCourierProviderPerformance({ since = 0, limit = 50 } = {}) {
+      if (!Number.isSafeInteger(since) || since < 0 ||
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return fail('MERCHANT_COURIER_PERFORMANCE_QUERY_INVALID');
+      }
+      const rows = await db.prepare(
+        "SELECT provider_id, COUNT(DISTINCT booking_id) AS bookings, " +
+        "COUNT(DISTINCT CASE WHEN event_status='DELIVERED' THEN booking_id END) AS delivered, " +
+        "COUNT(DISTINCT CASE WHEN event_status='FAILED' THEN booking_id END) AS failed, " +
+        "AVG(CASE WHEN event_status='DELIVERED' THEN delivered_at-booked_at END) AS average_delivery_seconds " +
+        "FROM core_v2_courier_delivery_events WHERE created_at>=? " +
+        "GROUP BY provider_id ORDER BY delivered DESC, failed ASC, bookings DESC LIMIT ?"
+      ).bind(since,limit).all();
+      return { ok:true, providers:(rows?.results || []).map((row) => ({
+        providerId:row.provider_id, bookings:Number(row.bookings || 0),
+        delivered:Number(row.delivered || 0), failed:Number(row.failed || 0),
+        averageDeliverySeconds:row.average_delivery_seconds == null ? null : Number(row.average_delivery_seconds)
+      })) };
+    },
+
     async recordCourierStatus({ actorId, orderId, expectedVersion, provider, status }, now = Date.now()) {
       const allowedStatus = new Set(['PICKED_UP','IN_TRANSIT','DELIVERED','FAILED']);
       if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
@@ -155,13 +175,20 @@ export function createUniversalMerchantOrderStore(db) {
         return fail('MERCHANT_DELIVERY_STATUS_TRANSITION_REJECTED');
       }
       const completed = status === 'DELIVERED';
-      const saved = await db.prepare(`UPDATE core_v2_merchant_orders
-        SET delivery_status=?,lifecycle_status=?,version=version+1,updated_at=?
-        WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status='IN_DELIVERY'
-          AND delivery_status=? AND courier_booking_provider=?`)
+      const update = db.prepare("UPDATE core_v2_merchant_orders " +
+        "SET delivery_status=?,lifecycle_status=?,version=version+1,updated_at=? " +
+        "WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status='IN_DELIVERY' " +
+        "AND delivery_status=? AND courier_booking_provider=?")
         .bind(status,completed ? 'COMPLETED' : 'IN_DELIVERY',now,actorId,orderId,
-          expectedVersion,order.delivery_status,provider).run();
-      if (Number(saved?.meta?.changes || 0) !== 1) return fail('MERCHANT_DELIVERY_STATUS_VERSION_CONFLICT');
+          expectedVersion,order.delivery_status,provider);
+      const event = db.prepare("INSERT OR IGNORE INTO core_v2_courier_delivery_events " +
+        "(provider_id,booking_id,order_id,event_status,booked_at,delivered_at,created_at) " +
+        "VALUES (?,?,?,?,?,?,?)")
+        .bind(provider,order.courier_booking_id,orderId,status,
+          order.courier_booked_at || order.updated_at,
+          status === 'DELIVERED' ? now : null,now);
+      const results = await db.batch([update,event]);
+      if (Number(results?.[0]?.meta?.changes || 0) !== 1) return fail('MERCHANT_DELIVERY_STATUS_VERSION_CONFLICT');
       return this.getOwnedOrder(actorId,orderId);
     },
 
@@ -183,14 +210,17 @@ export function createUniversalMerchantOrderStore(db) {
       }
       if (order.version !== expectedVersion || order.delivery_status !== 'BOOKING_PENDING' ||
           order.courier_booking_id) return fail('MERCHANT_COURIER_BOOKING_STATE_CONFLICT');
-      const saved = await db.prepare(`UPDATE core_v2_merchant_orders
-        SET courier_booking_id=?,courier_booking_provider=?,courier_tracking_url=?,delivery_status='BOOKED',
-            version=version+1,updated_at=?
-        WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status='IN_DELIVERY'
-          AND delivery_status='BOOKING_PENDING' AND courier_booking_id IS NULL
-          AND courier_provider_id=?`)
-        .bind(bookingId,provider,url.toString(),now,actorId,orderId,expectedVersion,provider).run();
-      if (Number(saved?.meta?.changes || 0) !== 1) return fail('MERCHANT_COURIER_BOOKING_STATE_CONFLICT');
+      const update = db.prepare("UPDATE core_v2_merchant_orders " +
+        "SET courier_booking_id=?,courier_booking_provider=?,courier_tracking_url=?,delivery_status='BOOKED', " +
+        "version=version+1,updated_at=? WHERE actor_id=? AND order_id=? AND version=? " +
+        "AND lifecycle_status='IN_DELIVERY' AND delivery_status='BOOKING_PENDING' " +
+        "AND courier_booking_id IS NULL AND courier_provider_id=?")
+        .bind(bookingId,provider,url.toString(),now,actorId,orderId,expectedVersion,provider);
+      const event = db.prepare("INSERT OR IGNORE INTO core_v2_courier_delivery_events " +
+        "(provider_id,booking_id,order_id,event_status,booked_at,created_at) VALUES (?,?,?,'BOOKED',?,?)")
+        .bind(provider,bookingId,orderId,now,now);
+      const results = await db.batch([update,event]);
+      if (Number(results?.[0]?.meta?.changes || 0) !== 1) return fail('MERCHANT_COURIER_BOOKING_STATE_CONFLICT');
       return this.getOwnedOrder(actorId,orderId);
     },
 
