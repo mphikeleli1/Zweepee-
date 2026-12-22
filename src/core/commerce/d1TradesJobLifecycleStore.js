@@ -37,9 +37,11 @@ const decodeVariation = (row) => {
 const decodeAppointment = (row) => {
   if (!row || typeof row.appointment_id !== 'string') return null;
   return { appointmentId: row.appointment_id, jobId: row.job_id,
-    providerActorId: row.provider_actor_id, status: row.status,
+    providerActorId: row.provider_actor_id, status: row.cancelled_at ? 'CANCELLED' : row.status,
     startsAt: row.starts_at, endsAt: row.ends_at, startsAtMs: row.starts_at_ms,
     endsAtMs: row.ends_at_ms, location: row.location, version: row.version,
+    cancelledAt: row.cancelled_at || null, cancelledBy: row.cancelled_by || null,
+    cancellationReason: row.cancellation_reason || null,
     createdAt: row.created_at, updatedAt: row.updated_at };
 };
 const normalizeSAInstant = (value) => {
@@ -73,7 +75,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
   async function getAppointmentRow(jobId) {
     return db.prepare(`
       SELECT appointment_id,job_id,provider_actor_id,status,starts_at,ends_at,
-        starts_at_ms,ends_at_ms,location,version,created_at,updated_at
+        starts_at_ms,ends_at_ms,location,version,cancelled_at,cancelled_by,cancellation_reason,created_at,updated_at
       FROM core_trades_job_appointments WHERE job_id=? ORDER BY rowid DESC LIMIT 1
     `).bind(jobId).first();
   }
@@ -381,7 +383,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const conflict = await db.prepare(`
           SELECT appointment_id FROM core_trades_job_appointments
           WHERE provider_actor_id=? AND status IN ('PROPOSED','CONFIRMED')
-            AND starts_at_ms < ? AND ends_at_ms > ? LIMIT 1
+            AND cancelled_at IS NULL AND starts_at_ms < ? AND ends_at_ms > ? LIMIT 1
         `).bind(providerActorId, end.milliseconds, start.milliseconds).first();
         if (conflict) return fail('TRADES_PROVIDER_APPOINTMENT_TIME_CONFLICT');
         const appointmentId = 'trades-appointment-' + crypto.randomUUID();
@@ -668,9 +670,10 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         return { ok: true, appointment: decodeAppointment(await getAppointmentRow(jobId)) };
       } catch (_) { return fail('TRADES_APPOINTMENT_LOOKUP_FAILED'); }
     },
-    async respondToAppointment({ customerActorId, jobId, appointmentId, decision, expectedVersion } = {}) {
+    async respondToAppointment({ customerActorId, jobId, appointmentId, decision, expectedVersion, reason = null } = {}) {
       if (!validActor(customerActorId) || !clean(jobId, 160) || !clean(appointmentId, 180) ||
-          !['CONFIRM','DECLINE'].includes(decision) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+          !['CONFIRM','DECLINE','CANCEL'].includes(decision) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
+          (reason != null && (typeof reason !== 'string' || reason.length > 1000))) {
         return fail('TRADES_APPOINTMENT_RESPONSE_INVALID');
       }
       const timestamp = now();
@@ -680,6 +683,47 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!job || job.customerActorId !== customerActorId) return fail('TRADES_JOB_NOT_OWNED');
         const appointment = decodeAppointment(await getAppointmentRow(jobId));
         if (!appointment || appointment.appointmentId !== appointmentId) return fail('TRADES_APPOINTMENT_NOT_FOUND');
+
+        if (decision === 'CANCEL') {
+          if (appointment.status === 'CANCELLED' && job.status === 'QUOTE_ACCEPTED') {
+            return { ok: true, outcome: 'TRADES_APPOINTMENT_CANCELLATION_ALREADY_RECORDED', job, appointment, replay: true };
+          }
+          if (job.version !== expectedVersion || job.status !== 'BOOKED' ||
+              appointment.status !== 'CONFIRMED' || appointment.cancelledAt) {
+            return fail('TRADES_CONFIRMED_APPOINTMENT_NOT_CANCELLABLE');
+          }
+          const eventId = 'trades-appointment-cancelled:' + crypto.randomUUID();
+          const cancellationReason = clean(reason, 1000) || null;
+          const results = await db.batch([
+            db.prepare(`UPDATE core_trades_jobs SET status='QUOTE_ACCEPTED',version=version+1,updated_at=?
+              WHERE job_id=? AND customer_actor_id=? AND status='BOOKED' AND version=?`)
+              .bind(timestamp, jobId, customerActorId, expectedVersion),
+            db.prepare(`UPDATE core_trades_job_appointments SET cancelled_at=?,cancelled_by=?,
+              cancellation_reason=?,version=version+1,updated_at=?
+              WHERE appointment_id=? AND job_id=? AND status='CONFIRMED' AND cancelled_at IS NULL AND version=?`)
+              .bind(timestamp, customerActorId, cancellationReason, timestamp,
+                appointmentId, jobId, appointment.version),
+            db.prepare(`INSERT INTO core_trades_job_appointment_cancellations
+              (event_id,appointment_id,job_id,actor_id,reason,recorded_at)
+              SELECT ?,?,?,?,?,? WHERE EXISTS (
+                SELECT 1 FROM core_trades_job_appointments
+                WHERE appointment_id=? AND job_id=? AND cancelled_at=? AND cancelled_by=?
+              )`)
+              .bind(eventId, appointmentId, jobId, customerActorId, cancellationReason, timestamp,
+                appointmentId, jobId, timestamp, customerActorId)
+          ]);
+          if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+              Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+              Number(results?.[2]?.meta?.changes || 0) !== 1) return fail('TRADES_APPOINTMENT_CANCELLATION_CONFLICT');
+          const savedJob = decode(await getJob(jobId));
+          const savedAppointment = decodeAppointment(await getAppointmentRow(jobId));
+          return savedJob && savedAppointment ? {
+            ok: true, outcome: 'TRADES_APPOINTMENT_CANCELLED',
+            job: savedJob, appointment: savedAppointment,
+            note: 'The confirmed appointment was cancelled in mrAI. The accepted quote remains active; the provider may propose a new appointment. No calendar event or WhatsApp message was changed or sent.'
+          } : fail('TRADES_APPOINTMENT_CANCELLATION_PERSISTENCE_FAILED');
+        }
+
         const nextAppointmentStatus = decision === 'CONFIRM' ? 'CONFIRMED' : 'DECLINED';
         if (appointment.status === nextAppointmentStatus &&
             ((decision === 'CONFIRM' && job.status === 'BOOKED') ||
