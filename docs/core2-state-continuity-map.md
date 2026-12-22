@@ -70,6 +70,14 @@ Regression coverage includes KFC branch recovery, owner-confirmed checkout evide
 
 This primitive is not called by `src/worker.js`; it does not yet convert active employment, commerce, Google, government or recovery journeys into their domain-specific Core adapters. The Worker still has legacy session/KV reads and orchestration paths. Therefore this work does not authorize or perform a live ownership transfer, and must not be treated as production-ready until tests run against D1 and the Worker has a single-owner route for Core-owned journeys.
 
+## Employment onboarding KV continuity (read-only)
+
+`jobOnboardingActive` and `parkedJobOnboarding` in `mrai_journey_state` are only session flags. The actual interview step and candidate answers live in the separate `job_onboard:<WhatsApp actor>` KV record, read by `JobSeekerOnboardingEngine.getOnboardingState()`.
+
+`src/core/compatibility/legacyEmploymentOnboarding.js` now validates that exact KV snapshot and prepares a typed `employment.candidate` Core journey input. It preserves the saved interview step and answers, binds the prepared input to the verified Core actor supplied by the caller, and fingerprints the exact KV payload. Paused, completed, upload-dependent, malformed and unsupported states are rejected for domain review.
+
+This is deliberately read-only. Cloudflare KV does not provide compare-and-swap or a transaction shared with D1, so a snapshot hash alone cannot prove exclusive ownership or prevent a concurrent legacy write. The converter does not create a Core journey, delete the KV record, change the D1 owner marker, or enable Worker routing. A separate durable ownership protocol is still required before employment onboarding can be transferred live.
+
 ## Separate durable records that must remain authoritative
 - Candidate identity/profile, CV documents, vacancies, application attempts, approved snapshots, application packs, application events, recruitment audit and candidate notifications remain in their existing employment tables.
 - Restaurant menus, restaurant orders, order items, payment/settlement evidence, refunds and courier booking state remain in their existing commerce tables.
