@@ -172,7 +172,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           .bind(invitationHash,provider,messageId).first();
         if (!row) return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
         return { ok:true,status:'ACCEPTED',linked:true,actorId:row.actor_id,
-          workTaskId:row.work_task_id,clientRef:row.client_ref,engagementId:row.engagement_id,memberRole:row.member_role,consentedAt:at };
+          workTaskId:row.work_task_id,clientRef:row.client_ref,engagementId:row.engagement_id,consentVersion:row.consent_version,memberRole:row.member_role,consentedAt:at };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_RESPONSE_UNAVAILABLE', retrySafe:true };
       }
