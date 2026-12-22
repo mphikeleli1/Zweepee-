@@ -93,6 +93,7 @@ The Core 2.0 `education.applications` adapter now contains a preparation journey
 - Collects a parent-chosen learner label (for example, Child 1), province, academic year, grade, prior-application status, suburb/town and preferred school.
 - Requires an explicit parent/legal-guardian authority statement before creating a learner profile.
 - Creates separate guardian and learner profiles through the dedicated encrypted education store. Reusing a learner label reuses that guardian-owned learner profile; conflicting ownership fails closed.
+- Requires the dedicated education database schema to pass a live readiness check before the journey can start; a missing or unapplied migration fails closed.
 - Creates an encrypted application draft, while keeping the ordinary task/journey record limited to non-document application routing details.
 - For Gauteng 2027 Grade 1 and Grade 8, distinguishes new late applicants from parents who already applied in the main cycle. The late-application window is reported as 17 December 2026 through 31 January 2027. New late applicants may choose only one school with available space, and placement is final with no decline/objection/appeal option under that late process.
 - Parents who already applied are directed to their existing GDE account, not encouraged to create a duplicate late application.
