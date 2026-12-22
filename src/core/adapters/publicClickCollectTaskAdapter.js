@@ -270,14 +270,18 @@ export function createPublicClickCollectTaskAdapter({
       return fail('VERIFIED_MERCHANT_PREPARATION_REQUIRED');
     }
     const discoveryRecord = prepared.discovery;
-    const delivery = discoveryRecord.delivery;
-    const quote = delivery?.courier;
-    if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId ||
-        !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) ||
-        Date.parse(quote.expiresAt) <= now) return fail('LIVE_COURIER_QUOTE_EXPIRED_OR_INVALID', { retrySafe: true });
-    if (!discoveryRecord.collectionAddress || !delivery.deliveryAddress) {
+    const delivery = discoveryRecord.delivery || {};
+    const fulfilmentMethod = discoveryRecord.orderFulfilmentMethod;
+    const isCollection = fulfilmentMethod === 'CLICK_AND_COLLECT';
+    const isDelivery = fulfilmentMethod === 'DELIVERY';
+    const quote = delivery.courier;
+    if (!(isCollection || isDelivery)) return fail('MERCHANT_FULFILMENT_METHOD_NOT_CONFIRMED');
+    if (!discoveryRecord.collectionAddress || (isDelivery && !delivery.deliveryAddress)) {
       return fail('VERIFIED_COLLECTION_AND_DELIVERY_ADDRESSES_REQUIRED');
     }
+    if (isDelivery && (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId ||
+        !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) ||
+        Date.parse(quote.expiresAt) <= now)) return fail('LIVE_COURIER_QUOTE_EXPIRED_OR_INVALID', { retrySafe: true });
     const catalogue = Array.isArray(discoveryRecord.catalogue) ? discoveryRecord.catalogue : [];
     const normalisedBasket = [];
     for (const selection of basket) {
@@ -303,9 +307,9 @@ export function createPublicClickCollectTaskAdapter({
     if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0) return fail('MERCHANT_ORDER_AMOUNT_INVALID');
     // Generic retail pricing does not inherit the food-only margin schedule.
     // Until a universal fee policy is configured, the customer pays only the
-    // verified goods subtotal plus the live courier quote.
+    // verified goods subtotal; a courier quote is included only for delivery.
     const platformMarginCents = 0;
-    const courierAmountCents = quote.rawQuoteCents;
+    const courierAmountCents = isCollection ? 0 : quote.rawQuoteCents;
     const customerTotalCents = goodsSubtotalCents + courierAmountCents;
     if (!Number.isSafeInteger(customerTotalCents) || customerTotalCents <= 0) return fail('MERCHANT_ORDER_AMOUNT_INVALID');
     const generatedOrderId = orderId || ('morder-' + crypto.randomUUID());
@@ -318,11 +322,12 @@ export function createPublicClickCollectTaskAdapter({
       branchName: typeof discoveryRecord.branch === 'string' ? discoveryRecord.branch :
         (typeof discoveryRecord.branch?.name === 'string' ? discoveryRecord.branch.name : null),
       collectionAddress: discoveryRecord.collectionAddress,
-      deliveryAddress: delivery.deliveryAddress,
-      fulfilmentMethod: 'CLICK_AND_COLLECT',
+      deliveryAddress: isDelivery ? delivery.deliveryAddress : null,
+      fulfilmentMethod,
       basket: normalisedBasket, goodsSubtotalCents,
-      courierProviderId: quote.providerId, courierQuoteId: quote.providerQuoteId,
-      courierAmountCents, courierQuoteExpiresAt: Date.parse(quote.expiresAt),
+      courierProviderId: isDelivery ? quote.providerId : null,
+      courierQuoteId: isDelivery ? quote.providerQuoteId : null,
+      courierAmountCents, courierQuoteExpiresAt: isDelivery ? Date.parse(quote.expiresAt) : null,
       platformMarginCents, customerTotalCents, currency: 'ZAR'
     };
     let payloadHash;
@@ -340,7 +345,7 @@ export function createPublicClickCollectTaskAdapter({
       ok: true, outcome: 'UNIVERSAL_MERCHANT_ORDER_PREPARED',
       order: created.order, replay: created.replay === true,
       approvalRequired: true, paymentStatus: 'NOT_STARTED',
-      merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
+      merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: isCollection ? 'NOT_REQUIRED' : 'NOT_BOOKED'
     };
   }
 
