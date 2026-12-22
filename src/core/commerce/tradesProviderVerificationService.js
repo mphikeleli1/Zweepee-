@@ -49,6 +49,8 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_reference,
             (SELECT a.authority_checked_at FROM core_trades_provider_verification_audit a
               WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_authority_checked_at,
+            (SELECT a.verification_scopes_json FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_verification_scopes_json,
             (SELECT r.response_id FROM core_trades_provider_evidence_responses r
               WHERE r.actor_id=p.actor_id AND r.review_decision_id=(
                 SELECT a.decision_id FROM core_trades_provider_verification_audit a
@@ -95,6 +97,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           verificationRoute: row.latest_verification_route || null,
           verificationAuthorityReference: row.latest_authority_reference || null,
           verificationAuthorityCheckedAt: row.latest_authority_checked_at || null,
+          verifiedScopes: JSON.parse(row.latest_verification_scopes_json || '[]'),
           providerResponse: row.provider_response || null,
           providerEvidenceReference: row.provider_evidence_reference || null,
           responseSubmittedAt: row.response_submitted_at || null,
@@ -172,6 +175,8 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
             credential.issuerConfirmed !== true || credential.scopeMatch !== true ||
             !clean(credential.authorityId, 160) || !clean(credential.verificationRoute, 100) ||
             !clean(credential.authorityReference, 300) ||
+            !Array.isArray(credential.verifiedScopes) || credential.verifiedScopes.length < 1 ||
+            credential.verifiedScopes.length > 30 || credential.verifiedScopes.some((scope) => !clean(scope, 160)) ||
             !Number.isFinite(credential.authorityCheckedAt) || credential.authorityCheckedAt > timestamp ||
             !Number.isFinite(credential.validUntil) || credential.validUntil <= timestamp ||
             credential.providerActorId !== providerActorId ||
@@ -190,24 +195,27 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         : decision === 'REJECT' ? 'REJECTED' : 'MORE_EVIDENCE_REQUIRED';
       const decisionId = 'tpv-' + crypto.randomUUID();
       const evidenceRefs = credential?.evidenceReferences || [];
+      const verifiedScopes = credential?.verifiedScopes || [];
       try {
         const update = db.prepare(`
           UPDATE core_trades_providers SET verification_status=?, verification_evidence_json=?,
             verification_valid_until=?, verification_authority_id=?, verification_route=?,
-            verification_authority_reference=?, verification_authority_checked_at=?, updated_at=?
+            verification_authority_reference=?, verification_authority_checked_at=?,
+            verification_scopes_json=?, updated_at=?
           WHERE actor_id=? AND profile_version=? AND verification_status=?
             AND (verification_status='PENDING_REVIEW' OR verification_valid_until<=?)
             AND public_listing_consent=1
         `).bind(status, JSON.stringify(evidenceRefs), credential?.validUntil || null,
           credential?.authorityId || null, credential?.verificationRoute || null,
-          credential?.authorityReference || null, credential?.authorityCheckedAt || null, timestamp,
+          credential?.authorityReference || null, credential?.authorityCheckedAt || null,
+          JSON.stringify(verifiedScopes), timestamp,
           providerActorId, expectedProfileVersion, row.verification_status, timestamp);
         const audit = db.prepare(`
           INSERT INTO core_trades_provider_verification_audit
           (decision_id,actor_id,profile_version,reviewer_actor_id,decision,verification_provider,
            attestation_id,evidence_references_json,reason,decided_at,verification_valid_until,
-           authority_id,verification_route,authority_reference,authority_checked_at)
-          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+           authority_id,verification_route,authority_reference,authority_checked_at,verification_scopes_json)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
           WHERE EXISTS (
             SELECT 1 FROM core_trades_providers
             WHERE actor_id=? AND profile_version=? AND verification_status=? AND updated_at=?
@@ -218,7 +226,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           reason == null ? null : reason.trim(), timestamp, credential?.validUntil || null,
           credential?.authorityId || null, credential?.verificationRoute || null,
           credential?.authorityReference || null, credential?.authorityCheckedAt || null,
-          providerActorId, expectedProfileVersion, status, timestamp);
+          JSON.stringify(verifiedScopes), providerActorId, expectedProfileVersion, status, timestamp);
         const results = await db.batch([update, audit]);
         const changed = Number(results?.[0]?.meta?.changes || 0);
         const audited = Number(results?.[1]?.meta?.changes || 0);
