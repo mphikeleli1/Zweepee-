@@ -133,3 +133,18 @@ Recommended implementation order:
 - Duplicate submissions and payments are prevented through idempotency and provider reconciliation.
 - Expired deadlines and unavailable portals are reported honestly with an official next step.
 - No test or response claims a submission, placement, funding award or registration without provider evidence.
+
+## Platform-wide conversation language requirement
+
+All WhatsApp-facing replies must follow the shared rule in `src/core/communication/userFacingLanguagePolicy.js`:
+- Friendly, patient, respectful and conversational.
+- Everyday words, short sentences and one clear question at a time.
+- No internal system terms, technical codes, database or implementation details.
+- Explain necessary official terms in ordinary language.
+- Accept natural-language answers, spelling mistakes, slang and South African language mixing.
+- If a person asks for help or says they do not understand, explain more simply without treating that as an answer or advancing the journey.
+- Be honest about what has and has not happened. Friendly wording never weakens identity, consent, permission or approval checks.
+
+The shared policy is applied to WhatsApp transport output and to AI-generated clarification guidance. If a message contains internal technical language that the guard recognises, it is replaced with a safe plain-language response rather than exposing the technical details.
+
+Coverage boundary: this is now wired into the shared WhatsApp transport adapter and Core response outbox. Other direct provider-send implementations and non-WhatsApp surfaces still need to be consolidated behind the same send boundary before platform-wide enforcement can be claimed across every channel. No live WhatsApp verification has been performed.
