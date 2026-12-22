@@ -341,7 +341,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_PROPOSE_VARIATION') {
-          const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntity(task,['scope_change','variation_scope','additional_work']),reason=readEntity(task,['reason','variation_reason','explanation']);
+          const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntityValues(task,['scope_change','variation_scope','additional_work'],3000),reason=readEntityValues(task,['reason','variation_reason','explanation'],1500);
           const rawPrice=readEntity(task,['price_delta','additional_price','price_change']),rawDays=readEntity(task,['time_impact_days','additional_days','schedule_impact_days']);
           let priceDeltaCents=null,timeImpactDays=null;
           if(rawPrice){if(!/^-?\d{1,8}(?:\.\d{1,2})?$/.test(rawPrice))return{ok:false,code:'TRADES_VARIATION_PRICE_FORMAT_INVALID',message:'State the price change as a plain rand amount, e.g. 1250.00 or -250.00. Nothing changed.'};priceDeltaCents=Math.round(Number(rawPrice)*100);}
