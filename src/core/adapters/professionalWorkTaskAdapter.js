@@ -21,12 +21,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -521,6 +521,24 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               constraints: entity('constraints'),
               risks: entity('risk_notes'),
               successCriteria: entity('success_criteria')
+            });
+            break;
+          case 'RECORD_DOCUMENT':
+            commandResult = await this.recordProfessionalDocument({
+              ...input, recordId: makeId('document-record'),
+              documentAction: (entity('document_action') || '').toUpperCase(),
+              documentId: entity('document_id'),
+              title: entity('title') || entity('document_title'),
+              documentType: entity('document_type') || null,
+              version: entity('version'),
+              clientReference: entity('client_reference') || null,
+              engagementId: entity('engagement_id') || null,
+              storageReference: entity('storage_reference') || null,
+              workProductId: entity('product_id') || null,
+              retentionPolicy: entity('retention_policy') || null,
+              retentionUntil: entity('retention_until') || null,
+              classification: (entity('classification') || '').toUpperCase() || 'INTERNAL',
+              notes: entity('notes') || null
             });
             break;
           case 'RECORD_CLIENT_INTERACTION':
@@ -1275,6 +1293,80 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordProfessionalDocument({ actorId, taskId, expectedVersion, recordId,
+      documentAction, documentId, title, documentType = null, version = null,
+      clientReference = null, engagementId = null, storageReference = null,
+      workProductId = null, retentionPolicy = null, retentionUntil = null,
+      classification = 'INTERNAL', notes = null, now = Date.now() } = {}) {
+      const actions = ['REGISTER', 'NEW_VERSION', 'ARCHIVE', 'RETENTION_REVIEW', 'LINK_WORK_PRODUCT'];
+      const classes = ['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'];
+      const validText = (value, max) => value == null ||
+        (typeof value === 'string' && value.trim().length > 0 && value.length <= max);
+      const validDate = (value) => value == null ||
+        (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      const parsedVersion = version == null || version === '' ? null : Number(version);
+      if (typeof recordId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(recordId) ||
+          !actions.includes(documentAction) || !validText(documentId, 100) ||
+          !validText(title, 240) || !validText(documentType, 100) ||
+          !validText(clientReference, 100) || !validText(engagementId, 100) ||
+          !validText(storageReference, 1000) || !validText(workProductId, 100) ||
+          !validText(retentionPolicy, 160) || !validDate(retentionUntil) ||
+          !classes.includes(classification) || !validText(notes, 2000)) {
+        return fail('PROFESSIONAL_DOCUMENT_RECORD_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok || found.task.version !== expectedVersion ||
+          found.task.status !== 'PREPARED' ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_DOCUMENT_WORK_RECORD_NOT_AVAILABLE', { retrySafe: true });
+      }
+      const history = (found.task.preparedActionRef.documentRecords || [])
+        .filter((item) => item.documentId === documentId)
+        .sort((a, b) => (a.version || 0) - (b.version || 0) || a.recordedAt - b.recordedAt);
+      const latest = history.length ? history[history.length - 1] : null;
+      if (documentAction === 'REGISTER' && (latest || parsedVersion !== 1 || !title)) {
+        return fail('PROFESSIONAL_DOCUMENT_REGISTER_REQUIRES_NEW_DOCUMENT_VERSION_ONE');
+      }
+      if (documentAction === 'NEW_VERSION' &&
+          (!latest || !Number.isInteger(parsedVersion) || parsedVersion !== (latest.version || 0) + 1 || !title)) {
+        return fail('PROFESSIONAL_DOCUMENT_VERSION_MUST_INCREMENT_FROM_LATEST');
+      }
+      if (documentAction !== 'REGISTER' && documentAction !== 'NEW_VERSION' && !latest) {
+        return fail('PROFESSIONAL_DOCUMENT_NOT_FOUND');
+      }
+      if (['ARCHIVE', 'RETENTION_REVIEW', 'LINK_WORK_PRODUCT'].includes(documentAction) &&
+          parsedVersion != null && parsedVersion !== latest.version) {
+        return fail('PROFESSIONAL_DOCUMENT_VERSION_MISMATCH');
+      }
+      const status = {
+        REGISTER: 'REGISTERED_METADATA_ONLY',
+        NEW_VERSION: 'NEW_VERSION_RECORDED_METADATA_ONLY',
+        ARCHIVE: 'ARCHIVE_RECORDED_NOT_DELETED',
+        RETENTION_REVIEW: 'RETENTION_REVIEW_RECORDED_NO_DELETION',
+        LINK_WORK_PRODUCT: 'WORK_PRODUCT_LINK_RECORDED'
+      }[documentAction];
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'documentRecords',
+        entry: {
+          recordId, documentId, documentAction, title: title?.trim() || latest?.title || null,
+          documentType: documentType || latest?.documentType || 'UNSPECIFIED',
+          version: parsedVersion ?? latest?.version ?? null,
+          supersedesVersion: documentAction === 'NEW_VERSION' ? latest.version : null,
+          clientReference: clientReference || latest?.clientReference || null,
+          engagementId: engagementId || latest?.engagementId || null,
+          storageReference: storageReference || latest?.storageReference || null,
+          workProductId: workProductId || latest?.workProductId || null,
+          retentionPolicy: retentionPolicy || latest?.retentionPolicy || null,
+          retentionUntil: retentionUntil || latest?.retentionUntil || null,
+          classification, status, notes: notes?.trim() || null,
+          provenance: 'USER_RECORDED_DOCUMENT_METADATA',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          fileContentStoredByThisRegister: false,
+          accessPermissionsEnforcedByThisRegister: false,
+          deletedByThisRegister: false
+        }, now });
     },
 
     async recordClientInteraction({ actorId, taskId, expectedVersion, interactionId,
