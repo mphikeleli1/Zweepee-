@@ -15,6 +15,7 @@ import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabas
 export function createWorkerCoreBridge({
   env,
   senderLock,
+  senderPhoneNumber,
   deliverApplicationPack,
   executionService = null,
   capabilityAdapters = {},
@@ -24,6 +25,9 @@ export function createWorkerCoreBridge({
   if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
       !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
     throw new TypeError('A verified Worker sender lock with token and fence is required');
+  }
+  if (!/^\\d{7,15}$/.test(senderPhoneNumber || '')) {
+    throw new TypeError('An authenticated normalized sender phone number is required');
   }
   if (!env?.DB || typeof env.DB.prepare !== 'function') {
     throw new TypeError('The existing Worker D1 binding is required for inbound event binding');
@@ -75,6 +79,7 @@ export function createWorkerCoreBridge({
   const legacyHandover = createCrossDatabaseLegacyHandover({
     workerDb: env.DB,
     coreDb: env.CORE_DB,
+    senderPhoneNumber,
     assertWriteOwnership
   });
 
