@@ -30,7 +30,7 @@ const decodeQuote = (row) => {
       status: row.status, version: row.version, quote, createdAt: row.created_at, updatedAt: row.updated_at };
   } catch (_) { return null; }
 };
-const decodeAppointment = (row) => {
+const decodeVariation = (row) => {\n  if (!row || typeof row.variation_json !== 'string') return null;\n  try { const v=JSON.parse(row.variation_json); if(!v||v.variationId!==row.variation_id||v.jobId!==row.job_id||v.providerActorId!==row.provider_actor_id)return null; return {variationId:row.variation_id,jobId:row.job_id,providerActorId:row.provider_actor_id,status:row.status,version:row.version,variation:v,createdAt:row.created_at,updatedAt:row.updated_at}; } catch(_){return null;}\n};\nconst decodeAppointment = (row) => {
   if (!row || typeof row.appointment_id !== 'string') return null;
   return { appointmentId: row.appointment_id, jobId: row.job_id,
     providerActorId: row.provider_actor_id, status: row.status,
@@ -595,6 +595,61 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
             Number(results?.[1]?.meta?.changes || 0) !== 1) return fail('TRADES_JOB_COMPLETION_REVIEW_CONFLICT');
         return { ok: true, outcome: eventType, job: decode(await getJob(jobId)), review: details };
       } catch (_) { return fail('TRADES_JOB_COMPLETION_REVIEW_FAILED'); }
+    },
+    async proposeVariation({providerActorId,jobId,scopeChange,reason,priceDeltaCents=null,timeImpactDays=null,eventId,expectedVersion}={}) {
+      const scope=clean(scopeChange,3000),why=clean(reason,1500),id=clean(eventId,180);
+      if(!validActor(providerActorId)||!clean(jobId,160)||scope.length<8||why.length<3||!id||!Number.isSafeInteger(expectedVersion)||expectedVersion<1||
+        (priceDeltaCents!==null&&(!Number.isSafeInteger(priceDeltaCents)||Math.abs(priceDeltaCents)>100000000000))||
+        (timeImpactDays!==null&&(!Number.isSafeInteger(timeImpactDays)||Math.abs(timeImpactDays)>3650)))return fail('TRADES_JOB_VARIATION_INPUT_INVALID');
+      const timestamp=now();if(!Number.isSafeInteger(timestamp)||timestamp<0)return fail('TRADES_JOB_CLOCK_INVALID');
+      try{
+        const job=decode(await getJob(jobId));if(!job||job.providerActorId!==providerActorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+        if(job.version!==expectedVersion||!['QUOTE_ACCEPTED','BOOKED','IN_PROGRESS'].includes(job.status))return fail('TRADES_JOB_NOT_OPEN_FOR_VARIATION');
+        const quote=decodeQuote(await getQuoteRow(jobId));if(!quote||quote.status!=='ACCEPTED')return fail('TRADES_JOB_ACCEPTED_QUOTE_REQUIRED');
+        const pending=await db.prepare(`SELECT variation_id FROM core_trades_job_variations WHERE job_id=? AND status='SUBMITTED' LIMIT 1`).bind(jobId).first();
+        if(pending)return fail('TRADES_JOB_VARIATION_ALREADY_PENDING');
+        const variationId='trades-variation-'+crypto.randomUUID();
+        const variation={variationId,jobId,providerActorId,scopeChange:scope,reason:why,currency:'ZAR',priceDeltaCents,timeImpactDays,baselineQuoteId:quote.quoteId,source:'PROVIDER_PREPARED_CHANGE_ORDER',externalActionsPerformed:false};
+        const details=JSON.stringify({variationId,baselineQuoteId:quote.quoteId,scopeChange:scope,reason:why,priceDeltaCents,timeImpactDays});
+        const results=await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET version=version+1,updated_at=? WHERE job_id=? AND provider_actor_id=? AND status IN ('QUOTE_ACCEPTED','BOOKED','IN_PROGRESS') AND version=?`).bind(timestamp,jobId,providerActorId,expectedVersion),
+          db.prepare(`INSERT INTO core_trades_job_variations (variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at) SELECT ?,?,?,'SUBMITTED',?,1,?,? WHERE EXISTS (SELECT 1 FROM core_trades_jobs WHERE job_id=? AND provider_actor_id=? AND version=?)`).bind(variationId,jobId,providerActorId,JSON.stringify(variation),timestamp,timestamp,jobId,providerActorId,expectedVersion+1),
+          db.prepare(`INSERT INTO core_trades_job_variation_events (event_id,variation_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at) SELECT ?,?,?,?,'PROVIDER','VARIATION_SUBMITTED',?,? WHERE EXISTS (SELECT 1 FROM core_trades_job_variations WHERE variation_id=? AND status='SUBMITTED')`).bind(id,variationId,jobId,providerActorId,details,timestamp,variationId)
+        ]);
+        if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1||Number(results?.[2]?.meta?.changes||0)!==1)return fail('TRADES_JOB_VARIATION_SUBMISSION_CONFLICT');
+        const saved=decodeVariation(await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? LIMIT 1`).bind(variationId).first());
+        return saved?{ok:true,outcome:'TRADES_JOB_VARIATION_SUBMITTED',job:decode(await getJob(jobId)),variation:saved,note:'Change order saved for customer review. Original accepted quote and scope remain unchanged until exact customer acceptance.'}:fail('TRADES_JOB_VARIATION_PERSISTENCE_FAILED');
+      }catch(_){return fail('TRADES_JOB_VARIATION_SUBMISSION_FAILED');}
+    },
+    async getVariations({actorId,jobId}={}) {
+      if(!validActor(actorId)||!clean(jobId,160))return fail('TRADES_JOB_VARIATION_LOOKUP_INVALID');
+      try{const job=decode(await getJob(jobId));if(!job||(job.customerActorId!==actorId&&job.providerActorId!==actorId))return fail('TRADES_JOB_NOT_OWNED');
+        const result=await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE job_id=? ORDER BY created_at ASC,variation_id ASC`).bind(jobId).all();
+        const variations=(result?.results||[]).map(decodeVariation);return variations.some(x=>!x)?fail('TRADES_JOB_VARIATION_HISTORY_INVALID'):{ok:true,job,variations};
+      }catch(_){return fail('TRADES_JOB_VARIATION_LOOKUP_FAILED');}
+    },
+    async reviewVariation({customerActorId,jobId,variationId,decision,eventId,expectedVersion}={}) {
+      if(!validActor(customerActorId)||!clean(jobId,160)||!clean(variationId,180)||!['ACCEPT','DECLINE'].includes(decision)||!clean(eventId,180)||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)return fail('TRADES_JOB_VARIATION_REVIEW_INPUT_INVALID');
+      const timestamp=now();if(!Number.isSafeInteger(timestamp)||timestamp<0)return fail('TRADES_JOB_CLOCK_INVALID');
+      try{
+        const prior=await db.prepare(`SELECT variation_id,job_id,actor_id,event_type,details_json FROM core_trades_job_variation_events WHERE event_id=? LIMIT 1`).bind(eventId).first();
+        const status=decision==='ACCEPT'?'ACCEPTED':'DECLINED',type=decision==='ACCEPT'?'VARIATION_ACCEPTED':'VARIATION_DECLINED';
+        if(prior){let d;try{d=JSON.parse(prior.details_json);}catch(_){d=null;}if(prior.job_id!==jobId||prior.actor_id!==customerActorId||prior.variation_id!==variationId||prior.event_type!==type||d?.decision!==decision)return fail('TRADES_JOB_VARIATION_REVIEW_IDEMPOTENCY_CONFLICT');
+          const v=decodeVariation(await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? LIMIT 1`).bind(variationId).first());
+          return {ok:true,outcome:'TRADES_JOB_VARIATION_REVIEW_ALREADY_RECORDED',job:decode(await getJob(jobId)),variation:v,replay:true};}
+        const job=decode(await getJob(jobId));if(!job||job.customerActorId!==customerActorId)return fail('TRADES_JOB_NOT_OWNED');
+        if(job.version!==expectedVersion||!['QUOTE_ACCEPTED','BOOKED','IN_PROGRESS'].includes(job.status))return fail('TRADES_JOB_VARIATION_REVIEW_STALE');
+        const row=await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? AND job_id=? LIMIT 1`).bind(variationId,jobId).first();
+        const variation=decodeVariation(row);if(!variation||variation.status!=='SUBMITTED')return fail('TRADES_JOB_VARIATION_NOT_PENDING');
+        const results=await db.batch([
+          db.prepare(`UPDATE core_trades_jobs SET version=version+1,updated_at=? WHERE job_id=? AND customer_actor_id=? AND status IN ('QUOTE_ACCEPTED','BOOKED','IN_PROGRESS') AND version=?`).bind(timestamp,jobId,customerActorId,expectedVersion),
+          db.prepare(`UPDATE core_trades_job_variations SET status=?,version=version+1,updated_at=? WHERE variation_id=? AND job_id=? AND status='SUBMITTED' AND version=?`).bind(status,timestamp,variationId,jobId,variation.version),
+          db.prepare(`INSERT INTO core_trades_job_variation_events (event_id,variation_id,job_id,actor_id,actor_role,event_type,details_json,recorded_at) SELECT ?,?,?,?,'CUSTOMER',?,?,? WHERE EXISTS (SELECT 1 FROM core_trades_job_variations WHERE variation_id=? AND job_id=? AND status=?)`).bind(eventId,variationId,jobId,customerActorId,type,JSON.stringify({decision,baselineQuoteId:variation.variation.baselineQuoteId}),timestamp,variationId,jobId,status)
+        ]);
+        if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1||Number(results?.[2]?.meta?.changes||0)!==1)return fail('TRADES_JOB_VARIATION_REVIEW_CONFLICT');
+        const savedJob=decode(await getJob(jobId)),saved=decodeVariation(await db.prepare(`SELECT variation_id,job_id,provider_actor_id,status,variation_json,version,created_at,updated_at FROM core_trades_job_variations WHERE variation_id=? LIMIT 1`).bind(variationId).first());
+        return savedJob&&saved?{ok:true,outcome:decision==='ACCEPT'?'TRADES_JOB_VARIATION_ACCEPTED':'TRADES_JOB_VARIATION_DECLINED',job:savedJob,variation:saved,note:decision==='ACCEPT'?'Exact change order accepted as an additional agreed record; original quote preserved.':'Change order declined; original accepted quote and scope unchanged.'}:fail('TRADES_JOB_VARIATION_REVIEW_PERSISTENCE_FAILED');
+      }catch(_){return fail('TRADES_JOB_VARIATION_REVIEW_FAILED');}
     },
     async getAppointment({ actorId, jobId } = {}) {
       if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_APPOINTMENT_LOOKUP_INVALID');
