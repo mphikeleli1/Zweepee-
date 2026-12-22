@@ -1,3 +1,5 @@
+import { matchesPrimaryLocality } from '../core/location/localityMatching.js';
+
 const clean = (value) => String(value || '').trim();
 const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
@@ -727,26 +729,54 @@ export class RestaurantMenuService {
     };
   }
 
-  async search(query) {
-    if (!this.db) return [];
-    const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE status='ACTIVE'`).all();
+  async search(query, { area, merchant = '' } = {}) {
+    if (!this.db || !String(area || '').trim()) return [];
     const q = String(query || '').toLowerCase().trim();
     const tokens = searchTokens(q);
+    // A filler-only request must not turn into a full menu dump.
+    if (!tokens.length) return [];
+    const wantedMerchant = String(merchant || '').trim().toLowerCase();
     const results = [];
-    for (const row of rows.results || []) {
-      const confirmedAt = Number(row.confirmed_at);
-      // Prices older than 30 days are no longer treated as reliable customer offers.
-      if (!Number.isFinite(confirmedAt) || confirmedAt <= 0 || Date.now() - confirmedAt > MAX_MENU_AGE_MS) continue;
-      let items = [];
-      try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
-      for (const item of items) {
-        // A sold-out item must never appear in customer search results.
-        if (item.available === false) continue;
-        const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-        if (tokens.length && tokens.every(token => hay.some(word => word.startsWith(token)))) {
-          results.push({ ...item, id: `${row.restaurant_id}_${item.id}`, storeName: row.restaurant_name, storeId: row.restaurant_id, pickupAddress: row.pickup_address || null, priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
+    const pageSize = 200;
+    let cursor = '';
+    // Read active menus in stable, bounded pages rather than loading the
+    // entire directory into Worker memory. Keep only enough matches to know
+    // whether a unique item exists or customer selection is required.
+    while (true) {
+      const page = await this.db.prepare(`
+        SELECT restaurant_id, restaurant_name, items_json, confirmed_at, pickup_address
+        FROM restaurant_menus
+        WHERE status='ACTIVE' AND restaurant_id > ?
+        ORDER BY restaurant_id ASC LIMIT ?
+      `).bind(cursor, pageSize).all();
+      const rows = Array.isArray(page?.results) ? page.results : [];
+      for (const row of rows) {
+        const confirmedAt = Number(row.confirmed_at);
+        // Prices older than 30 days are no longer treated as reliable offers.
+        if (!Number.isFinite(confirmedAt) || confirmedAt <= 0 || Date.now() - confirmedAt > MAX_MENU_AGE_MS) continue;
+        if (!matchesPrimaryLocality(area, row.pickup_address)) continue;
+        if (wantedMerchant && wantedMerchant !== 'any nearby' &&
+            !String(row.restaurant_name || '').toLowerCase().includes(wantedMerchant)) continue;
+        let items = [];
+        try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
+        for (const item of items) {
+          if (item.available === false) continue;
+          const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+          if (tokens.every(token => hay.some(word => word.startsWith(token)))) {
+            results.push({
+              ...item, id: `${row.restaurant_id}_${item.id}`,
+              storeName: row.restaurant_name, storeId: row.restaurant_id,
+              pickupAddress: row.pickup_address || null,
+              priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED'
+            });
+            if (results.length >= 9) return results;
+          }
         }
       }
+      if (rows.length < pageSize) break;
+      const nextCursor = String(rows[rows.length - 1]?.restaurant_id || '');
+      if (!nextCursor || nextCursor <= cursor) throw new Error('FOOD_MENU_SEARCH_PAGINATION_FAILED');
+      cursor = nextCursor;
     }
     return results;
   }
