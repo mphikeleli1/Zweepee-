@@ -37,6 +37,22 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         if (idField && entry[idField] &&
             record[register].some((item) => item[idField] === entry[idField])) return record;
         record[register].push({ ...entry, recordedAt: now, recordedBy: actorId });
+        if (register === 'researchSources') {
+          if (!Array.isArray(record.evidenceLibrary)) record.evidenceLibrary = [];
+          if (!record.evidenceLibrary.some((item) => item.evidenceId === entry.sourceId)) {
+            if (record.evidenceLibrary.length >= 1000) throw new Error('PROFESSIONAL_EVIDENCE_LIBRARY_LIMIT_REACHED');
+            record.evidenceLibrary.push({
+              evidenceId: entry.sourceId,
+              description: entry.title,
+              ...(entry.publisher ? { sourceTitle: entry.publisher } : {}),
+              ...(entry.url ? { reference: entry.url } : {}),
+              provenance: 'USER_SUPPLIED_RESEARCH_SOURCE',
+              verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+              recordedAt: now, recordedBy: actorId,
+              links: { workPackageIds: [], productVersions: [] }
+            });
+          }
+        }
         record.updatedAt = now;
         record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
         return record;
