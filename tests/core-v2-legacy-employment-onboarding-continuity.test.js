@@ -82,7 +82,21 @@ test('rejects malformed or unrecognised employment state without exposing a part
 
   const unknown = await inspectLegacyEmploymentOnboardingState({
     snapshot: snapshot({ step: 'UNKNOWN_STEP', data: {} }),
-    actorId: 'actor:verified-123', taskId: 'task-999'
+    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-999'
   });
   assert.equal(unknown.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
+});
+
+
+test('rejects an employment snapshot without provider-verified actor identity', async () => {
+  const result = await inspectLegacyEmploymentOnboardingState({
+    snapshot: snapshot({ step: 'AWAITING_INTENT', data: {} }),
+    identity: {
+      actorId: 'actor:unverified', verified: false,
+      provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1'
+    },
+    taskId: 'task-identity'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LEGACY_EMPLOYMENT_SNAPSHOT_REQUIRED');
 });
