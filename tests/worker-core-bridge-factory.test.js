@@ -32,7 +32,7 @@ test('Worker Core bridge requires a current sender lock and existing Worker D1 e
   const bridge = createWorkerCoreBridge({
     env,
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7, phoneNumber: '27820000000' })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7, phoneNumber: '27820000000' })); } }, token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000' }
   });
   assert.equal(typeof bridge.handle, 'function');
   assert.equal(typeof bridge.runtime.coordinateInboundEnvelope, 'function');
@@ -52,7 +52,7 @@ test('Worker Core bridge refuses to enter Core without the Worker event claim to
       AI: { async run() { return { response: '{}' }; } }
     },
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000' }
   });
   const result = await bridge.handle({
     provider: 'GREEN_API',
@@ -71,7 +71,7 @@ test('Worker Core bridge derives actor identity from the verified claimed webhoo
       AI: { async run() { return { response: '{}' }; } }
     },
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000' }
   });
   const identity = await bridge.resolveActor({
     provider: 'GREEN_API', eventId: 'event-verified-1',
@@ -90,7 +90,7 @@ test('Worker Core bridge rejects an unverified sender identity', async () => {
       AI: { async run() { return { response: '{}' }; } }
     },
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000' }
   });
   const identity = await bridge.resolveActor({
     provider: 'META_WEBHOOK', eventId: 'event-unverified-1',
@@ -113,7 +113,7 @@ test('Worker Core bridge rejects a sender address outside the locked sender iden
   const bridge = createWorkerCoreBridge({
     env: { DB: trackedDb, CORE_DB: db(), AI: { async run() { return { response: '{}' }; } } },
     senderPhoneNumber: '27820000000',
-    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7, phoneNumber: '27820000000' }
   });
   const result = await bridge.resolveActor({
     provider: 'GREEN_API', eventId: 'other-sender-event',
