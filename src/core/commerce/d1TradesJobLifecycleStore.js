@@ -779,6 +779,26 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         };
       } catch (_) { return fail('TRADES_JOB_CANCELLATION_FAILED'); }
     },
+    async getCancellation({ actorId, jobId } = {}) {
+      if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_JOB_CANCELLATION_LOOKUP_INVALID');
+      try {
+        const job = decode(await getJob(jobId));
+        if (!job || (job.customerActorId !== actorId && job.providerActorId !== actorId)) {
+          return fail('TRADES_JOB_NOT_OWNED');
+        }
+        if (job.status !== 'CANCELLED') return { ok: true, cancellation: null };
+        const row = await db.prepare(`
+          SELECT actor_id,actor_role,from_status,reason,appointment_id,recorded_at
+          FROM core_trades_job_cancellations WHERE job_id=? LIMIT 1
+        `).bind(jobId).first();
+        if (!row) return fail('TRADES_JOB_CANCELLATION_RECORD_MISSING');
+        return { ok: true, cancellation: {
+          actorId: row.actor_id, actorRole: row.actor_role, fromStatus: row.from_status,
+          reason: row.reason || null, appointmentId: row.appointment_id || null,
+          recordedAt: row.recorded_at
+        } };
+      } catch (_) { return fail('TRADES_JOB_CANCELLATION_LOOKUP_FAILED'); }
+    },
     async getAppointment({ actorId, jobId } = {}) {
       if (!validActor(actorId) || !clean(jobId, 160)) return fail('TRADES_APPOINTMENT_LOOKUP_INVALID');
       try {
