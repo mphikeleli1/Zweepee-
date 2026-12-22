@@ -55,7 +55,10 @@ export async function dispatchPlannedTasks({ actorId, taskStore, taskAdapters, j
     }
     if (!result?.ok) return fail('TASK_ADAPTER_START_PENDING', {
       retrySafe: result?.retrySafe === true, taskId: task.taskId,
-      reason: result?.code || 'ADAPTER_REJECTED', startedTasks: started
+      reason: result?.code || 'ADAPTER_REJECTED',
+      clarificationRequired: result?.clarificationRequired === true,
+      question: typeof result?.question === 'string' ? result.question : null,
+      startedTasks: started
     });
     let latest;
     try { latest = await taskStore.listByActor(actorId); }
@@ -511,6 +514,8 @@ async function coordinateClaimedInboundMessage({
     taskId: dispatch.taskId || null,
     taskIds: persisted.tasks.map((task) => task.taskId),
     reason: dispatch.reason || null,
+    clarificationRequired: dispatch.clarificationRequired === true,
+    question: dispatch.question || null,
     interruptedJourneyId: currentJourney?.journeyId || null
   });
   const firstStarted = dispatch.startedTasks[0] || null;
