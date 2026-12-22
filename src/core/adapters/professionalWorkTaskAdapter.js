@@ -1944,7 +1944,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         if (!recorded.ok) return { ...recorded, savedCount: saved.length };
         version = recorded.task.version;
         saved.push({ sourceId, title: item.title.trim(), url: item.url || null,
-          publisher: item.publisher || null, verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' });
+          publisher: item.publisher || null, sourceProviderId: item.sourceProviderId || null,
+          sourceToolId: item.sourceToolId || null,
+          sourceProviderIds: Array.isArray(item.sourceProviderIds) ? item.sourceProviderIds : [],
+          sourceToolIds: Array.isArray(item.sourceToolIds) ? item.sourceToolIds : [],
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' });
       }
       return { ok: true, task: { taskId, version }, query: query.trim(), savedCount: saved.length,
         sources: saved, status: 'SAVED_UNVERIFIED_RESEARCH_RESULTS',
