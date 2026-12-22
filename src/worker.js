@@ -596,7 +596,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }});
       } catch (_) { return Response.json({ok:false,message:'Shared room access is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'no-store'}}); }
     }
-    const clientDocumentMatch = path.match(/^\\/api\\/v25\\/client-room\\/document\\/([A-Za-z0-9_-]{1,120})$/);
+    const clientDocumentMatch = path.match(/^\/api\/v25\/client-room\/document\/([A-Za-z0-9_-]{1,120})$/);
     if (clientDocumentMatch && method === 'GET') {
       if (!env?.DB?.prepare || !env?.CORE_DB?.prepare ||
           !env?.MRAI_VAULT_BUCKET?.get || !env?.VAULT_DATA_ENCRYPTION_KEY) {
