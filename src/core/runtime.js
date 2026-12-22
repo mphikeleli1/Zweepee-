@@ -928,6 +928,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     getProfessionalOperatingDashboard(input) {
       return professionalWork.getOperatingDashboard(input);
     },
+    getProfessionalResearchKnowledgeBrief(input) {
+      return professionalWork.getResearchKnowledgeBrief(input);
+    },
     recordProfessionalProject(input) {
       return professionalWork.recordProject(input);
     },
