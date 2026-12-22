@@ -1397,6 +1397,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             failedSourceCount: searched.failedSourceCount || 0,
             message: 'No offers were returned by the supplier sources that completed the search.' +
               ((searched.failedSourceCount || 0) ? ' ' + searched.failedSourceCount + ' other source(s) failed and were not treated as no-match results.' : '') +
+              ((searched.invalidResultCount || 0) ? ' ' + searched.invalidResultCount + ' malformed offer(s) were excluded.' : '') +
               ' No supplier has been contacted and no prices or stock have been assumed.'
           };
           if (searched.results.length > 30) return fail('TRADES_SUPPLIER_RESULT_LIMIT_EXCEEDED');
@@ -1443,7 +1444,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               observedAt: now, offers, externalActionsPerformed: false } }
           }, now);
           if (!saved.ok) return fail('TRADES_SUPPLIER_DISCOVERY_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
-          message = 'Supplier results from ' + (Array.isArray(searched.providerIds) ? searched.providerIds.join(', ') : 'connected sources') + ' for job ' + jobId + ':\n' +
+          message = 'Supplier results from ' + (Array.isArray(searched.providerIds) ? searched.providerIds.join(', ') : 'connected sources') + ' for job ' + jobId +
+            ((searched.invalidResultCount || 0) ? ' (' + searched.invalidResultCount + ' malformed offer(s) excluded)' : '') + ':\n' +
             offers.map((offer) => '- ' + offer.supplierName + ': ' + offer.itemName + ' — ' +
               offer.currency + ' ' + offer.price + ' per ' + offer.unit + '; stock: ' + offer.availabilityStatus +
               (offer.deliveryEstimateDays == null ? '' : '; delivery estimate: ' + offer.deliveryEstimateDays + ' days') +
