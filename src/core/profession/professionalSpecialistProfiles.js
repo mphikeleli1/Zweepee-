@@ -501,15 +501,66 @@ const ENGINEERING = [
   }
 ];
 
-export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => ({
-  ...item,
-  domainId:item.domainId || 'engineering-built-environment',
-  depthDimensions:['discipline knowledge','specialist workflow','discipline deliverables','tools and methods','evidence inputs','hazards and controls','interfaces and review'],
-  contextOnly:true,
-  executionAuthority:'NONE',
-  requiresCurrentStandardsCheck:true,
-  requiresCompetentReview:true
-})));
+const SPECIALIST_TOOLS_BY_DOMAIN = freeze({
+  'government-public-services':['official government portals','case and document management','identity and authority verification','appointment and status tracking'],
+  'health-wellness':['approved clinical record systems','validated assessment and monitoring equipment','clinical reference resources','secure referral and communication systems'],
+  'property-real-estate':['property and lease management systems','GIS and property records','inspection and maintenance tools','transaction and document management'],
+  'employment-careers-education':['learning management systems','student information systems','assessment and admissions portals','recruitment and applicant tracking systems'],
+  'business-entrepreneurship-management':['business intelligence and financial systems','CRM and ERP platforms','process mapping and performance tools','contract and supplier management'],
+  'project-operations':['project scheduling and portfolio tools','requirements and change registers','risk and quality management systems','resource and cost tracking'],
+  'finance-accounting-insurance':['accounting and ledger systems','audit and workpaper platforms','tax and regulatory filing portals','actuarial and financial modelling tools'],
+  'legal-compliance':['matter and document management','legal research databases','regulatory obligation registers','secure evidence and deadline tracking'],
+  'engineering-built-environment':['discipline-specific CAD and BIM','engineering calculation and simulation tools','survey and inspection equipment','asset and configuration management'],
+  'science-earth-research':['laboratory information systems','GIS and scientific analysis tools','field sampling and calibrated instruments','versioned research data repositories'],
+  'technology-digital':['source control and development environments','issue and requirements trackers','testing and observability platforms','deployment and security tooling'],
+  'media-creative':['creative production and editing suites','digital asset management','publishing and content management','rights and licence tracking'],
+  'construction-trades-artisans':['trade-specific diagnostic and test equipment','drawing and specification access','job card and quotation systems','inspection and certification records'],
+  'automotive-mechanical-services':['manufacturer diagnostic systems','vehicle lifts and calibrated test equipment','service information and parts catalogues','job card and workshop management'],
+  'agriculture-food-environment':['farm and herd management systems','weather, soil and irrigation monitoring','laboratory and food safety systems','traceability and production records'],
+  'retail-commerce':['POS and inventory systems','merchandising and pricing tools','workforce scheduling','customer service and returns systems'],
+  'transport-travel-logistics':['transport management and tracking','booking and reservation systems','route and fleet planning','customs and shipment documentation'],
+  'administration-back-office':['email and calendar','document and records management','HRIS and payroll','procurement and workflow systems'],
+  'personal-family-lifestyle':['booking and scheduling','client management and consent records','service-specific equipment','incident and safety checklists'],
+  'specialist-emerging':['domain-specific modelling and prototyping','research and evidence repositories','testing and monitoring systems','requirements and assurance tools']
+});
+
+const STANDARDS_TO_VERIFY_BY_DOMAIN = freeze({
+  'government-public-services':['current legislation and official programme rules','departmental policies and service standards','identity, privacy, records and appeal requirements'],
+  'health-wellness':['current clinical guidelines and professional scope','facility protocols and infection-control requirements','consent, privacy and clinical record rules'],
+  'property-real-estate':['current property, tenancy and safety law','professional conduct and disclosure requirements','municipal and title-specific requirements'],
+  'employment-careers-education':['current curriculum, admissions and education rules','learner safeguarding and privacy requirements','fair recruitment and employment requirements'],
+  'business-entrepreneurship-management':['applicable company, consumer and sector rules','delegation, contract and financial controls','internal governance and reporting requirements'],
+  'project-operations':['contractual governance and acceptance criteria','quality, safety and risk standards','approved project baselines and change procedure'],
+  'finance-accounting-insurance':['applicable reporting and tax frameworks','current financial services and insurance regulation','audit, independence and record retention standards'],
+  'legal-compliance':['current legislation, case law and procedural rules','professional conduct and confidentiality rules','jurisdiction-specific regulatory obligations'],
+  'engineering-built-environment':['current technical codes and design standards','licensing, safety and environmental requirements','client and authority-approved specifications'],
+  'science-earth-research':['validated scientific methods and laboratory standards','research ethics and data governance','sampling, calibration and quality assurance requirements'],
+  'technology-digital':['secure development and privacy requirements','architecture and interoperability standards','approved change, testing and incident procedures'],
+  'media-creative':['copyright, licensing and attribution rules','editorial, advertising and privacy standards','platform and accessibility requirements'],
+  'construction-trades-artisans':['current trade codes and installation requirements','occupational health and safety rules','inspection, testing and certification requirements'],
+  'automotive-mechanical-services':['manufacturer service procedures and specifications','vehicle roadworthiness and safety requirements','environmental and workshop safety rules'],
+  'agriculture-food-environment':['current agricultural and environmental requirements','food safety, animal welfare and biosecurity rules','product label, withdrawal and traceability requirements'],
+  'retail-commerce':['consumer protection and pricing rules','product safety and sector-specific requirements','cash, stock and customer-data controls'],
+  'transport-travel-logistics':['current transport, aviation and customs rules','carrier and operator licensing requirements','dangerous goods, safety and privacy requirements'],
+  'administration-back-office':['employment, payroll and procurement rules','records retention and privacy requirements','delegation and internal control policies'],
+  'personal-family-lifestyle':['safeguarding, hygiene and service-specific rules','professional scope and client consent requirements','venue, event and occupational safety requirements'],
+  'specialist-emerging':['current regulator and jurisdiction requirements','validated methods and technology-specific standards','independent assurance and safety requirements']
+});
+
+export const PROFESSIONAL_SPECIALIST_PROFILES = freeze(ENGINEERING.map((item) => {
+  const domainId = item.domainId || 'engineering-built-environment';
+  return {
+    ...item,
+    domainId,
+    tools: item.tools || SPECIALIST_TOOLS_BY_DOMAIN[domainId] || [],
+    standardsToVerify: item.standardsToVerify || STANDARDS_TO_VERIFY_BY_DOMAIN[domainId] || [],
+    depthDimensions:['discipline knowledge','specialist workflow','discipline deliverables','tools and methods','standards and jurisdiction','evidence inputs','hazards and controls','interfaces and review'],
+    contextOnly:true,
+    executionAuthority:'NONE',
+    requiresCurrentStandardsCheck:true,
+    requiresCompetentReview:true
+  };
+}));
 
 export function resolveProfessionalSpecialistProfile({ domainId, profession, specialisation = null } = {}) {
   const p = norm(profession);
