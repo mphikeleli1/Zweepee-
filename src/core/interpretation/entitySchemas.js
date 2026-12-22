@@ -14,6 +14,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   SASSA: ['destination', 'service', 'application_reference'],
   TRADES_HIRE: ['service', 'trade', 'location', 'budget', 'urgency', 'appointment_window', 'property_type', 'access_constraints', 'materials', 'job_size'],
   TRADES_QUOTE: ['trade', 'business', 'business_name', 'vat', 'customer', 'service', 'job', 'location', 'items', 'validity', 'notes'],
+  TRADES_PROVIDER_REGISTER: ['business', 'business_name', 'trade', 'specialisation', 'specialization', 'service_area', 'areas_served', 'location', 'experience', 'qualification', 'registration', 'licence', 'license', 'insurance', 'public_listing_consent', 'consent'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
   TRAVEL_BOOKING: ['origin', 'destination', 'date', 'time', 'traveller_count', 'accommodation_type', 'location', 'budget', 'check_in', 'check_out'],
