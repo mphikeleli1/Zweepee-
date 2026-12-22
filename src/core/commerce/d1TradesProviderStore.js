@@ -306,8 +306,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
             experience_json,availability_status,profile_version,verification_valid_until,
-            verification_authority_id,verification_route,verification_authority_reference,
-            verification_authority_checked_at,verification_scopes_json
+            verification_authority_id,verification_route,verification_authority_checked_at,verification_scopes_json
           FROM core_trades_providers
           WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
             AND availability_status IN ('AVAILABLE','LIMITED')
@@ -366,7 +365,6 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
               availabilityStatus: row.availability_status, profileVersion: row.profile_version,
               verificationAuthorityId: row.verification_authority_id || null,
               verificationRoute: row.verification_route || null,
-              verificationAuthorityReference: row.verification_authority_reference || null,
               verificationAuthorityCheckedAt: row.verification_authority_checked_at || null,
               _locationSpecificity: specificity
             });
