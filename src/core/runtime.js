@@ -192,49 +192,55 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         journey.confirmedAnswers.some((answer) => answer?.inboundEventId === inboundEventKey)
       );
       if (answered) {
-        const applied = answered.confirmedAnswers.find((answer) =>
-          answer?.inboundEventId === inboundEventKey
-        );
+        // confirmedAnswers is durable proof that this exact inbound event
+        // already mutated the journey. Recovery must never call advance()
+        // again merely because the Worker result write was lost.
         const adapter = activeJourneyAdapters?.[answered.capability];
-        if (!adapter) return {
-          ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true
-        };
-        let reconciled;
         if (answered.status === 'COMPLETED' &&
-            answered.data?.candidateProfileSaved !== true &&
-            typeof adapter.reconcile === 'function') {
-          reconciled = await adapter.reconcile({
-            actorId, journeyId: answered.journeyId, now
+            answered.data?.candidateProfileSaved !== true) {
+          if (!adapter || typeof adapter.reconcile !== 'function') {
+            return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_UNAVAILABLE', retrySafe: true };
+          }
+          let reconciled;
+          try {
+            reconciled = await adapter.reconcile({
+              actorId, journeyId: answered.journeyId, now
+            });
+          } catch (_) {
+            return { ok: false, code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_PENDING', retrySafe: true };
+          }
+          if (!reconciled?.ok) return {
+            ok: false,
+            code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_PENDING',
+            reason: reconciled?.code || 'ADAPTER_FAILED',
+            retrySafe: reconciled?.retrySafe === true
+          };
+          const followOnDispatch = await dispatchPlannedTasks({
+            actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now
           });
-        } else if (typeof adapter.advance === 'function') {
-          reconciled = await adapter.advance({
-            actorId,
-            journey: answered,
-            answer: applied?.value,
-            evidence: applied?.evidence || null,
-            inboundEventId: inboundEventKey,
-            now
-          });
-        } else {
-          return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE', retrySafe: true };
+          if (!followOnDispatch.ok) return {
+            ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
+            reason: followOnDispatch.code, retrySafe: true
+          };
+          return {
+            ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECONCILED',
+            journeyId: answered.journeyId, result: reconciled, followOnDispatch
+          };
         }
-        if (!reconciled?.ok) return {
-          ok: false,
-          code: 'INBOUND_EVENT_ANSWER_RECONCILIATION_PENDING',
-          reason: reconciled?.code || 'ADAPTER_FAILED',
-          retrySafe: reconciled?.retrySafe === true
-        };
         let followOnDispatch = null;
-        if (reconciled.outcome === 'CANDIDATE_PROFILE_SAVED' || answered.status === 'COMPLETED') {
-          followOnDispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now });
+        if (answered.status === 'COMPLETED' &&
+            answered.data?.candidateProfileSaved === true) {
+          followOnDispatch = await dispatchPlannedTasks({
+            actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore, now: () => now
+          });
           if (!followOnDispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_FOLLOW_ON_DISPATCH_PENDING',
             reason: followOnDispatch.code, retrySafe: true
           };
         }
         return {
-          ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECONCILED',
-          journeyId: answered.journeyId, result: reconciled, followOnDispatch
+          ok: true, outcome: 'INBOUND_EVENT_ANSWER_ALREADY_APPLIED',
+          journeyId: answered.journeyId, followOnDispatch
         };
       }
       return { ok: true, outcome: 'INBOUND_EVENT_NO_DURABLE_EFFECT' };
