@@ -189,3 +189,23 @@ test('Core 2.0 refuses to use the Worker DB as its Core database', () => {
     env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
   }), /CORE_DB/);
 });
+
+
+test('Core preview-only runtime advertises plan-only mode and withholds domain adapters', () => {
+  const db = { prepare() { return {}; }, batch() { return Promise.resolve([]); } };
+  let starts = 0;
+  const foodAdapter = {
+    capabilityId: 'commerce.food',
+    supportedIntents: ['FOOD_GROCERY_ORDER'],
+    async start() { starts += 1; return { ok: true }; },
+    async advance() { starts += 1; return { ok: true }; },
+    async reconcile() { starts += 1; return { ok: true }; }
+  };
+  const runtime = createCoreV2Runtime({
+    env: { CORE_DB: db, AI: { async run() { throw new Error('AI must not be called for a validated handoff'); } } },
+    capabilityAdapters: { 'commerce.food': foodAdapter },
+    previewOnly: true
+  });
+  assert.equal(runtime.executionMode, 'PLAN_ONLY');
+  assert.equal(starts, 0);
+});
