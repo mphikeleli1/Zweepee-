@@ -187,6 +187,17 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           }
           case 'SAVE_WORK_PRODUCT': {
             if (!task.workProductDraft) return fail('PROFESSIONAL_WORK_PRODUCT_DRAFT_REQUIRED');
+            const packageReference = entity('work_package_reference');
+            const normalisePackage = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const availablePackages = target.task.preparedActionRef.workSystem?.workPackages || [];
+            const packageMatches = packageReference ? availablePackages.filter((item) =>
+              normalisePackage(item.id) === normalisePackage(packageReference) ||
+              normalisePackage(item.instruction) === normalisePackage(packageReference) ||
+              normalisePackage(item.output) === normalisePackage(packageReference)) : [];
+            if (packageReference && packageMatches.length !== 1) {
+              return saveClarification('Which work package or expected deliverable should this draft belong to?');
+            }
+            const linkedPackage = packageMatches[0] || null;
             commandResult = await this.saveWorkProduct({
               ...input,
               productId: target.task.preparedActionRef.workProducts?.slice(-1)[0]?.title === task.workProductDraft.title
@@ -195,6 +206,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
               title: task.workProductDraft.title,
               type: task.workProductDraft.type,
               content: task.workProductDraft.content,
+              ...(linkedPackage ? {
+                workPackageId: linkedPackage.id,
+                deliverableReference: linkedPackage.output || null
+              } : {}),
               evidence: (task.evidence || []).map((item) => ({ description: item.text }))
             });
             break;
@@ -317,11 +332,18 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             if (!latest) return fail('PROFESSIONAL_WORK_PRODUCT_NOT_FOUND');
             commandResult = await this.runWorkProductQualityReview({
               ...input, productId: entity('product_id') || latest.productId,
-              requirements: {
-                acceptanceCriteria: target.task.preparedActionRef.workSystem?.workPackages
-                  ?.flatMap((item) => item.acceptanceChecks || []).slice(0, 40) || [],
-                evidenceRequired: false
-              }
+              requirements: (() => {
+                const product = (target.task.preparedActionRef.workProducts || [])
+                  .filter((item) => item.productId === (entity('product_id') || latest.productId)).slice(-1)[0];
+                const linkedPackage = product?.workPackageId
+                  ? (target.task.preparedActionRef.workSystem?.workPackages || [])
+                    .find((item) => item.id === product.workPackageId)
+                  : null;
+                return {
+                  acceptanceCriteria: linkedPackage?.acceptanceChecks || [],
+                  evidenceRequired: Boolean(linkedPackage?.evidence?.length)
+                };
+              })()
             });
             break;
           }
@@ -542,7 +564,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : updated;
     },
 
-    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], lifecycleStageId = 'execution-support', sourceCommandTaskId = null, now = Date.now() } = {}) {
+    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], lifecycleStageId = 'execution-support', workPackageId = null, deliverableReference = null, sourceCommandTaskId = null, now = Date.now() } = {}) {
       if (typeof productId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(productId) ||
           typeof title !== 'string' || !title.trim() || title.length > 180 ||
           typeof type !== 'string' || !/^[A-Z_]{2,40}$/.test(type) ||
@@ -565,12 +587,28 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           const lifecycleStage = Array.isArray(record.lifecycle?.stages)
             ? record.lifecycle.stages.find((stage) => stage.id === lifecycleStageId) : null;
           if (!lifecycleStage) throw new Error('PROFESSIONAL_WORK_LIFECYCLE_STAGE_NOT_FOUND');
+          const packages = Array.isArray(record.workSystem?.workPackages) ? record.workSystem.workPackages : [];
+          const linkedPackage = workPackageId
+            ? packages.find((item) => item.id === workPackageId) : null;
+          if (workPackageId && !linkedPackage) throw new Error('PROFESSIONAL_WORK_PACKAGE_NOT_FOUND');
+          if (deliverableReference && (!linkedPackage ||
+              String(linkedPackage.output || '').trim().toLocaleLowerCase() !== deliverableReference.trim().toLocaleLowerCase())) {
+            throw new Error('PROFESSIONAL_DELIVERABLE_REFERENCE_MISMATCH');
+          }
           record.workProducts.push({
             productId, version, title: title.trim(), type,
             lifecycleStageId,
+            ...(linkedPackage ? {
+              workPackageId: linkedPackage.id,
+              workPackageInstruction: linkedPackage.instruction,
+              expectedDeliverable: linkedPackage.output || null
+            } : {}),
+            ...(deliverableReference ? { deliverableReference: deliverableReference.trim().slice(0, 300) } : {}),
             content: content.trim(),
             evidence: evidence.map((item) => ({
               description: item.description.trim(),
+              provenance: 'USER_SUPPLIED_STATEMENT',
+              verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
               ...(typeof item.reference === 'string' ? { reference: item.reference.slice(0, 500) } : {})
             })),
             status: 'DRAFT',
