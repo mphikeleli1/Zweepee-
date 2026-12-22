@@ -63,6 +63,32 @@ import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
+function getEncryptedUserVault(env) {
+  if (!env?.DB?.prepare || !env?.MRAI_VAULT_BUCKET?.put || !env?.VAULT_DATA_ENCRYPTION_KEY) return null;
+  return createEncryptedVaultStore({
+    db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
+    encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
+  });
+}
+
+async function readVaultCv(env, ownerId, reference, includeBytes = false) {
+  if (typeof reference !== 'string' || !reference.startsWith('mrai-vault:')) return null;
+  const itemId = reference.slice('mrai-vault:'.length);
+  if (!itemId || itemId.length > 180) return null;
+  const store = getEncryptedUserVault(env);
+  if (!store) return null;
+  if (includeBytes) return store.get(ownerId, itemId);
+  return store.getMetadata(ownerId, itemId);
+}
+
+function encodeBase64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 async function findEmploymentCandidateIdentityId(db, phone) {
   const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
   if (!db?.prepare || !phoneNumber) return null;
@@ -1580,7 +1606,12 @@ const worker = {
               '\\n' + link.toString() + '\nThen send your CV again.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
           }
-          const stored = await saveJobResume(env, greenMessage.media, sender);
+          const cvVaultStore = getEncryptedUserVault(env);
+          if (!cvVaultStore) {
+            await transportAdapter.sendMessage(sender, { text: 'Your encrypted CV Vault is unavailable. I have not saved the CV. Please try again later.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'cv-upload-blocked', reason: 'VAULT_NOT_CONFIGURED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const stored = await saveJobResume(env, greenMessage.media, sender, globalThis.fetch, cvVaultStore);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
               ? 'That document is too large. Please send a file smaller than 10 MB.'
@@ -2763,7 +2794,11 @@ const worker = {
               employmentReply = 'I cannot currently verify a saved CV file in your profile. Your profile and any existing documents have not been changed. If you still have the original CV, you can upload it again.';
             } else {
               let storedCv = null;
-              try { storedCv = await getCvStorage(env)?.get?.(cvKey); } catch {}
+              try {
+                storedCv = cvKey.startsWith('mrai-vault:')
+                  ? await readVaultCv(env, sender, cvKey, false)
+                  : await getCvStorage(env)?.get?.(cvKey);
+              } catch {}
               if (!storedCv) {
                 employmentReply = 'Your profile contains a CV record, but I could not verify that its private file is currently available. I have not sent, replaced or changed anything.';
               } else {
@@ -3054,7 +3089,13 @@ const worker = {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
             const resumeStore = getCvStorage(env);
-            const uploadedCv = pendingKey.startsWith('job-resumes/') ? await resumeStore?.get?.(pendingKey) : null;
+            let uploadedCv = null;
+            if (pendingKey.startsWith('mrai-vault:')) {
+              const privateCv = await readVaultCv(env, sender, pendingKey, true);
+              if (privateCv?.bytes instanceof Uint8Array) uploadedCv = encodeBase64(privateCv.bytes);
+            } else if (pendingKey.startsWith('job-resumes/')) {
+              uploadedCv = await resumeStore?.get?.(pendingKey);
+            }
             if (!uploadedCv || !pending.replacement) {
               employmentReply = 'I could not retrieve the uploaded replacement CV safely. Your existing CV and its approval status are unchanged. Please send *replace my CV* to try again.';
             } else {
