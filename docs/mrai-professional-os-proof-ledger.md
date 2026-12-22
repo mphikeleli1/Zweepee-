@@ -98,3 +98,16 @@ The existing project reminder outbox is not reused for professional work. Its ou
 Voice notes preserve the transcript only; raw audio is not stored by this register. The transcript is marked `NOT_HUMAN_VERIFIED`. A note is never attached to another actor's work record. If the target client or project cannot be matched, no note is saved and a clarification is requested.
 
 **Status: voice-note capture is implemented in source; automated tests have not been run and live WhatsApp end-to-end behavior is not verified.**
+
+
+## Implementation slice: connected external read-only professional tools
+
+| Requirement | Implementation path | Status |
+|---|---|---|
+| Discover actor-connected tools before interpretation | `professionalToolRegistry.list()` → inbound coordinator → `connectedProfessionalTools` | Source connected; not tested. |
+| Invoke external read-only tools from natural-language work commands | `RUN_PROFESSIONAL_TOOL` → registry → external gateway → provider | Source connected; not tested. |
+| Enforce provider connection and server-side authorization | `professionalExternalToolGateway.invoke()` | Existing gate reused; no provider configuration assumed. |
+| Block external write tools from ordinary AI action | Descriptor must be `readOnly=true` and `requiresApproval=false`; otherwise returns an explicit approval-workflow-required result before invocation | Source connected; not tested. |
+| Keep an actor-owned execution trace | `toolRuns` stores provider/tool, provider receipt and authorization receipt, not provider credentials | Source connected; not tested. |
+
+**Limitations:** no external provider is claimed connected merely because the gateway exists. External write actions still need a separate trusted approval workflow. No tests/builds/deployments were run.
