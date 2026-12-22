@@ -221,13 +221,14 @@ test('Core recovery never advances a journey answer already recorded for the inb
     data: {}
   };
   let advances = 0;
+  let reconciliations = 0;
   let completed = 0;
   const adapter = {
     capabilityId: 'commerce.food',
     supportedIntents: ['FOOD_GROCERY_ORDER'],
     async start() { return { ok: true }; },
     async advance() { advances += 1; return { ok: true, outcome: 'MUST_NOT_ADVANCE' }; },
-    async reconcile() { return { ok: true }; }
+    async reconcile() { reconciliations += 1; return { ok: true, outcome: 'TASK_STATE_RECONCILED' }; }
   };
   const db = {
     prepare(sql) {
@@ -270,7 +271,8 @@ test('Core recovery never advances a journey answer already recorded for the inb
     message: 'yes', eventTimestamp: 1000
   });
   assert.equal(result.ok, true);
-  assert.equal(result.outcome, 'INBOUND_EVENT_ANSWER_ALREADY_APPLIED');
+  assert.equal(result.outcome, 'INBOUND_EVENT_ACTIVE_ANSWER_RECONCILED');
   assert.equal(advances, 0);
+  assert.equal(reconciliations, 1);
   assert.equal(completed, 1);
 });
