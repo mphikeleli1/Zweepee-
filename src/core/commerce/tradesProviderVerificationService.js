@@ -31,7 +31,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       try {
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,credential_claims_json,profile_version,created_at,updated_at
+            experience_json,credential_claims_json,authority_credentials_json,profile_version,created_at,updated_at
           FROM core_trades_providers WHERE verification_status='PENDING_REVIEW' AND public_listing_consent=1
           ORDER BY created_at ASC LIMIT ?
         `).bind(limit).all();
@@ -41,6 +41,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
           serviceAreas: JSON.parse(row.service_areas_json),
           experience: JSON.parse(row.experience_json),
           credentialClaims: JSON.parse(row.credential_claims_json),
+          authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
           profileVersion: row.profile_version, submittedAt: row.created_at, updatedAt: row.updated_at
         })) };
       } catch (_) { return fail('TRADES_VERIFICATION_QUEUE_UNAVAILABLE'); }
@@ -72,7 +73,7 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       try {
         row = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,credential_claims_json,public_listing_consent,profile_version,verification_status
+            experience_json,credential_claims_json,authority_credentials_json,public_listing_consent,profile_version,verification_status
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
       } catch (_) { return fail('TRADES_VERIFICATION_PROFILE_LOOKUP_FAILED'); }
@@ -88,7 +89,8 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
             providerActorId, profileVersion: expectedProfileVersion,
             businessName: row.business_name, trade: row.trade,
             specialisations: JSON.parse(row.specialisations_json),
-            credentialClaims: JSON.parse(row.credential_claims_json)
+            credentialClaims: JSON.parse(row.credential_claims_json),
+            authorityCredentials: JSON.parse(row.authority_credentials_json || '[]')
           });
         } catch (_) { return fail('TRADES_CREDENTIAL_VERIFICATION_UNAVAILABLE'); }
         if (!record(credential) || credential.verified !== true ||
