@@ -587,3 +587,16 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 - No tests/builds were run; no migration or deployment occurred.
 
 **Status: source correction committed; scheduled delivery remains unverified in the deployed environment.**
+
+## Implementation correction: current professional/client journey wiring
+
+Earlier entries in this ledger describe intermediate stages before the latest source wiring. The current branch now contains these additional paths:
+
+- Natural-language profile creation and explicit profile activation are in the existing `WORK_ASSISTANT` interpretation/action path and use the default actor-owned Core D1 profile store.
+- Client invitations are sent through the authenticated WhatsApp bridge. Acceptance/decline is bound to the exact inbound provider event and invited phone; acceptance synchronises consent before room access is issued.
+- Client-to-professional messages and appointment requests use the shared AI interpretation gate, resolve exactly one active engagement, check the stored member role, and persist the request in the professional work record. Appointment requests are not calendar bookings.
+- Client document submissions use the existing encrypted professional Vault, require an active engagement and `UPLOAD_DOCUMENTS` permission, verify the saved Vault metadata, and record the exact document reference in the client-document register. Failed attachment attempts remove the unlinked upload.
+- Professional replies, client-visible shared items, document sharing, decision acknowledgements and shared-room invitations have source paths in the existing professional adapter/bridge.
+- Shared Engagement Room remains a read-only browser projection of deliberately shared items, with short-lived member-bound sessions and revocation checks.
+
+**Important:** this corrects the source inventory only. The Core profile migration and Worker migrations 0087–0092 are still source files, not evidence of applied database schema. No tests/builds have been run, and no production deployment or provider configuration has been verified. Appointment booking, external document delivery, and other provider-backed actions remain subject to their actual connection and approval gates.
