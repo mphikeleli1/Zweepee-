@@ -128,7 +128,16 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
         fileName, contentType, category, size: bytes.length,
         createdAt: now(), updatedAt: now(),
         ...(typeof input.description === 'string' && input.description.trim()
-          ? { description: input.description.trim().slice(0, 240) } : {})
+          ? { description: input.description.trim().slice(0, 240) } : {}),
+        ...(input.custody && typeof input.custody === 'object' && !Array.isArray(input.custody) &&
+            typeof input.custody.purpose === 'string' && input.custody.purpose.trim().length <= 96 &&
+            typeof input.custody.consentId === 'string' && input.custody.consentId.trim().length <= 180
+          ? { custody: {
+              purpose: input.custody.purpose.trim(),
+              consentId: input.custody.consentId.trim(),
+              workflowRef: typeof input.custody.workflowRef === 'string' ? input.custody.workflowRef.trim().slice(0, 180) : null,
+              provider: typeof input.custody.provider === 'string' ? input.custody.provider.trim().slice(0, 32) : null
+            } } : {})
       };
       const encryptedObject = await encryptBytes(bytes, key, aad(owner, itemId, 'file'));
       const metadataCiphertext = await encryptMetadata(metadata, key, owner, itemId);
