@@ -108,3 +108,15 @@ A fresh source trace of the current branch confirms the typed Core coordinator i
 
 This is an adapter-coverage inventory, not permission to cut over. The existing Worker media handlers remain authoritative until each behavior has a deterministic Core adapter with equivalent identity, consent, ownership, storage, validation and recovery protections. Do not flatten media into text, copy provider download URLs into Core records, or duplicate the existing handlers. The next implementation step is to extract reusable, provider-neutral handler contracts around the existing Worker processing functions, then register them only when both handling and reconciliation are implemented.
 
+## Existing document and image route boundaries — 23 December 2026
+
+A source trace of the live Worker handlers confirms that these are not generic media processors that can safely be registered as Core modality adapters yet:
+
+- **Secure client documents:** the existing route verifies an active professional-client relationship, resolves the unique engagement, and authorizes the document action before proceeding. It is a special Worker route, not a general document intake adapter. The bridge is currently constructed with empty `modalityAdapters`; it does not route the document through the typed coordinator.
+- **Candidate CV uploads:** existing handling depends on the employment onboarding state, private CV storage, PDF signature validation, candidate identity registration and a pending-review status. Reusing it requires preserving that exact state and owner boundary; a generic DOCUMENT adapter cannot simply save a media reference.
+- **Restaurant menu images:** `extractRestaurantMenuFromImage` downloads only from trusted Green-API hosts, enforces MIME and 5 MB limits, uses the configured vision model, and produces an unconfirmed text draft only during the active menu-items step. It is not a general image understanding or publishing capability.
+- **Other images/documents:** the transport parser currently reduces several media events to descriptive text for the legacy chat path. That description is not an opaque durable media reference and must not be mistaken for a Core media payload.
+
+Therefore no DOCUMENT or IMAGE adapter is registered. The safe next extraction boundary is the **media custody contract**: authenticated provider event identity, bounded download and MIME validation, private object storage, opaque object reference, owner/consent binding, and a deterministic reconciliation receipt. Existing domain workflows (client engagement, candidate CV, restaurant menu) must remain separate consumers of that shared custody contract. This avoids duplicating downloads/storage and prevents a generic media adapter from bypassing each workflow's approval rules.
+
+No media is being copied, persisted, shared or reinterpreted by this documentation change. Legacy routes remain unchanged pending explicit Core cutover.
