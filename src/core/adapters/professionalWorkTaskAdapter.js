@@ -523,6 +523,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               successCriteria: entity('success_criteria')
             });
             break;
+          case 'RECORD_FINANCIAL_ENTRY':
+            commandResult = await this.recordFinancialEntry({
+              ...input, entryId: makeId('finance'),
+              entryType: (entity('finance_type') || '').toUpperCase(),
+              description: entity('description') || entity('title'),
+              amount: entity('amount'),
+              currency: entity('currency') || 'ZAR',
+              category: entity('category'),
+              period: entity('allocation_period') || entity('date'),
+              projectReference: entity('project_name') || null,
+              counterparty: entity('counterparty') || null,
+              reference: entity('transaction_reference') || null,
+              notes: entity('notes') || null
+            });
+            break;
           case 'RECORD_RESOURCE':
             commandResult = await this.recordResource({
               ...input, resourceId: makeId('resource'),
@@ -1175,6 +1190,33 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           planningStatus: 'ESTIMATES_AND_AVAILABILITY_NOT_VERIFIED',
           approvalsRequired: true, approvalStatus: 'NOT_APPROVED',
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
+    },
+
+    async recordFinancialEntry({ actorId, taskId, expectedVersion, entryId, entryType,
+      description, amount, currency = 'ZAR', category = null, period = null,
+      projectReference = null, counterparty = null, reference = null, notes = null, now = Date.now() } = {}) {
+      const value = typeof amount === 'number' ? amount : Number(amount);
+      const types = ['BUDGET', 'ACTUAL', 'COMMITMENT', 'FORECAST'];
+      const validOptional = (item, max) => item == null || (typeof item === 'string' && item.trim().length > 0 && item.length <= max);
+      if (typeof entryId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(entryId) ||
+          !types.includes(entryType) || typeof description !== 'string' || !description.trim() || description.length > 240 ||
+          amount == null || amount === '' || !Number.isFinite(value) || value < 0 ||
+          typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency) ||
+          !validOptional(category, 120) || !validOptional(period, 80) ||
+          !validOptional(projectReference, 180) || !validOptional(counterparty, 180) ||
+          !validOptional(reference, 180) || !validOptional(notes, 2000)) {
+        return fail('PROFESSIONAL_FINANCIAL_ENTRY_INVALID');
+      }
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'financialEntries',
+        entry: { entryId, entryType, description: description.trim(), amount: value,
+          currency: currency.toUpperCase(), category: category?.trim() || null,
+          period: period?.trim() || null, projectReference: projectReference?.trim() || null,
+          counterparty: counterparty?.trim() || null, reference: reference?.trim() || null,
+          notes: notes?.trim() || null, recordedAt: now,
+          provenance: 'USER_RECORDED_FINANCIAL_INPUT',
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+          transactionStatus: entryType === 'COMMITMENT' ? 'UNCONFIRMED_COMMITMENT' :
+            entryType === 'ACTUAL' ? 'USER_REPORTED_ACTUAL' : 'PLANNING_INPUT' }, now });
     },
 
     async recordResource({ actorId, taskId, expectedVersion, resourceId, name, resourceType = 'OTHER',
