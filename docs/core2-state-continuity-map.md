@@ -167,3 +167,8 @@ This is staged code, not a live integration. The old same-database handover stor
 
 
 Contract tests have been added in `tests/cross-database-legacy-handover.test.js` for mandatory database/fence dependencies, stale-fence rejection, invalid-proof rejection before writes, and missing-intent recovery. These tests have not been executed. The coordinator also rejects Core journey records containing any legacy checkpoint field identified by the continuity plan; domain-owned legacy values are not copied into Core.
+
+
+### Ownership-fence schema dependency
+
+Schema reconciliation found that migration `0079_legacy_journey_ownership_fence.sql` allowed only `LEGACY` and `CORE`, while the cross-database protocol needs `TRANSFER_PENDING` to stop legacy writers between Worker intent creation and Core commit. Migration `0086_legacy_journey_transfer_pending_owner.sql` rebuilds the checkpoint table with the three-state constraint while preserving all existing rows and recreating its indexes. The Worker-side handover intent table is created by `0085_core_v2_cross_db_handover_intents.sql`; therefore the sorted Worker migration sequence applies 0085 before 0086. Neither migration has been applied. The coordinator remains staged and must not be wired until the complete migration replay and failure/recovery tests pass.
