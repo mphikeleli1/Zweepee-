@@ -1,4 +1,5 @@
 import { brandWhatsAppText } from './branding.js';
+import { enforceUserFacingLanguage } from '../core/communication/userFacingLanguagePolicy.js';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const GREEN_API_SEND_TIMEOUT_MS = 7000;
@@ -127,9 +128,10 @@ export class WhatsAppTransportAdapter {
   }
 
   async sendMessage(toPhoneNumber, messagePayload) {
-    const text = typeof messagePayload === 'string'
+    const renderedText = typeof messagePayload === 'string'
       ? brandWhatsAppText(messagePayload)
       : this.renderText(messagePayload);
+    const text = enforceUserFacingLanguage(renderedText);
 
     if (this.providerType === 'GREEN_API') {
       if (typeof messagePayload?.imageUrl === 'string' && messagePayload.imageUrl) {
