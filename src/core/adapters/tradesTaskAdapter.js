@@ -476,9 +476,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               return { ok: false, code: 'TRADES_CREW_SCHEDULE_TIME_INVALID',
                 message: 'The shift must be in the future, end after it starts, and be no longer than 12 hours. Nothing has been scheduled.' };
             }
-            const startIso = new Date(startMs).toISOString().replace('Z', '+02:00');
-            const endIso = new Date(endMs).toISOString().replace('Z', '+02:00');
-            const period = startIso + '/' + endIso;
+            const period = workDate + 'T' + startTime + ':00+02:00/' + workDate + 'T' + endTime + ':00+02:00';
             const member = matchingAssignments[0];
             const scheduledShifts = (work.task.preparedActionRef.resources || []).filter((item) =>
               item.resourceId && String(item.resourceId).startsWith('trades-shift-') &&
