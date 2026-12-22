@@ -478,3 +478,11 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - Team member listing, phone decryption for delivery, individual member revocation, room-grant revocation and room-session revocation are all scoped to the exact workstream as well as client and engagement.
 - Client message inbox writes use a stable digest of provider + inbound message ID as their interaction ID, preventing duplicate entries if the same provider event is retried.
 - This is source-level hardening; no tests/builds run and no migrations applied.
+
+## Implementation slice: traceable invoice draft from recorded billable time
+
+- Added `PREPARE_INVOICE_DRAFT` to the professional WORK_ASSISTANT action contract.
+- It requires one exact client and engagement, calculates only from recorded TIME_ENTRY activities explicitly marked BILLABLE, requires each entry's stated hourly rate and one consistent currency, and excludes activity IDs already linked to an invoice draft.
+- The resulting invoice remains `DRAFT_NOT_ISSUED`, stores its source activity IDs, excludes expenses unless separately addressed, and does not calculate tax, send/issue an invoice, confirm payment or claim a balance.
+- Missing rates, mixed currencies, no billable entries or already-invoiced time trigger clarification with no invoice write.
+- Source only: no tests/builds, merge or deployment.
