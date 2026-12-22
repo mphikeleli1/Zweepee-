@@ -146,6 +146,7 @@ export async function collectCore2ArchitectureAudit() {
     core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
     coreBridgeFactoryImportedByWorker: /from ['\"]\.\/core\/transport\/workerCoreBridgeFactory\.js['\"]/.test(worker),
     coreBridgeFactoryImportsRuntime: /from ['\"]\.\.\/runtime\.js['\"]/.test(coreBridgeFactory),
+    coreRuntimeRequiresD1IsolationAttestation: coreRuntime.includes("env?.CORE_DB_ISOLATION_CONFIRMED !== 'true'"),
     coreBridgeFactoryInstantiatesRuntime: coreBridgeFactory.includes('createCoreV2Runtime({'),
     coreBridgeFactoryImportsWhatsAppBridge: /from ['\"]\.\/whatsappCoreBridge\.js['\"]/.test(coreBridgeFactory),
     whatsappBridgeCallsCoreCoordinator: coreWhatsAppBridge.includes('runtime.coordinateInboundEnvelope({'),
