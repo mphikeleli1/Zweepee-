@@ -107,9 +107,9 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
             WHERE invitation_hash=? AND phone_hash=? AND status='PENDING' AND expires_at>?`)
             .bind(at,provider,messageId,invitationHash,phoneHash,at),
           db.prepare(`INSERT INTO mrai_professional_client_whatsapp_links
-            (actor_id,client_ref,engagement_id,phone_hash,consent_version,consented_at,
+            (actor_id,client_ref,engagement_id,work_task_id,phone_hash,consent_version,consented_at,
              provider,inbound_message_id,status,revoked_at)
-            SELECT actor_id,client_ref,engagement_id,phone_hash,consent_version,?,
+            SELECT actor_id,client_ref,engagement_id,work_task_id,phone_hash,consent_version,?,
               ?,?,'ACTIVE',NULL
             FROM mrai_professional_client_whatsapp_invitations
             WHERE invitation_hash=? AND status='ACCEPTED'
@@ -124,13 +124,13 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
             Number(results?.[1]?.meta?.changes || 0) !== 1) {
           return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
         }
-        const row = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version
+        const row = await db.prepare(`SELECT actor_id,work_task_id,client_ref,engagement_id,consent_version
           FROM mrai_professional_client_whatsapp_invitations
           WHERE invitation_hash=? AND status='ACCEPTED' AND provider=? AND inbound_message_id=? LIMIT 1`)
           .bind(invitationHash,provider,messageId).first();
         if (!row) return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
         return { ok:true,status:'ACCEPTED',linked:true,actorId:row.actor_id,
-          clientRef:row.client_ref,engagementId:row.engagement_id,consentedAt:at };
+          workTaskId:row.work_task_id,clientRef:row.client_ref,engagementId:row.engagement_id,consentedAt:at };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_RESPONSE_UNAVAILABLE', retrySafe:true };
       }
@@ -151,7 +151,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           .bind(provider,messageId,processingToken,phone).first();
         if (!event) return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_SENDER_NOT_VERIFIED' };
         const phoneHash = await hmacPhone(phoneHashSecret, phone);
-        const result = await db.prepare(`SELECT actor_id,client_ref,engagement_id,consent_version,
+        const result = await db.prepare(`SELECT actor_id,work_task_id,client_ref,engagement_id,consent_version,
             consented_at,provider,inbound_message_id
           FROM mrai_professional_client_whatsapp_links
           WHERE phone_hash=? AND status='ACTIVE' AND provider=?
