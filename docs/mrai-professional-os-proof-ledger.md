@@ -559,3 +559,10 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 - Added `REPLY_TO_CLIENT` as an explicit professional action. It requires one consented client/engagement and exact message content. Default audience is one unique CLIENT_LEAD (or the only active member); the whole team is contacted only when explicitly requested.
 - The authenticated bridge sends through the professional's current WhatsApp provider only when each member's stored provider matches, checks sender ownership before each send, and records each recipient outcome in the client interaction register. Failed/uncertain sends are not automatically retried.
 - This creates a real outbound WhatsApp reply path, not merely a room update. Provider delivery and audit persistence still need runtime verification.
+
+## Implementation slice: client invitation delivery
+
+- The professional `INVITE_CLIENT_MEMBER` action now delivers the one-time invitation token to the exact client phone through the professional's authenticated WhatsApp provider. The client must explicitly reply `ACCEPT <token>` or `DECLINE <token>`; access is not granted before acceptance.
+- If provider delivery is not confirmed, the pending invitation is revoked and the bridge returns an uncertain-delivery result. The raw token is not returned to the professional's workspace.
+- Role names are normalized from ordinary language (client lead, contributor, viewer, decision maker); unspecified roles default to least-privileged CONTRIBUTOR.
+- Source only; no live WhatsApp delivery verification or tests.
