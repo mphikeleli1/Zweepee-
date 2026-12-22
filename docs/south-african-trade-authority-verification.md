@@ -91,3 +91,12 @@ The shared interpretation gate now has distinct canonical intents for a provider
 - **Update availability:** the provider chooses available, limited or unavailable. This changes only the provider's declared availability; it is not a live confirmation of appointment capacity.
 - Invalid answers do not change provider state. Completed journeys have a recovery path if task-state persistence is interrupted.
 - The customer discovery query still returns only providers whose independent verification is current, whose public-listing consent is active and whose declared availability is available or limited.
+
+
+## Provider-owned verification status
+
+A provider can ask for the status of their own registration through the shared WhatsApp interpretation and trades capability. The response reads only the profile linked to the authenticated actor and the latest verification-audit decision.
+
+The response distinguishes: no decision recorded yet, more evidence requested, currently verified, verification expired/reverification required, and not approved. It also reports the provider's public-listing consent, declared availability and whether the profile currently meets the stored discovery conditions. It does not expose reviewer identities, private review notes, evidence references, or another provider's information.
+
+A pending profile is described as having no independent decision recorded; the message does not imply that a reviewer is actively working on it. mrAI reports the status held in its records and does not itself certify a trade or qualification.
