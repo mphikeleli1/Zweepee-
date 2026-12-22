@@ -305,7 +305,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             : 'I received that answer, but this journey has already moved on. Please tell me what you would like to do next.'
         };
       }
-      const adapter = journeyAdapters[journey.capability];
+      const adapter = activeJourneyAdapters?.[journey.capability];
       if (!adapter) return { ok: false, code: 'INBOUND_EVENT_ANSWER_ADAPTER_UNAVAILABLE' };
       let advanced;
       if (journey.status === 'COMPLETED' && journey.data?.candidateProfileSaved !== true &&
