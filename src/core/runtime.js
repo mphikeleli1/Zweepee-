@@ -54,7 +54,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -225,7 +225,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, professionalToolRegistry, searchProfessionalResearch,
     professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer,
-    professionalClientIntakeTokenStore
+    professionalClientIntakeTokenStore, professionalClientWhatsAppIdentityStore
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
@@ -1085,6 +1085,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     requestProfessionalChange(input) {
       return professionalWork.recordChangeRequest(input);
+    },
+    issueProfessionalClientWhatsAppInvitation(input) {
+      return professionalWork.issueClientWhatsAppInvitation(input);
     },
     issueProfessionalClientIntakeToken(input) {
       return professionalWork.issueClientIntakeToken(input);
