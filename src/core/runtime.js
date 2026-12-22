@@ -269,6 +269,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
+    'commerce.trades': trades,
     'services.sa_administration': saServicePreparation,
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
