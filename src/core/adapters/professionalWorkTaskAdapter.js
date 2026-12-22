@@ -2835,7 +2835,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         return fail('PROFESSIONAL_CLIENT_DOCUMENT_SUBMISSION_INVALID');
       }
       if (!professionalVaultStore || typeof professionalVaultStore.getMetadata !== 'function') return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_NOT_CONFIGURED');
-      const metadata = await professionalVaultStore.getMetadata(actorId,vaultItemId);
+      let metadata;
+      try { metadata = await professionalVaultStore.getMetadata(actorId,vaultItemId); }
+      catch (_) { return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_LOOKUP_UNAVAILABLE', { retrySafe:true }); }
       if (!metadata || metadata.fileName !== fileName || metadata.contentType !== contentType || metadata.size !== size) {
         return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_ITEM_MISMATCH');
       }
