@@ -227,7 +227,9 @@ export function createPublicClickCollectTaskAdapter({
       if (intent === 'FOOD_GROCERY_ORDER') {
         if (!commerceDb || typeof commerceDb.prepare !== 'function') return fail('FOOD_MENU_DATABASE_NOT_CONNECTED', { retrySafe: true });
         const matches = await menus.search(item);
-        const eligible = matches.filter((entry) =>\n          (!merchant || merchant.toLowerCase() === 'any nearby' || String(entry.storeName || '').toLowerCase().includes(merchant.toLowerCase())) &&\n          merchantLocationMatchesAddress(area, entry.pickupAddress));
+        const eligible = matches.filter((entry) =>
+          (!merchant || merchant.toLowerCase() === 'any nearby' || String(entry.storeName || '').toLowerCase().includes(merchant.toLowerCase())) &&
+          merchantLocationMatchesAddress(area, entry.pickupAddress));
         const distinct = eligible.filter((entry,index,all) => all.findIndex(other => other.id === entry.id) === index);
         if (distinct.length !== 1) return fail(distinct.length ? 'FOOD_ITEM_MATCH_NEEDS_SELECTION' : 'NO_CURRENT_OWNER_CONFIRMED_MENU_MATCH', { retrySafe: true, candidates: distinct.slice(0,8).map((entry,index)=>({id:String(index+1),itemId:entry.id,itemName:entry.name,merchant:entry.storeName,priceCents:entry.priceCents})) });
         const entry = distinct[0];
