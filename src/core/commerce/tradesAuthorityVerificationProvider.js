@@ -53,10 +53,10 @@ export function createTradesAuthorityVerificationProvider({
 
     async verifyTradesProviderCredentials(input) {
       if (!configured) return fail('TRADES_TRUST_PROVIDERS_NOT_CONFIGURED');
-      const { providerActorId, profileVersion, businessName, trade, specialisations = [], credentialClaims = [] } = input || {};
+      const { providerActorId, profileVersion, businessName, trade, specialisations = [], credentialClaims = [], authorityCredentials = [] } = input || {};
       if (!clean(providerActorId, 128) || !Number.isSafeInteger(profileVersion) || profileVersion < 1 ||
           !clean(businessName, 200) || !clean(trade, 120) || !Array.isArray(specialisations) ||
-          !Array.isArray(credentialClaims)) return fail('TRADES_VERIFICATION_INPUT_INVALID');
+          !Array.isArray(credentialClaims) || !Array.isArray(authorityCredentials)) return fail('TRADES_VERIFICATION_INPUT_INVALID');
 
       const authority = resolveSouthAfricanTradeAuthority(trade);
       if (!authority.supported) return fail(authority.code, { trade });
@@ -107,6 +107,7 @@ export function createTradesAuthorityVerificationProvider({
           trade,
           specialisations,
           credentialClaims,
+          authorityCredentials,
           authority: authority.authority
         });
       } catch (_) {
