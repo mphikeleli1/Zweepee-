@@ -34,12 +34,13 @@ export function createWhatsAppCoreBridge({ runtime, assertWriteOwnership } = {})
       correlationId = null,
       validatedInterpretation = null,
       workerClaimToken = null,
+      authenticatedRecipientPhone = null,
       now
     } = {}) {
       const built = createWhatsAppCoreInboundEnvelope({
         provider, eventId, actorId, receivedAt,
         messageText, buttonPayload, location, mediaRef,
-        mediaKind, mimeType, fileName, durationSeconds, correlationId
+        mediaKind, mimeType, fileName, durationSeconds, correlationId, authenticatedRecipientPhone
       });
       if (!built.ok) return built;
 
