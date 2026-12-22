@@ -278,8 +278,8 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       const wantedSpecialisation = clean(specialisation, 160).toLocaleLowerCase();
       const wantedLocation = clean(location, 120);
       const normaliseArea = (value) => clean(value, 120).toLocaleLowerCase()
-        .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+        .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
       // A customer may provide a suburb and its parent town/city, e.g. "Sandton, Johannesburg".
       // Match only declared area names/components; never infer a radius or neighbouring suburb.
       const requestedAreas = wantedLocation.split(',').map(normaliseArea).filter(Boolean);
