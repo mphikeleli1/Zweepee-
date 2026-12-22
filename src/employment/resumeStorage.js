@@ -370,11 +370,11 @@ async function digestHex(value) {
  * Stores a user-sent CV privately in the existing Cloudflare KV namespace.
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
-export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
+export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch, vaultStore = null) {
   const ownerId = String(waId || '').trim();
   if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
   const store = env?.RESUMES_KV;
-  if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
+  if (!vaultStore?.put && !store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
   if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
 
@@ -413,17 +413,28 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       return { success: false, status: 'RESUME_FILE_INVALID' };
     }
 
-    const ownerHash = await digestHex(ownerId);
-    const key = `job-resumes/${ownerHash}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
     const contentType = extension === 'pdf' ? 'application/pdf'
       : extension === 'doc' ? 'application/msword'
         : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    let binary = '';
-    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    let key;
+    if (vaultStore?.put) {
+      const saved = await vaultStore.put(ownerId, {
+        fileName, contentType, category: 'OTHER', bytes,
+        description: 'Candidate CV uploaded through WhatsApp'
+      });
+      if (!saved?.ok || !saved.item?.itemId) {
+        return { success: false, status: saved?.code || 'RESUME_VAULT_STORAGE_FAILED' };
+      }
+      key = 'mrai-vault:' + saved.item.itemId;
+    } else {
+      const ownerHash = await digestHex(ownerId);
+      key = `job-resumes/${ownerHash}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+      let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      }
+      await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
     }
-    // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
-    await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
     let extractedText = '';
     let extractionMethod = 'none';
     if (extension === 'pdf') {
