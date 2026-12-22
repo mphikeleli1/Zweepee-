@@ -94,6 +94,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       const action = task.workAction || 'START_WORK';
       const context = professionalWorkContext?.ok === true && isRecord(professionalWorkContext.context)
         ? professionalWorkContext.context : (professionalWorkContext || {});
+      if (action === 'CAPTURE_VOICE_NOTE' && context.inputModality !== 'VOICE_TRANSCRIPT') {
+        return fail('PROFESSIONAL_VOICE_NOTE_REQUIRES_VOICE_INPUT');
+      }
       const saveClarification = async (question) => {
         const saved = await transitionTask(taskStore, {
           actorId, taskId: task.taskId, expectedVersion: found.task.version,
@@ -628,6 +631,24 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               notes: entity('notes') || null
             });
             break;
+          case 'CAPTURE_VOICE_NOTE': {
+            const clientReference = entity('client_reference');
+            const projectReference = entity('project_name');
+            commandResult = await this.recordVoiceNote({
+              ...input, noteId: makeId('voice-note'),
+              transcript: entity('content') || task.evidence?.map((item) => item.text).join(' '),
+              clientReference, projectReference
+            });
+            if (commandResult.code === 'PROFESSIONAL_VOICE_NOTE_CLIENT_REFERENCE_NOT_FOUND') {
+              return saveClarification('I heard a note for client "' + clientReference +
+                '", but cannot match that to a saved client. Which saved client should I attach it to?');
+            }
+            if (commandResult.code === 'PROFESSIONAL_VOICE_NOTE_PROJECT_REFERENCE_NOT_FOUND') {
+              return saveClarification('I heard a note for project "' + projectReference +
+                '", but cannot match that to a saved project. Which saved project should I attach it to?');
+            }
+            break;
+          }
           case 'RECORD_CLIENT_INTERACTION':
             commandResult = await this.recordClientInteraction({
               ...input, interactionId: makeId('interaction'),
