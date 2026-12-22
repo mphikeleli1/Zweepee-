@@ -1126,7 +1126,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     confirmProfessionalClientWhatsAppConsent(input) {
       return professionalWork.confirmClientWhatsAppConsent(input);
     },
-    recordProfessionalClientMemberMessage(input) {\n      return professionalWork.recordClientMessageFromMember(input);\n    },\n    shareProfessionalClientItem(input) {
+    recordProfessionalClientDocumentSubmission(input) {\n      return professionalWork.recordClientDocumentSubmission(input);\n    },\n    recordProfessionalClientMemberMessage(input) {\n      return professionalWork.recordClientMessageFromMember(input);\n    },\n    shareProfessionalClientItem(input) {
       return professionalWork.shareClientItem(input);
     },
     getProfessionalClientWorkspace(input) {
