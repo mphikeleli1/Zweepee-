@@ -56,7 +56,7 @@ const merchantIdentityMatches = (requested, observed) => {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-    .split(/\s+)/
+    .split(/\s+/)
     .filter(Boolean);
   const requestedTokens = [...new Set(tokens(requested))];
   const observedTokens = new Set(tokens(observed));
