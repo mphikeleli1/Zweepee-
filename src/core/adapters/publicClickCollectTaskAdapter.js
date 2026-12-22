@@ -318,11 +318,33 @@ export function createPublicClickCollectTaskAdapter({
       const found = await getJourney(journeyStore, actorId, journeyId);
       if (!found.ok) return found;
       const journey = found.journey;
-      if (journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER ||
-          journey.status !== 'COMPLETED' || !journey.data?.discovery) {
+      if (journey.capability !== capabilityId || journey.data?.adapter !== ADAPTER) {
         return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
       }
       const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      if (journey.status === 'ACTIVE') {
+        const question = journey.currentQuestion;
+        if (!question) return fail('CLICK_COLLECT_ACTIVE_QUESTION_MISSING', { retrySafe: true });
+        if (taskResult.task.status === 'WAITING_FOR_USER_INPUT' &&
+            taskResult.task.pendingQuestion?.questionId === question.questionId &&
+            taskResult.task.pendingQuestion?.text === question.text) {
+          return { ok: true, outcome: 'CLICK_COLLECT_TASK_STATE_ALREADY_SYNCED', task: taskResult.task, replay: true };
+        }
+        if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(taskResult.task.status)) {
+          return fail('CLICK_COLLECT_TASK_RECONCILIATION_STATE_CONFLICT');
+        }
+        const synced = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+        }, now);
+        return synced.ok
+          ? { ok: true, outcome: 'CLICK_COLLECT_TASK_STATE_RECONCILED', task: synced.task }
+          : fail('CLICK_COLLECT_CLARIFICATION_STATE_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      if (journey.status !== 'COMPLETED' || !journey.data?.discovery) {
+        return fail('CLICK_COLLECT_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
       if (!taskResult.ok) return taskResult;
       if (taskResult.task.status === 'PREPARED') {
         return { ok: true, outcome: 'MERCHANT_DISCOVERY_ALREADY_PREPARED', task: taskResult.task, replay: true };
