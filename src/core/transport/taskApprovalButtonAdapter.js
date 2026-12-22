@@ -51,6 +51,16 @@ export function createTaskApprovalButtonAdapter({
     return { ok: true, approval, task };
   }
 
+  function deliveryContext(envelope) {
+    if (!envelope || !['GREEN_API', 'META_WEBHOOK'].includes(envelope.provider) ||
+        typeof envelope.eventId !== 'string' || !/^\\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) return null;
+    return {
+      provider: envelope.provider,
+      inboundEventId: envelope.eventId,
+      recipient: envelope.authenticatedRecipientPhone
+    };
+  }
+
   async function reconcile(input = {}) {
     const resolved = await resolve({ actorId: input.actorId, buttonId: input.envelope?.content?.buttonId });
     if (!resolved.ok) return resolved;
@@ -60,12 +70,13 @@ export function createTaskApprovalButtonAdapter({
       return { ok: true, outcome: 'APPROVAL_NO_LONGER_ACTIONABLE', taskId: task.taskId };
     }
     if (task.status === 'EXECUTING' || task.status === 'UNCERTAIN') {
-      const result = await recoverTaskAction({ actorId: input.actorId, taskId: task.taskId, now: input.now });
+      const result = await recoverTaskAction({ actorId: input.actorId, taskId: task.taskId, now: input.now, deliveryContext: deliveryContext(input.envelope) });
       return result?.retrySafe ? { ...result, retrySafe: true } : result;
     }
     if (task.status === 'AWAITING_APPROVAL' && ['PENDING', 'CONSUMED'].includes(approval.status)) {
       const result = await executeTaskAction({
-        actorId: input.actorId, taskId: task.taskId, approvalId: approval.approvalId, now: input.now
+        actorId: input.actorId, taskId: task.taskId, approvalId: approval.approvalId, now: input.now,
+        deliveryContext: deliveryContext(input.envelope)
       });
       return result?.retrySafe ? { ...result, retrySafe: true } : result;
     }
