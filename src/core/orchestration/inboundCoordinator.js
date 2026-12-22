@@ -14,6 +14,7 @@ import { isValidatedInterpretationForMessage } from '../interpretation/validator
 import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
+import { buildProfessionalOperatingDashboard } from '../profession/professionalWorkOperations.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
@@ -221,6 +222,7 @@ async function coordinateClaimedInboundMessage({
             !['APPROVED', 'COMPLETED'].includes(part.status)
           )?.instruction || null,
           operatingBrief: item.preparedActionRef.operatingBrief || null,
+          operatingDashboard: buildProfessionalOperatingDashboard(item.preparedActionRef),
           workProducts: (item.preparedActionRef.workProducts || []).slice(-8).map((product) => ({
             productId: product.productId, version: product.version,
             title: product.title, type: product.type, status: product.status
