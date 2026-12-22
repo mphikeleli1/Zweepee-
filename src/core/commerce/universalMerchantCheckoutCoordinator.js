@@ -43,8 +43,8 @@ export function createUniversalMerchantCheckoutCoordinator({
     }
     if (order.lifecycle_status !== 'MERCHANT_PENDING' ||
         !['SUBMISSION_PENDING', 'ACCEPTED'].includes(order.merchant_status)) {
-      if (order.lifecycle_status === 'READY_FOR_COURIER' && order.merchant_status === 'ACCEPTED') {
-        return { ok: true, outcome: 'MERCHANT_ORDER_ALREADY_ACCEPTED', orderId };
+      if ((order.lifecycle_status === 'READY_FOR_COURIER' || order.lifecycle_status === 'READY_FOR_COLLECTION') && order.merchant_status === 'ACCEPTED') {
+        return { ok: true, outcome: order.fulfilment_method === 'CLICK_AND_COLLECT' ? 'MERCHANT_ORDER_READY_FOR_COLLECTION' : 'MERCHANT_ORDER_ALREADY_ACCEPTED', orderId };
       }
       return fail('MERCHANT_ORDER_NOT_READY_FOR_SUBMISSION');
     }
@@ -90,9 +90,10 @@ export function createUniversalMerchantCheckoutCoordinator({
     }
     try { await assertWriteOwnership?.(); }
     catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
+    const isCollection = order.fulfilment_method === 'CLICK_AND_COLLECT';
     const accepted = await orderStore.transition({
       actorId, orderId, expectedVersion: order.version,
-      fromStatus: 'MERCHANT_PENDING', toStatus: 'READY_FOR_COURIER',
+      fromStatus: 'MERCHANT_PENDING', toStatus: isCollection ? 'READY_FOR_COLLECTION' : 'READY_FOR_COURIER',
       patch: {
         merchant_order_reference: result.merchantOrderReference,
         merchant_status: 'ACCEPTED'
@@ -100,9 +101,10 @@ export function createUniversalMerchantCheckoutCoordinator({
     }, now);
     if (!accepted.ok) return { ...accepted, retrySafe: true, sideEffects: 'UNKNOWN' };
     return {
-      ok: true, outcome: 'MERCHANT_ORDER_ACCEPTED',
+      ok: true,
+      outcome: isCollection ? 'MERCHANT_ORDER_READY_FOR_COLLECTION' : 'MERCHANT_ORDER_ACCEPTED',
       orderId, merchantOrderReference: result.merchantOrderReference,
-      nextStep: 'COURIER_BOOKING'
+      nextStep: isCollection ? 'CUSTOMER_COLLECTION' : 'COURIER_BOOKING'
     };
   }
 
