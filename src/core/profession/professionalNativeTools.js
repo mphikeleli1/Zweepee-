@@ -203,6 +203,16 @@ const TOOL_DESCRIPTORS = Object.freeze([
     professionalSignOff: false
   }),
   Object.freeze({
+    toolId: 'professional.knowledge_synthesis',
+    name: 'Professional knowledge synthesis',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Build a traceable professional knowledge atlas from saved knowledge, research and evidence, grouping only explicit shared tags and preserving source links and verification gaps.',
+    input: Object.freeze(['title', 'focus', 'knowledge', 'sources', 'evidence']),
+    sideEffects: false,
+    professionalSignOff: false
+  }),
+  Object.freeze({
     toolId: 'professional.research_compare',
     name: 'Professional research comparison',
     kind: 'NATIVE_DETERMINISTIC',
@@ -299,6 +309,118 @@ export function createProfessionalNativeTools() {
           range: sorted[sorted.length - 1] - sorted[0],
           populationStandardDeviation: standardDeviation,
           provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.knowledge_synthesis') {
+        const title = typeof input.title === 'string' ? input.title.trim() : 'Professional knowledge atlas';
+        const focus = typeof input.focus === 'string' ? input.focus.trim() : '';
+        const knowledge = input.knowledge;
+        const sources = input.sources;
+        const evidence = input.evidence;
+        if (!title || title.length > 180 || focus.length > 500 ||
+            !Array.isArray(knowledge) || knowledge.length > 100 ||
+            !Array.isArray(sources) || sources.length > 100 ||
+            !Array.isArray(evidence) || evidence.length > 100 ||
+            knowledge.length + sources.length + evidence.length < 1 ||
+            knowledge.length + sources.length + evidence.length > 200) {
+          return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_INPUT_INVALID');
+        }
+        if (knowledge.some((item) => !item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(item.id) ||
+            typeof item.title !== 'string' || !item.title.trim() ||
+            typeof item.content !== 'string' || !item.content.trim() || item.content.length > 10000 ||
+            (item.tags !== undefined && (!Array.isArray(item.tags) || item.tags.length > 30)))) {
+          return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_KNOWLEDGE_INVALID');
+        }
+        if (sources.some((item) => !item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(item.id) ||
+            typeof item.title !== 'string' || !item.title.trim())) {
+          return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_SOURCE_INVALID');
+        }
+        if (evidence.some((item) => !item || typeof item !== 'object' || Array.isArray(item) ||
+            typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(item.id) ||
+            typeof item.description !== 'string' || !item.description.trim())) {
+          return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_EVIDENCE_INVALID');
+        }
+        const allIds = [...knowledge, ...sources, ...evidence].map((item) => item.id);
+        if (new Set(allIds).size !== allIds.length) return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_DUPLICATE_ID');
+        const tagGroups = new Map();
+        for (const item of knowledge) {
+          for (const rawTag of item.tags || []) {
+            if (typeof rawTag !== 'string' || !rawTag.trim()) continue;
+            const tag = rawTag.trim().slice(0, 80);
+            const key = tag.toLocaleLowerCase();
+            if (!tagGroups.has(key)) tagGroups.set(key, { tag, knowledgeIds: [] });
+            tagGroups.get(key).knowledgeIds.push(item.id);
+          }
+        }
+        const sharedTags = [...tagGroups.values()].filter((group) => group.knowledgeIds.length > 1);
+        const lines = ['# ' + title, '',
+          focus ? '**Focus:** ' + focus : '**Focus:** General professional knowledge', '',
+          '## Reusable knowledge'];
+        for (const item of knowledge) {
+          lines.push('### [' + item.id + '] ' + item.title.trim());
+          lines.push(item.content.trim());
+          if (Array.isArray(item.tags) && item.tags.length) lines.push('Tags: ' + item.tags.join(', '));
+          if (Array.isArray(item.sourceReferences) && item.sourceReferences.length) {
+            lines.push('Recorded source references: ' + item.sourceReferences.join(', '));
+          }
+          lines.push('Provenance: USER_RECORDED_KNOWLEDGE; content not independently validated.', '');
+        }
+        lines.push('## Shared recorded themes');
+        if (sharedTags.length) {
+          for (const group of sharedTags) lines.push('- ' + group.tag + ': ' + group.knowledgeIds.map((id) => '[' + id + ']').join(', '));
+        } else {
+          lines.push('- No repeated explicit tags were found. No themes have been inferred from wording.');
+        }
+        lines.push('', '## Research source index');
+        if (sources.length) {
+          for (const item of sources) {
+            lines.push('- [' + item.id + '] ' + item.title +
+              ' — ' + (item.publisher || 'publisher not recorded') +
+              ' — ' + (item.url || 'URL not recorded') +
+              ' — ' + (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'));
+          }
+        } else lines.push('- No saved research sources included.');
+        lines.push('', '## Evidence index');
+        if (evidence.length) {
+          for (const item of evidence) lines.push('- [' + item.id + '] ' + item.description +
+            (item.reference ? ' — ' + item.reference : '') +
+            ' — ' + (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED'));
+        } else lines.push('- No evidence-library items included.');
+        const gaps = [];
+        if (!knowledge.length) gaps.push('No reusable knowledge entries are saved.');
+        if (!sources.length) gaps.push('No research sources are linked in this synthesis.');
+        if (!evidence.length) gaps.push('No evidence-library items are linked in this synthesis.');
+        if (sources.some((item) => !item.url)) gaps.push('One or more research sources have no recorded URL.');
+        if (sources.some((item) => !item.publisher)) gaps.push('One or more research sources have no recorded publisher.');
+        if (sources.some((item) => (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED') !== 'VERIFIED')) gaps.push('Some or all research sources remain unverified.');
+        if (evidence.some((item) => (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED') !== 'VERIFIED')) gaps.push('Some or all evidence items remain unverified.');
+        lines.push('', '## Knowledge gaps and limits',
+          ...(gaps.length ? gaps.map((gap) => '- ' + gap) : ['- No structural gaps detected by this compilation.']),
+          '- Shared tags are recorded labels, not proof that entries agree or describe the same underlying fact.',
+          '- This atlas preserves knowledge and provenance; it does not independently validate, reconcile or endorse any content.',
+          '- Review source originals, resolve contradictions and confirm applicability before professional reliance.',
+          '',
+          '**Review status:** Draft knowledge aid. Not a verified body of professional knowledge, opinion, certification or sign-off.');
+        const content = lines.join('\\n');
+        if (content.length > 20000) return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_TOO_LONG');
+        return {
+          ok: true, toolId, toolVersion: 1, title, documentType: 'PROFESSIONAL_KNOWLEDGE_ATLAS',
+          content, knowledgeCount: knowledge.length, sourceCount: sources.length,
+          evidenceCount: evidence.length, sharedTagCount: sharedTags.length, gapCount: gaps.length,
+          evidence: [
+            ...knowledge.map((item) => ({ description: item.title, sourceEvidenceId: item.id,
+              provenance: 'USER_RECORDED_KNOWLEDGE', verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' })),
+            ...sources.map((item) => ({ description: item.title, ...(item.url ? { reference: item.url } : {}),
+              sourceEvidenceId: item.id, provenance: 'SAVED_RESEARCH_REGISTER',
+              verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED' })),
+            ...evidence.map((item) => ({ description: item.description, ...(item.reference ? { reference: item.reference } : {}),
+              sourceEvidenceId: item.id, provenance: item.provenance || 'SAVED_EVIDENCE_LIBRARY',
+              verificationStatus: item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED' }))
+          ],
+          provenance: 'DETERMINISTIC_COMPILATION_OF_SAVED_KNOWLEDGE_RESEARCH_AND_EVIDENCE',
           professionalSignOff: false
         };
       }
