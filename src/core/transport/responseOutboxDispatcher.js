@@ -1,3 +1,4 @@
+import { enforceUserFacingLanguage } from '../communication/userFacingLanguagePolicy.js';
 /**
  * Delivery-only dispatcher for already-persisted Core response outbox entries.
  * It cannot execute tasks or actions. Any ambiguous provider send is terminal
@@ -53,7 +54,7 @@ export function createResponseOutboxDispatcher({
         }
         let receipt;
         try {
-          receipt = await sendMessage(claimed.entry.recipient, { text: claimed.entry.response_text });
+          receipt = await sendMessage(claimed.entry.recipient, { text: enforceUserFacingLanguage(claimed.entry.response_text) });
           if (receipt?.success !== true) throw new Error('PROVIDER_SEND_NOT_CONFIRMED');
         } catch (_) {
           try { await responseOutbox.markUncertain(item.outbox_id, claimed.token, now); } catch (_) {}
