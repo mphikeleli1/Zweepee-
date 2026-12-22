@@ -48,7 +48,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
         typeof sourcePayload !== 'string' || sourcePayload.length > 512000 ||
         !ID.test(identity?.actorId || '') || identity.verified !== true ||
         identity.channel !== 'WHATSAPP' ||
-        (identity.provider === 'META_WEBHOOK' ? identity.address !== legacyPhoneNumber : identity.address !== legacyPhoneNumber+'@c.us') ||
+        identity.address !== legacyPhoneNumber+'@c.us' ||
         !PROVIDERS.has(identity.provider) || !/^\d{1,16}$/.test(identity.identityVersion || '') ||
         inboundClaim?.ok !== true || inboundClaim.status !== 'PROCESSING' ||
         inboundClaim.authority !== 'SHARED_INBOUND_EVENT_STORE' ||
