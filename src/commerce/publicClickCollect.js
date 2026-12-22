@@ -1,3 +1,4 @@
+import { normaliseLocality, matchesPrimaryLocality } from '../core/location/localityMatching.js';
 import { CommerceAdapterInterface } from './adapters/interface.js';
 import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
@@ -331,26 +332,8 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   } catch { return null; }
 };
 
-export function normaliseMerchantLocation(value) {
-  return String(value || '').normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
-export function merchantLocationMatchesAddress(requestedArea, branchAddress) {
-  const requested = String(requestedArea || '').trim();
-  const address = normaliseMerchantLocation(branchAddress);
-  if (!requested || !address) return false;
-  // The first comma-separated component is the most specific locality
-  // (normally suburb); do not silently accept a different branch in the city.
-  const locality = normaliseMerchantLocation(requested.split(',')[0]);
-  if (!locality || locality.length < 2) return false;
-  return (' ' + address + ' ').includes(' ' + locality + ' ');
-}
-
+export const normaliseMerchantLocation = normaliseLocality;
+export const merchantLocationMatchesAddress = matchesPrimaryLocality;
 const verifiedBranch = (branch, evidence, fallbackEvidenceId = '', expectedHost = '') => {
   const name = String(branch?.name || '').trim();
   const address = String(branch?.address || '').trim();
