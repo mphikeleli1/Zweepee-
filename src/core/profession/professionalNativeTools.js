@@ -191,6 +191,16 @@ const TOOL_DESCRIPTORS = Object.freeze([
     input: Object.freeze(['columns', 'rows']),
     sideEffects: false,
     professionalSignOff: false
+  }),
+  Object.freeze({
+    toolId: 'professional.document_assemble',
+    name: 'Professional document assembler',
+    kind: 'NATIVE_DETERMINISTIC',
+    availability: 'BUILT_IN',
+    description: 'Assemble explicitly supplied document sections into a clean Markdown work product without inventing content.',
+    input: Object.freeze(['title', 'documentType', 'sections']),
+    sideEffects: false,
+    professionalSignOff: false
   })
 ]);
 
@@ -269,6 +279,34 @@ export function createProfessionalNativeTools() {
           range: sorted[sorted.length - 1] - sorted[0],
           populationStandardDeviation: standardDeviation,
           provenance: 'DETERMINISTIC_IN_HOUSE_DESCRIPTIVE_STATISTICS',
+          professionalSignOff: false
+        };
+      }
+      if (toolId === 'professional.document_assemble') {
+        const title = typeof input.title === 'string' ? input.title.trim() : '';
+        const documentType = typeof input.documentType === 'string' ? input.documentType.trim() : 'PROFESSIONAL_DOCUMENT';
+        const sections = input.sections;
+        if (!title || title.length > 180 ||
+            !/^[A-Z_]{2,40}$/.test(documentType) ||
+            !Array.isArray(sections) || sections.length < 1 || sections.length > 40) {
+          return fail('PROFESSIONAL_DOCUMENT_INPUT_INVALID');
+        }
+        if (sections.some((section) => !section || typeof section !== 'object' ||
+            Array.isArray(section) || typeof section.heading !== 'string' ||
+            !section.heading.trim() || section.heading.length > 160 ||
+            typeof section.content !== 'string' || !section.content.trim() ||
+            section.content.length > 6000)) {
+          return fail('PROFESSIONAL_DOCUMENT_SECTION_INVALID');
+        }
+        const body = sections.map((section) =>
+          '## ' + section.heading.trim() + '\\n\\n' + section.content.trim()
+        ).join('\\n\\n');
+        const content = '# ' + title + '\\n\\n' + body;
+        if (content.length > 20000) return fail('PROFESSIONAL_DOCUMENT_TOO_LONG');
+        return {
+          ok: true, toolId, toolVersion: 1, title, documentType, content,
+          sectionCount: sections.length, characterCount: content.length,
+          provenance: 'DETERMINISTIC_ASSEMBLY_OF_USER_SUPPLIED_CONTENT',
           professionalSignOff: false
         };
       }
