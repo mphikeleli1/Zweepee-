@@ -246,7 +246,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       }
       if (action !== 'START_WORK' && active.length > 0) {
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
-        const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
+        const workReference = (entity('work_reference') || entity('project_name') || entity('client_reference'))?.toLocaleLowerCase() || null;
         const matching = workReference
           ? active.filter((item) => String(item.task || '').toLocaleLowerCase().includes(workReference))
           : active;
