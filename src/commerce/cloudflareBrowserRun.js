@@ -67,6 +67,46 @@ export function isPublicHttps(value) {
   } catch { return false; }
 }
 
+
+const discoveryWords = value => String(value || '').toLowerCase()
+  .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+  .split(/[^a-z0-9]+/).filter(word => word.length > 1 &&
+    !['the', 'and', 'for', 'near', 'click', 'collect', 'collection', 'pickup', 'delivery', 'south', 'africa'].includes(word));
+
+export function rankPublicMerchantCandidates(candidates, query, area, limit = 5) {
+  const queryWords = [...new Set(discoveryWords(query))];
+  const areaWords = [...new Set(discoveryWords(area))];
+  const seen = new Set();
+  const ranked = [];
+  for (const [index, candidate] of (Array.isArray(candidates) ? candidates : []).entries()) {
+    let url;
+    try {
+      url = new URL(String(candidate?.url || ''));
+      if (!isPublicHttps(url.toString())) continue;
+    } catch { continue; }
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_.+|gclid|fbclid|yclid)$/i.test(key)) url.searchParams.delete(key);
+    }
+    const canonical = url.toString();
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    const haystack = discoveryWords([
+      candidate?.title, url.hostname, url.pathname
+    ].join(' '));
+    const hay = new Set(haystack);
+    const queryHits = queryWords.filter(word => hay.has(word)).length;
+    const areaHits = areaWords.filter(word => hay.has(word)).length;
+    const title = String(candidate?.title || '').toLowerCase();
+    const phrase = String(query || '').trim().toLowerCase();
+    const exactPhrase = phrase.length > 2 && title.includes(phrase) ? 8 : 0;
+    const score = exactPhrase + queryHits * 3 + areaHits * 2;
+    ranked.push({ candidate: { ...candidate, url: canonical }, score, index });
+  }
+  ranked.sort((a, b) => b.score - a.score || a.index - b.index);
+  return ranked.slice(0, Math.max(1, Math.min(5, Number(limit) || 5))).map(item => item.candidate);
+}
+
 const CACHE_TTLS = Object.freeze({ discovery: 10 * 60, catalog: 60 });
 
 async function cacheKey(kind, value) {
@@ -184,9 +224,9 @@ export class CloudflareBrowserRunBridge {
       // subsequent catalogue session is constrained to that selected hostname.
       const result = await this.run(DISCOVER_SCRIPT, { query, area }, ['google.com', '*.google.com']);
       if (!result.ok) return result;
-      const candidates = (result.result?.candidates || []).filter(item => {
-        try { return isPublicHttps(item.url); } catch { return false; }
-      }).slice(0, 5);
+      const candidates = rankPublicMerchantCandidates(
+        result.result?.candidates, query, area, 5
+      );
       const response = { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt || Date.now() };
       await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);
       return { ...response, cacheHit: false };
