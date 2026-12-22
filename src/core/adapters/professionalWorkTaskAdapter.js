@@ -20,12 +20,21 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
       'changeRequests', 'clientRecords']);
+    const idFields = {
+      projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
+      meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
+      handovers: 'handoverId', practiceOperations: 'operationId',
+      changeRequests: 'changeId', clientRecords: 'clientRef', qualityReviews: null
+    };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
       actorId, taskId, expectedVersion,
       update: (record) => {
         if (!Array.isArray(record[register])) record[register] = [];
         if (record[register].length >= 500) throw new Error('PROFESSIONAL_REGISTER_LIMIT_REACHED');
+        const idField = idFields[register];
+        if (idField && entry[idField] &&
+            record[register].some((item) => item[idField] === entry[idField])) return record;
         record[register].push({ ...entry, recordedAt: now, recordedBy: actorId });
         record.updatedAt = now;
         record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
@@ -34,7 +43,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
     }, now);
     return updated.ok
       ? { ok: true, outcome: 'PROFESSIONAL_REGISTER_UPDATED', task: updated.task,
-          entry: updated.task.preparedActionRef[register].slice(-1)[0] }
+          entry: (idFields[register] && updated.task.preparedActionRef[register].find((item) => item[idFields[register]] === entry[idFields[register]])) || updated.task.preparedActionRef[register].slice(-1)[0] }
       : updated;
   };
 
@@ -466,7 +475,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           const previous = record.workProducts.filter((item) => item.productId === productId);
           if (previous.length >= 30) throw new Error('WORK_PRODUCT_VERSION_LIMIT_REACHED');
           const latest = previous[previous.length - 1];
-          const version = latest ? latest.version + 1 : 1;
+          if (latest) return record;
+          const version = 1;
           record.workProducts.push({
             productId, version, title: title.trim(), type,
             content: content.trim(),
