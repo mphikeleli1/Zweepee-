@@ -219,3 +219,9 @@ The accepted customer quote is currently stored as free text, not a structured r
 - No external invitation, supplier/subcontractor contact, contract, payment or schedule booking is sent or created. Those require separately authorised workflows and connected providers.
 - Labour hours and expenses remain in the existing time and financial registers and can be linked to the same job. Subcontractor payment is not inferred from an assignment; any amount must be separately recorded as a user-reported cost with its own evidence and approval process.
 - This component is source-wired only. Runtime behaviour and permissions remain unverified until the authorised test and deployment process is run.
+
+## Internal Trades crew shift scheduling
+
+Trades crew assignments remain in the existing Professional Work resource register. A provider can now schedule a person who is already assigned to the exact job by recording a future South African local date and start/end time. The shift is saved as a linked resource allocation in that same register; a job-specific schedule summary reads those records. A repeated shift for the same crew assignment is rejected when its recorded interval overlaps another saved shift in the same Professional Work workspace.
+
+This is an internal work plan, not a confirmed appointment or a live crew calendar. It does not check a person's availability outside shifts already recorded in that workspace, invite or notify the person, obtain acceptance, verify competence, record attendance, or synchronise an external calendar. The existing customer/provider appointment flow remains separate: only the customer's explicit confirmation of the provider's proposed appointment makes the Trades job internally booked. No migration or external integration is required for these resource-register entries.
