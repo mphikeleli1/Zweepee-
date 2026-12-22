@@ -529,6 +529,18 @@ export function createWorkerCoreBridge({
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
+      // A verified inbound from this actor is also a safe opportunity to
+      // deliver notifications queued for this actor. The sender fence remains
+      // active, and uncertain sends are never automatically replayed.
+      if (responseDispatcher) {
+        try {
+          await responseDispatcher.deliverPending(identity.actorId, {
+            now: typeof input.now === 'function' ? input.now() : Date.now()
+          });
+        } catch (_) {
+          // Keep the durable outbox state for a later, separately verified inbound.
+        }
+      }
       const clientInvitation = result?.startedTask?.result;
       if (result?.ok && clientInvitation?.outcome === 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED') {
         const recipient = clientInvitation.deliveryRecipient;
