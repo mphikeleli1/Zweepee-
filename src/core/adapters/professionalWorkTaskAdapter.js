@@ -820,9 +820,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             ...(deliverableReference ? { deliverableReference: deliverableReference.trim().slice(0, 300) } : {}),
             content: content.trim(),
             evidence: evidence.map((item) => ({
+              ...(typeof item.sourceEvidenceId === 'string' ? { evidenceId: item.sourceEvidenceId } : {}),
               description: item.description.trim(),
               provenance: item.provenance || 'USER_SUPPLIED_SOURCE',
               verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
+              ...(typeof item.sourceTitle === 'string' ? { sourceTitle: item.sourceTitle.slice(0, 180) } : {}),
               ...(typeof item.reference === 'string' ? { reference: item.reference.slice(0, 500) } : {})
             })),
             requestContext: requestContext.map((item) => ({
@@ -837,6 +839,18 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             approvalGranted: false,
             professionalSignOffGranted: false
           });
+          for (const item of evidence) {
+            if (typeof item.sourceEvidenceId !== 'string') continue;
+            const libraryItem = (record.evidenceLibrary || []).find((candidate) =>
+              candidate.evidenceId === item.sourceEvidenceId);
+            if (!libraryItem) continue;
+            if (!isRecord(libraryItem.links)) libraryItem.links = { workPackageIds: [], productVersions: [] };
+            if (!Array.isArray(libraryItem.links.productVersions)) libraryItem.links.productVersions = [];
+            if (!libraryItem.links.productVersions.some((link) =>
+              link.productId === productId && link.version === version)) {
+              libraryItem.links.productVersions.push({ productId, version });
+            }
+          }
           record.state = 'WORK_PRODUCT_DRAFTED';
           record.updatedAt = now;
           record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
