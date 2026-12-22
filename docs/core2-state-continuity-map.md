@@ -248,3 +248,16 @@ persisted stage data, and preserves the explicit NOT_SUBMITTED boundary for a
 prepared application pack. It does not re-interpret or re-apply the confirmed
 answer. Regression coverage for stale application-pack task state has been
 added; it remains unrun.
+
+
+## Legacy food checkpoint database ownership correction — 23 December 2026
+
+The Core runtime's legacy checkpoint reader and food continuity store must use the Worker-owned `env.DB`, not the Core-owned `CORE_DB`. The source previously constructed both over the runtime's Core DB handle, which would fail against a correctly empty, separately provisioned Core database because `mrai_journey_state` is part of the Worker schema.
+
+The runtime now:
+- reads the legacy checkpoint through a read-only reader on `env.DB`;
+- constructs the legacy food compare-and-swap store only when a sender ownership assertion is supplied, wrapping Worker D1 with `createOwnershipGuardedD1`;
+- returns explicit unavailable results if the Worker DB or required sender fence is missing;
+- keeps journeys, tasks, approvals and Core domain stores on `CORE_DB`.
+
+This preserves the ownership boundary: legacy source remains in Worker D1 until the explicit cross-database handover is completed. No live routing or migration was changed.
