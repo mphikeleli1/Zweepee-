@@ -37,6 +37,9 @@ export function createUniversalMerchantCourierCoordinator({
     if (order.payment_status !== 'PAID' || order.merchant_status !== 'ACCEPTED') {
       return fail('PAID_AND_MERCHANT_ACCEPTED_ORDER_REQUIRED', { sideEffects: false });
     }
+    if (courierAdapter.providerId !== order.courier_provider_id) {
+      return fail('COURIER_PROVIDER_QUOTE_MISMATCH', { sideEffects: false });
+    }
     if (order.lifecycle_status === 'READY_FOR_COURIER') {
       if (Number(order.courier_quote_expires_at) <= now) {
         return fail('MERCHANT_COURIER_QUOTE_EXPIRED', { sideEffects: false });
