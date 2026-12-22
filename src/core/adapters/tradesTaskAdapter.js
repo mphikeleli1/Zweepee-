@@ -161,7 +161,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_WITHDRAW_LISTING']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -591,6 +591,24 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       if (journey.status === 'COMPLETED' && taskResult.task.status === 'PREPARED') {
         return { ok: true, outcome: 'TRADES_REQUEST_ALREADY_PREPARED', task: taskResult.task, replay: true };
+      }
+      if (journey.status === 'COMPLETED' && journey.data?.mode === 'PROVIDER_WITHDRAW' &&
+          taskResult.task.status === 'WAITING_FOR_USER_INPUT' &&
+          ['yes', 'no'].includes(String(journey.data.decision || '').toLowerCase())) {
+        const decision = String(journey.data.decision).toLowerCase();
+        const prepared = await transitionTask(taskStore, {
+          actorId, taskId: journey.taskId, expectedVersion: taskResult.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'TRADES_PROVIDER_LISTING_CONSENT_DECISION',
+            outcome: decision === 'yes' ? 'PUBLIC_LISTING_WITHDRAWN' : 'PUBLIC_LISTING_RETAINED',
+            publicListingConsent: decision !== 'yes',
+            externalActionsPerformed: false
+          } }
+        }, now);
+        return prepared.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_WITHDRAW_RECOVERED', task: prepared.task, journey, replay: true }
+          : fail('TRADES_PROVIDER_WITHDRAW_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: prepared.code });
       }
       return fail('TRADES_RECONCILIATION_EVIDENCE_UNAVAILABLE');
     }
