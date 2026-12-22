@@ -2888,6 +2888,20 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         : updated;
     },
 
+    async getClientEngagementStatus({ actorId, taskId, clientRef, engagementId } = {}) {
+      const found=await getTask(taskStore,actorId,taskId);
+      if(!found.ok)return found;
+      const work=found.task.preparedActionRef;
+      if(found.task.status!=='PREPARED'||found.task.capabilityId!==this.capabilityId||
+        found.task.intent!=='WORK_ASSISTANT'||work?.kind!=='UNIVERSAL_PROFESSIONAL_WORK_RECORD'||
+        work.actorId!==actorId)return fail('PROFESSIONAL_CLIENT_WORKSTREAM_NOT_AVAILABLE');
+      const client=(work.clientRecords||[]).find((item)=>item.clientRef===clientRef);
+      const engagement=(work.engagementRecords||[]).find((item)=>item.engagementId===engagementId&&item.clientReference===clientRef);
+      if(!client||!engagement)return fail('PROFESSIONAL_CLIENT_ENGAGEMENT_NOT_FOUND');
+      return {ok:true,clientConsentStatus:client.consentStatus,engagementStatus:engagement.status,
+        actorId,taskId,clientRef,engagementId};
+    },
+
     async recordProfessionalClientReply({ actorId, taskId, clientRef, engagementId, memberId, provider, sourceEventId, messageText, deliveryStatus, providerMessageId = null, now = Date.now() } = {}) {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
           !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
