@@ -64,7 +64,10 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
             authority_credentials_json=excluded.authority_credentials_json,
             public_listing_consent=excluded.public_listing_consent,
             verification_status='PENDING_REVIEW', verification_evidence_json='[]',
-            verification_valid_until=NULL, availability_status='NOT_DECLARED', profile_version=core_trades_providers.profile_version+1,
+            verification_valid_until=NULL, verification_authority_id=NULL, verification_route=NULL,
+            verification_authority_reference=NULL, verification_authority_checked_at=NULL,
+            verification_scopes_json='[]', availability_status='NOT_DECLARED',
+            profile_version=core_trades_providers.profile_version+1,
             updated_at=excluded.updated_at
         `).bind(...values).run();
         return { ok: true, outcome: 'TRADES_PROVIDER_REGISTERED_PENDING_VERIFICATION',
