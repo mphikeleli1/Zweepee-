@@ -3,9 +3,11 @@
  *
  * The bridge's entry check alone is insufficient: a request can lose its
  * Durable Object lease while an adapter is awaiting AI/provider work. This
- * wrapper revalidates ownership immediately before each D1 statement runs,
- * including atomic batches. Reads are guarded too so a stale request cannot
- * continue making decisions from state it no longer owns.
+ * wrapper revalidates ownership immediately before each standalone D1
+ * statement. For atomic D1 batches it checks the fence immediately before
+ * submitting the batch; the database executes that batch atomically. Reads
+ * are guarded too so stale requests cannot continue making decisions from
+ * state they no longer own.
  */
 export function createOwnershipGuardedD1(db, assertWriteOwnership) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
