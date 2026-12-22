@@ -1921,6 +1921,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
             (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
             (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
+            (item.claims != null && (!Array.isArray(item.claims) || item.claims.length > 20 ||
+              item.claims.some((claim) => !isRecord(claim) ||
+                typeof claim.claimKey !== 'string' || !claim.claimKey.trim() || claim.claimKey.length > 180 ||
+                !['AFFIRMS', 'DENIES'].includes(claim.position) ||
+                (claim.statement != null && (typeof claim.statement !== 'string' || claim.statement.length > 500))))) ||
             (item.publishedAt != null && !Number.isFinite(publishedAt))) {
           return fail('PROFESSIONAL_RESEARCH_RESULT_UNTRUSTED_OR_INVALID', { savedCount: saved.length });
         }
@@ -1937,6 +1942,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           sourceToolId: item.sourceToolId || null,
           sourceProviderIds: Array.isArray(item.sourceProviderIds) ? item.sourceProviderIds : [],
           sourceToolIds: Array.isArray(item.sourceToolIds) ? item.sourceToolIds : [],
+          claims: Array.isArray(item.claims) ? item.claims : [],
           notes: [item.snippet, item.abstract].filter((value) => typeof value === 'string' && value.trim())
             .join('\\n\\n').slice(0, 8000) || null,
           now
@@ -2604,7 +2610,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null,
       jurisdiction = null, topic = null, effectiveFrom = null, effectiveTo = null,
       sourceProviderId = null, sourceToolId = null, sourceProviderIds = [], sourceToolIds = [],
-      sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
+      claims = [], sourceStatus = 'STATUS_UNKNOWN', now = Date.now() } = {}) {
       const validDate = (value) => value == null || (typeof value === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
       if (typeof sourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(sourceId) ||
@@ -2622,6 +2628,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           sourceProviderIds.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value)) ||
           !Array.isArray(sourceToolIds) || sourceToolIds.length > 20 ||
           sourceToolIds.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value)) ||
+          !Array.isArray(claims) || claims.length > 20 ||
+          claims.some((claim) => !isRecord(claim) || typeof claim.claimKey !== 'string' ||
+            !claim.claimKey.trim() || claim.claimKey.length > 180 ||
+            !['AFFIRMS', 'DENIES'].includes(claim.position) ||
+            (claim.statement != null && (typeof claim.statement !== 'string' || claim.statement.length > 500))) ||
           !validDate(effectiveFrom) || !validDate(effectiveTo) ||
           (effectiveFrom && effectiveTo && Date.parse(effectiveFrom) > Date.parse(effectiveTo)) ||
           !['STATUS_UNKNOWN', 'CURRENT_CONFIRMED_BY_USER', 'SUPERSEDED', 'WITHDRAWN'].includes(sourceStatus)) {
@@ -2632,6 +2643,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           jurisdiction, topic, effectiveFrom, effectiveTo, sourceStatus,
           sourceProviderId, sourceToolId, sourceProviderIds: [...new Set(sourceProviderIds)],
           sourceToolIds: [...new Set(sourceToolIds)],
+          claims: claims.map((claim) => ({ claimKey: claim.claimKey.trim(),
+            position: claim.position, ...(claim.statement ? { statement: claim.statement.trim() } : {}) })),
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
     },
 
