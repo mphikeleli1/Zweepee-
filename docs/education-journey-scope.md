@@ -86,6 +86,22 @@ The codebase has useful pieces, but they are not yet one end-to-end education se
 
 ## Current Core 2.0 foundation update
 
+### First executable school-admissions slice: Gauteng public schools
+
+The Core 2.0 `education.applications` adapter now contains a preparation journey with a deliberately narrow first slice:
+
+- Collects a parent-chosen learner label (for example, Child 1), province, academic year, grade, prior-application status, suburb/town and preferred school.
+- Requires an explicit parent/legal-guardian authority statement before creating a learner profile.
+- Creates separate guardian and learner profiles through the dedicated encrypted education store. Reusing a learner label reuses that guardian-owned learner profile; conflicting ownership fails closed.
+- Creates an encrypted application draft, while keeping the ordinary task/journey record limited to non-document application routing details.
+- For Gauteng 2027 Grade 1 and Grade 8, distinguishes new late applicants from parents who already applied in the main cycle. The late-application window is reported as 17 December 2026 through 31 January 2027. New late applicants may choose only one school with available space, and placement is final with no decline/objection/appeal option under that late process.
+- Parents who already applied are directed to their existing GDE account, not encouraged to create a duplicate late application.
+- Other provinces, grades and academic years remain preparation-only until their current provincial rules and windows are verified.
+
+Current Gauteng late-window source: South African Government News Agency, 18 December 2026, https://www.sanews.gov.za/south-africa/gauteng-opens-late-applications-2027-grade-1-and-8-placements. Official portal: https://www.gdeadmissions.gov.za/. The portal itself remains the authority for live school availability and the final submission process.
+
+This is not yet a live school directory, school-capacity lookup, document vault workflow, GDE login, application submission or placement-status integration. The adapter never claims a school is available or an application has been submitted.
+
 - `src/education/d1EducationStore.js` provides actor-scoped AES-GCM encrypted profile/application persistence.
 - `migrations-education/0001_secure_education_records.sql` defines the same schema for a dedicated education D1 database, separate from Core task/journey state and the legacy Worker database.
 - Core runtime exposes the store only when both `EDUCATION_DB` and `EDUCATION_DATA_ENCRYPTION_KEY` are configured. Supplying only one is a startup configuration error; supplying neither leaves the education capability unavailable.
