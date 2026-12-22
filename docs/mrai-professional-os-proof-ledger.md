@@ -363,3 +363,14 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Specialist tools and adapters are subordinate capabilities invoked by the orchestrator; they must not become separate disconnected user experiences or claim success without returned evidence.
 - Each workflow should have one durable work record, one clear owner, explicit next step, dependencies, permissions, execution state, evidence, quality/review gates and follow-through. The orchestrator should resume work across WhatsApp and the Shared Engagement Room.
 - This is a target architecture statement, not proof that every existing vertical has already been unified. The next implementation work must inspect current Core orchestration and capability dispatch, identify the actual fragmentation boundary, and connect the shared orchestration layer without duplicating existing engines.
+
+## Unified assistant orchestration — cross-service work continuity
+
+- Extended the existing Core inbound coordinator's actor-owned task-store read to build a compact activeAssistantTasks view across all capabilities, not only the professional work assistant.
+- Each entry contains only the exact task ID, canonical intent, capability ID, recorded status, availability, approval requirement, update time, failure code and missing-field count. It does not expose raw task evidence, client details, provider payloads or private work products.
+- Added activeAssistantTasks to the interpreter's bounded safe context and instructed the single AI interpretation gate to use it for natural-language questions such as what is pending, what is blocked, what the user is waiting for, and which task to continue. Ambiguous matches must be clarified; status is not treated as proof of completion or provider success.
+- This reuses the existing Core task store, inbound coordinator and interpreter. No second orchestrator, second AI gate or duplicate task database was created.
+- This is a continuity improvement, not proof that all service capabilities are executable. Runtime currently registers deterministic adapters only for selected capability domains; domains without adapters remain DISABLED and must not be represented as live.
+- No tests/builds run. No merge, migration or deployment.
+
+**Status: CROSS-CAPABILITY ACTOR-OWNED WORK CONTEXT CONNECTED TO THE SINGLE INTERPRETATION GATE — PARTIAL ORCHESTRATION FOUNDATION.**
