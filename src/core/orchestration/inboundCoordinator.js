@@ -232,9 +232,11 @@ async function coordinateClaimedInboundMessage({
           )?.instruction || null,
           operatingBrief: item.preparedActionRef.operatingBrief || null,
           operatingDashboard: buildProfessionalOperatingDashboard(item.preparedActionRef),
-          workProducts: (item.preparedActionRef.workProducts || []).slice(-8).map((product) => ({
+          workProducts: (item.preparedActionRef.workProducts || []).slice(-3).map((product) => ({
             productId: product.productId, version: product.version,
-            title: product.title, type: product.type, status: product.status
+            title: product.title, type: product.type, status: product.status,
+            content: String(product.content || '').slice(0, 5000),
+            evidence: (product.evidence || []).slice(0, 10)
           }))
         }));
       const base = professionalWorkContext?.ok === true && professionalWorkContext.context
