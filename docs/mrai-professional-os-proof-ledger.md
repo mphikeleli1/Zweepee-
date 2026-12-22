@@ -374,3 +374,14 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - No tests/builds run. No merge, migration or deployment.
 
 **Status: CROSS-CAPABILITY ACTOR-OWNED WORK CONTEXT CONNECTED TO THE SINGLE INTERPRETATION GATE — PARTIAL ORCHESTRATION FOUNDATION.**
+
+## Unified assistant command dashboard
+
+- Added a pure actor-scoped assistant dashboard projection over all Core tasks and active journeys, separate from the profession-specific dashboard.
+- The projection reports active work, state counts, active journey questions and attention items requiring user input, explicit approval, reconciliation or review. It does not infer provider success or approval.
+- Exposed runtime.getAssistantOperatingDashboard({actorId}) for other authenticated product surfaces.
+- The inbound coordinator now attaches this dashboard to the existing interpreter context. mrAI can use the same saved command view across services and channels, rather than remembering only the current vertical's task.
+- The dashboard is bounded to 40 active task summaries, 20 active journeys and 12 attention items to keep context controlled.
+- No tests/builds run. This remains source-only and has not been deployed.
+
+**Status: UNIFIED CROSS-CAPABILITY COMMAND DASHBOARD CONNECTED TO CORE RUNTIME AND INTERPRETATION CONTEXT — NOT YET A COMPLETE END-TO-END ORCHESTRATION EXPERIENCE.**
