@@ -115,7 +115,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
             WHERE invitation_hash=? AND status='ACCEPTED'
               AND provider=? AND inbound_message_id=?
             ON CONFLICT(actor_id,client_ref,engagement_id,phone_hash)
-            DO UPDATE SET consent_version=excluded.consent_version,consented_at=excluded.consented_at,
+            DO UPDATE SET work_task_id=excluded.work_task_id,consent_version=excluded.consent_version,consented_at=excluded.consented_at,
               provider=excluded.provider,inbound_message_id=excluded.inbound_message_id,
               status='ACTIVE',revoked_at=NULL`)
             .bind(at,provider,messageId,invitationHash,provider,messageId)
