@@ -9,6 +9,7 @@ import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/task
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
 import { buildProfessionalDailyBriefing, buildProfessionalOpportunitySignals } from '../profession/professionalGrowthIntelligence.js';
+import { setProfessionalReminderPreference, planProfessionalWorkReminders } from '../profession/professionalReminderPolicy.js';
 import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 import { buildProfessionalResearchKnowledgeBrief } from '../profession/professionalResearchKnowledge.js';
@@ -1244,6 +1245,38 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
       }
       return buildProfessionalOpportunitySignals(found.task.preparedActionRef, { now, horizonDays });
+    },
+
+    async setReminderPreference({ actorId, taskId, expectedVersion, enabled, consentConfirmed = false,
+      leadTimesMs, timeZone = 'Africa/Johannesburg', now = Date.now() } = {}) {
+      if (typeof enabled !== 'boolean' || !Number.isSafeInteger(expectedVersion)) {
+        return fail('PROFESSIONAL_REMINDER_PREFERENCE_INPUT_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const result = setProfessionalReminderPreference(record, {
+            actorId, enabled, consentConfirmed, leadTimesMs, timeZone, now
+          });
+          if (!result.ok) throw new Error(result.code);
+          return record;
+        }
+      }, now);
+      if (!updated.ok) return updated;
+      return { ok: true, outcome: enabled ? 'PROFESSIONAL_REMINDERS_ENABLED' : 'PROFESSIONAL_REMINDERS_DISABLED',
+        preference: { ...updated.task.preparedActionRef.reminderPreference },
+        task: updated.task };
+    },
+
+    async getReminderPlan({ actorId, taskId, now = Date.now() } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      return planProfessionalWorkReminders(found.task.preparedActionRef, { actorId, now });
     },
 
     async getResearchKnowledgeBrief({ actorId, taskId, query = '', limit = 12, now = Date.now() } = {}) {
