@@ -91,7 +91,7 @@ export function resolveTradesIntakeAnswerSchema(journey) {
   };
 }
 
-export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null, jobLifecycleStore = null, professionalWork = null } = {}) {
+export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null, jobLifecycleStore = null, professionalWork = null, supplierDiscovery = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
@@ -175,7 +175,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
       'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
-      'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS']),
+      'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
+      'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -188,7 +189,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
           'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
-          'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS'].includes(task.intent)) {
+          'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
+          'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -463,6 +465,135 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               procurementRecordId: record.entry.recordId, procurementType, workstreamTaskId: work.task.taskId,
               externalActionsPerformed: false };
           }
+        } else if (task.intent === 'TRADES_SUPPLIER_DISCOVER') {
+          if (found.task.status === 'PREPARED' && found.task.preparedActionRef?.kind === 'TRADES_SUPPLIER_DISCOVERY') {
+            return { ok: true, outcome: 'TRADES_SUPPLIER_DISCOVERY_ALREADY_SAVED', task: found.task, replay: true };
+          }
+          const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const materials = readEntityValues(task, ['materials', 'material', 'item', 'supplier_search'], 2500);
+          if (!jobId || !materials) return { ok: false, code: 'TRADES_SUPPLIER_SEARCH_DETAILS_REQUIRED',
+            message: 'Give the exact booked job reference and the materials or items you need. No supplier search was started.' };
+          const owned = await jobStore.getOwned(actorId, jobId);
+          if (!owned.ok) return owned;
+          if (!owned.job || owned.job.providerActorId !== actorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+          if (!['BOOKED', 'IN_PROGRESS'].includes(owned.job.status)) return fail('TRADES_SUPPLIER_JOB_NOT_BOOKED');
+          const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId });
+          if (!quoteResult.ok) return quoteResult;
+          if (!quoteResult.quote || quoteResult.quote.status !== 'ACCEPTED') return fail('TRADES_JOB_ACCEPTED_QUOTE_REQUIRED');
+          const scopeReference = readEntity(task, ['scope_reference', 'variation_id']) || quoteResult.quote.quoteId;
+          if (scopeReference !== quoteResult.quote.quoteId) {
+            const variations = await jobLifecycleStore.getVariations({ actorId, jobId });
+            if (!variations.ok) return variations;
+            if (!variations.variations.some((item) => item.variationId === scopeReference && item.status === 'ACCEPTED')) {
+              return fail('TRADES_SUPPLIER_SCOPE_REFERENCE_NOT_ACCEPTED');
+            }
+          }
+          if (!supplierDiscovery || typeof supplierDiscovery.search !== 'function') return fail('TRADES_SUPPLIER_DISCOVERY_NOT_CONFIGURED');
+          const location = readEntity(task, ['location', 'delivery_location', 'suburb']) || owned.job.request?.location || '';
+          if (!location) return { ok: false, code: 'TRADES_SUPPLIER_LOCATION_REQUIRED',
+            message: 'Please provide the suburb or delivery area for these materials. No supplier search was started.' };
+          const searched = await supplierDiscovery.search({
+            actorId, query: materials, location, currency: readEntity(task, ['currency']) || 'ZAR',
+            limit: 12, providerId: readEntity(task, ['provider_id']), toolId: readEntity(task, ['tool_id'])
+          });
+          if (!searched.ok) return searched;
+          if (!Array.isArray(searched.results) || searched.results.length === 0) return {
+            ok: true, outcome: 'TRADES_SUPPLIER_SEARCH_NO_MATCHES', results: [],
+            message: 'The connected supplier source returned no matching offers. No supplier has been contacted and no prices or stock have been assumed.'
+          };
+          if (searched.results.length > 30) return fail('TRADES_SUPPLIER_RESULT_LIMIT_EXCEEDED');
+          const offers = [];
+          for (let index = 0; index < searched.results.length; index += 1) {
+            const item = searched.results[index];
+            if (!item || typeof item !== 'object' || Array.isArray(item) ||
+                typeof item.supplierName !== 'string' || !item.supplierName.trim() || item.supplierName.length > 180 ||
+                typeof item.itemName !== 'string' || !item.itemName.trim() || item.itemName.length > 240 ||
+                typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0 ||
+                typeof item.currency !== 'string' || !/^[A-Z]{3}$/.test(item.currency) ||
+                typeof item.unit !== 'string' || !item.unit.trim() || item.unit.length > 60 ||
+                !['IN_STOCK', 'LIMITED', 'OUT_OF_STOCK', 'UNKNOWN'].includes(item.availabilityStatus) ||
+                typeof item.sourceUrl !== 'string' || !/^https:\/\//i.test(item.sourceUrl) || item.sourceUrl.length > 2000 ||
+                (item.deliveryEstimateDays != null && (!Number.isInteger(item.deliveryEstimateDays) || item.deliveryEstimateDays < 0 || item.deliveryEstimateDays > 365))) {
+              return fail('TRADES_SUPPLIER_RESULT_INVALID', { sideEffects: false });
+            }
+            offers.push({
+              offerId: 'offer-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-36) + '-' + index,
+              supplierName: item.supplierName.trim(), itemName: item.itemName.trim(),
+              specification: typeof item.specification === 'string' ? item.specification.slice(0, 1000) : null,
+              price: item.price, currency: item.currency, unit: item.unit.trim(),
+              availabilityStatus: item.availabilityStatus,
+              deliveryEstimateDays: item.deliveryEstimateDays ?? null,
+              location: typeof item.location === 'string' ? item.location.slice(0, 180) : location,
+              sourceUrl: item.sourceUrl, sourceProviderId: searched.providerId,
+              sourceToolId: searched.toolId, observedAt: now,
+              provenance: 'CONNECTED_SUPPLIER_SOURCE_RESULT',
+              verificationStatus: 'SOURCE_RETURNED_NOT_INDEPENDENTLY_VERIFIED'
+            });
+          }
+          const saved = await transitionTask(taskStore, {
+            actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
+            patch: { preparedActionRef: { kind: 'TRADES_SUPPLIER_DISCOVERY', actorId, jobId,
+              scopeReference, query: materials, location, providerId: searched.providerId, toolId: searched.toolId,
+              providerReceipt: searched.providerReceipt || null, observedAt: now, offers,
+              externalActionsPerformed: false } }
+          }, now);
+          if (!saved.ok) return fail('TRADES_SUPPLIER_DISCOVERY_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
+          message = 'Supplier results from ' + searched.providerId + ' for job ' + jobId + ':\n' +
+            offers.map((offer) => '- ' + offer.supplierName + ': ' + offer.itemName + ' — ' +
+              offer.currency + ' ' + offer.price + ' per ' + offer.unit + '; stock: ' + offer.availabilityStatus +
+              (offer.deliveryEstimateDays == null ? '' : '; delivery estimate: ' + offer.deliveryEstimateDays + ' days') +
+              '; source: ' + offer.sourceUrl).join('\n') +
+            '\nThese are source results observed at ' + new Date(now).toISOString() +
+            '. Supplier stock, final pricing and delivery must be confirmed before purchase. No supplier was contacted.';
+          return { ok: true, outcome: 'TRADES_SUPPLIER_DISCOVERY_SAVED', task: saved.task,
+            offers, message, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_SUPPLIER_COMPARE') {
+          if (found.task.status === 'PREPARED' && found.task.preparedActionRef?.kind === 'TRADES_SUPPLIER_COMPARISON') {
+            return { ok: true, outcome: 'TRADES_SUPPLIER_COMPARISON_ALREADY_SAVED', task: found.task, replay: true };
+          }
+          const discoveryTaskId = readEntity(task, ['discovery_task_id', 'supplier_search_reference', 'source_task_id']);
+          if (!discoveryTaskId) return { ok: false, code: 'TRADES_SUPPLIER_DISCOVERY_REFERENCE_REQUIRED',
+            message: 'Give the exact supplier-search task reference so I compare only its saved source results.' };
+          const source = await getTask(taskStore, actorId, discoveryTaskId);
+          if (!source.ok) return source;
+          const discovery = source.task?.preparedActionRef;
+          if (!source.task || source.task.actorId !== actorId || source.task.capabilityId !== this.capabilityId ||
+              source.task.intent !== 'TRADES_SUPPLIER_DISCOVER' || source.task.status !== 'PREPARED' ||
+              discovery?.kind !== 'TRADES_SUPPLIER_DISCOVERY' || discovery.actorId !== actorId) {
+            return fail('TRADES_SUPPLIER_DISCOVERY_REFERENCE_NOT_OWNED');
+          }
+          const itemFilter = readEntity(task, ['item_name', 'material', 'item']);
+          const offers = Array.isArray(discovery.offers) ? discovery.offers.filter((offer) =>
+            !itemFilter || offer.itemName.toLocaleLowerCase() === itemFilter.toLocaleLowerCase()) : [];
+          if (!offers.length) return fail('TRADES_SUPPLIER_COMPARISON_NO_MATCHING_OFFERS');
+          const groups = new Map();
+          for (const offer of offers) {
+            const key = [offer.itemName.toLocaleLowerCase(), offer.currency, offer.unit.toLocaleLowerCase()].join('|');
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(offer);
+          }
+          const comparisons = [...groups.values()].map((group) => ({
+            itemName: group[0].itemName, currency: group[0].currency, unit: group[0].unit,
+            comparable: true, offers: [...group].sort((left, right) => left.price - right.price)
+          }));
+          const saved = await transitionTask(taskStore, {
+            actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
+            patch: { preparedActionRef: { kind: 'TRADES_SUPPLIER_COMPARISON', actorId,
+              jobId: discovery.jobId, discoveryTaskId, comparisons, observedAt: now,
+              rankingBasis: 'PRICE_ONLY_WITHIN_EXACT_ITEM_CURRENCY_AND_UNIT',
+              externalActionsPerformed: false } }
+          }, now);
+          if (!saved.ok) return fail('TRADES_SUPPLIER_COMPARISON_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
+          message = 'Supplier comparison for job ' + discovery.jobId + ':\n' + comparisons.map((group) =>
+            group.itemName + ' (' + group.currency + ' per ' + group.unit + '):\n' +
+            group.offers.map((offer, index) => (index + 1) + '. ' + offer.supplierName + ' — ' +
+              offer.currency + ' ' + offer.price + '; stock: ' + offer.availabilityStatus +
+              (offer.deliveryEstimateDays == null ? '' : '; delivery estimate: ' + offer.deliveryEstimateDays + ' days') +
+              '; source: ' + offer.sourceUrl).join('\n')
+          ).join('\n') +
+            '\nRanking is by listed price only within the same item, currency and unit. It does not establish best overall value. Confirm specifications, stock, delivery, VAT and final price with the supplier before buying.';
+          return { ok: true, outcome: 'TRADES_SUPPLIER_COMPARISON_SAVED', task: saved.task,
+            comparisons, message, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_PROPOSE_VARIATION') {
           const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntityValues(task,['scope_change','variation_scope','additional_work'],3000),reason=readEntityValues(task,['reason','variation_reason','explanation'],1500);
           const rawPrice=readEntity(task,['price_delta','additional_price','price_change']),rawDays=readEntity(task,['time_impact_days','additional_days','schedule_impact_days']);
