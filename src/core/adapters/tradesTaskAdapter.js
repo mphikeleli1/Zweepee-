@@ -173,7 +173,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
     capabilityId: 'commerce.trades',
     supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
       'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
-      'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION']),
+      'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',\n      'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -184,7 +184,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (!found.ok) return found;
       if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
           'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
-          'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION'].includes(task.intent)) {
+          'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',\n          'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -340,6 +340,25 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_PROPOSE_VARIATION') {
+          const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntity(task,['scope_change','variation_scope','additional_work']),reason=readEntity(task,['reason','variation_reason','explanation']);
+          const rawPrice=readEntity(task,['price_delta','additional_price','price_change']),rawDays=readEntity(task,['time_impact_days','additional_days','schedule_impact_days']);
+          let priceDeltaCents=null,timeImpactDays=null;
+          if(rawPrice){if(!/^-?\\d{1,8}(?:\\.\\d{1,2})?$/.test(rawPrice))return{ok:false,code:'TRADES_VARIATION_PRICE_FORMAT_INVALID',message:'State the price change as a plain rand amount, e.g. 1250.00 or -250.00. Nothing changed.'};priceDeltaCents=Math.round(Number(rawPrice)*100);}
+          if(rawDays){if(!/^-?\\d{1,4}$/.test(rawDays))return{ok:false,code:'TRADES_VARIATION_TIME_FORMAT_INVALID',message:'State the schedule impact as a whole number of days. Nothing changed.'};timeImpactDays=Number(rawDays);}
+          if(!jobId||!scopeChange||!reason)return{ok:false,code:'TRADES_JOB_VARIATION_DETAILS_REQUIRED',message:'Give the exact job reference, describe the changed or additional work, and explain why. State price/time impact if applicable. Nothing changed.'};
+          const owned=await jobStore.getOwned(actorId,jobId);if(!owned.ok)return owned;if(!owned.job||owned.job.providerActorId!==actorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+          result=await jobLifecycleStore.proposeVariation({providerActorId:actorId,jobId,scopeChange,reason,priceDeltaCents,timeImpactDays,eventId:'trades-variation-submit:'+task.taskId,expectedVersion:owned.job.version});
+          if(!result.ok)return result;message='Change order '+result.variation.variationId+' saved for customer review. The original accepted quote and approved scope have not changed. No extra work or charge is authorised until the customer accepts this exact change order.';
+          preparedActionRef={kind:'TRADES_JOB_VARIATION_SUBMISSION',jobId,variationId:result.variation.variationId,variationStatus:result.variation.status,externalActionsPerformed:false};
+        } else if (task.intent === 'TRADES_JOB_REVIEW_VARIATION') {
+          const jobId=readEntity(task,['job_id','jobid','request_id']),variationId=readEntity(task,['variation_id','variationid','change_order_id']),decisionValue=readEntity(task,['decision','response','action']).toLowerCase();
+          const decision=/^(accept|accepted|approve|approved)$/i.test(decisionValue)?'ACCEPT':/^(decline|declined|reject|rejected)$/i.test(decisionValue)?'DECLINE':null;
+          if(!jobId||!variationId||!decision)return{ok:false,code:'TRADES_JOB_VARIATION_REVIEW_DETAILS_REQUIRED',message:'Identify the exact job and change-order reference, then explicitly accept or decline it. A plain yes/no is not enough. Nothing changed.'};
+          const owned=await jobStore.getOwned(actorId,jobId);if(!owned.ok)return owned;if(!owned.job||owned.job.customerActorId!==actorId)return fail('TRADES_JOB_NOT_OWNED');
+          result=await jobLifecycleStore.reviewVariation({customerActorId:actorId,jobId,variationId,decision,eventId:'trades-variation-review:'+task.taskId,expectedVersion:owned.job.version});
+          if(!result.ok)return result;message=decision==='ACCEPT'?'You accepted change order '+variationId+'. It is recorded as additional agreed scope; the original quote remains preserved. No payment was collected and no external message was sent.':'You declined change order '+variationId+'. The original accepted quote and approved scope remain unchanged.';
+          preparedActionRef={kind:'TRADES_JOB_VARIATION_DECISION',jobId,variationId,decision,variationStatus:result.variation.status,externalActionsPerformed:false};
         } else if (task.intent === 'TRADES_JOB_REVIEW_COMPLETION') {
           const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
           const completionId = readEntity(task, ['completion_id', 'completionid']);
