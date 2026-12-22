@@ -189,6 +189,7 @@ export function createD1WhatsAppActorLinkStore(db) {
           channel: 'WHATSAPP',
           verified: true,
           identityVersion: String(event.received_at),
+          receivedAt: event.received_at,
           address: digits + '@c.us'
         };
       } catch (_) {
