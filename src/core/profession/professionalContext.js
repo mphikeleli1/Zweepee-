@@ -2,6 +2,7 @@ import { resolveProfessionalDisciplineBlueprint } from './disciplineBlueprints.j
 import { discoverProfessionalDomain, PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT } from './professionalDomainCatalogue.js';
 import { resolveProfessionalWorkspacePack } from './professionalWorkspacePacks.js';
 import { resolveProfessionalSpecialistProfile } from './professionalSpecialistProfiles.js';
+import { buildProfessionalWorkLifecycle } from './professionalWorkLifecycle.js';
 
 /**
  * Adaptive professional context for the universal professional operating system.
@@ -236,6 +237,12 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   });
   const context = Object.freeze({
     profileId: current.profileId,
+    professionalWorkLifecycle: buildProfessionalWorkLifecycle(task, {
+      professionalSpecialistProfile: specialist.profile,
+      specialistReviewRequirements: {
+        competentProfessionalReviewRequired: Boolean(specialist.profile?.requiresCompetentReview)
+      }
+    }),
     professionalDomain: domainDiscovery.ok ? domainDiscovery.domain : null,
     professionalDomainStatus: domainDiscovery.ok ? domainDiscovery.status : 'PROFESSION_DISCOVERY_REQUIRED',
     workspaceDepthContract: PROFESSIONAL_WORKSPACE_DEPTH_CONTRACT,
