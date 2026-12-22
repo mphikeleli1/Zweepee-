@@ -211,9 +211,9 @@ async function coordinateClaimedInboundMessage({
       if (discovery?.ok === true && Array.isArray(discovery.tools)) {
         professionalToolContext = {
           status: 'AVAILABLE',
-          tools: discovery.tools.slice(0, 40).map((tool) => ({
+          tools: discovery.tools.slice(0, 20).map((tool) => ({
             providerId: tool.providerId, toolId: tool.toolId, name: tool.name,
-            description: tool.description, readOnly: tool.readOnly === true,
+            description: typeof tool.description === 'string' ? tool.description.slice(0, 240) : '', readOnly: tool.readOnly === true,
             requiresApproval: tool.requiresApproval === true,
             availability: tool.availability || null
           })),
