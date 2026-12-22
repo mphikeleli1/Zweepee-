@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { validateInterpretationEnvelope } from '../src/core/interpretation/validator.js';
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { planValidatedTasks } from '../src/core/planning/planner.js';
-import { createTaskBatch, getTask, transitionTask } from '../src/core/tasks/taskManager.js';
+import { createTaskBatch, getTask, transitionTask, transitionTaskWithResponse } from '../src/core/tasks/taskManager.js';
 import { issueVerifiedCompletionEvidence } from '../src/core/execution/completionEvidence.js';
 
 function memoryStore() {
   const records = new Map();
+  const responses = new Map();
   return {
     records,
+    responses,
     async createBatch(batch) {
       if (batch.some((item) => records.has(item.actorId + ':' + item.taskId))) return false;
       for (const item of batch) records.set(item.actorId + ':' + item.taskId, structuredClone(item));
@@ -18,6 +20,17 @@ function memoryStore() {
     async get(actorId, taskId) {
       const item = records.get(actorId + ':' + taskId);
       return item ? structuredClone(item) : null;
+    },
+    async compareAndSwapWithResponse(actorId, taskId, version, status, next, response) {
+      const key = actorId + ':' + taskId;
+      const current = records.get(key);
+      const responseKey = [response.actorId, response.provider, response.inboundEventId, response.taskId].join(':');
+      const existing = responses.get(responseKey);
+      if (!current || current.version !== version || current.status !== status ||
+          (existing && (existing.outboxId !== response.outboxId || existing.responseHash !== response.responseHash))) return false;
+      records.set(key, structuredClone(next));
+      responses.set(responseKey, structuredClone(response));
+      return true;
     },
     async compareAndSwap(actorId, taskId, version, status, next) {
       const key = actorId + ':' + taskId;
@@ -193,6 +206,33 @@ test('accepts opaque task-bound evidence issued by the trusted execution boundar
   assert.equal(completed.task.status, 'COMPLETED');
 });
 
+
+test('atomically completes a task and persists its response outbox record', async () => {
+  const store = memoryStore();
+  await createTaskBatch(store, makePlan(), 'wa:1');
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 1, nextStatus: 'PREPARED' });
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 2, nextStatus: 'AWAITING_APPROVAL' });
+  await transitionTask(store, { actorId: 'wa:1', taskId: 'job-1', expectedVersion: 3, nextStatus: 'EXECUTING' });
+  const task = (await getTask(store, 'wa:1', 'job-1')).task;
+  const completionEvidence = issueVerifiedCompletionEvidence({
+    kind: 'provider_receipt', reference: 'provider-receipt-atomic',
+    taskId: 'job-1', executionId: 'execution-1'
+  });
+  const response = {
+    outboxId: 'response-1', actorId: 'wa:1', provider: 'META_WEBHOOK',
+    inboundEventId: 'wamid-approval', taskId: 'job-1', executionId: 'execution-1',
+    recipient: '27821234567', responseText: 'Completed.',
+    responseHash: 'a'.repeat(64)
+  };
+  const result = await transitionTaskWithResponse(store, {
+    actorId: 'wa:1', taskId: 'job-1', expectedVersion: task.version,
+    nextStatus: 'COMPLETED', patch: { completionEvidence }, response
+  }, 500);
+  assert.equal(result.ok, true);
+  assert.equal((await getTask(store, 'wa:1', 'job-1')).task.status, 'COMPLETED');
+  assert.equal(store.responses.size, 1);
+  assert.equal([...store.responses.values()][0].outboxId, 'response-1');
+});
 
 test('refreshes the single pending question without leaving the waiting state', async () => {
   const store = memoryStore();
