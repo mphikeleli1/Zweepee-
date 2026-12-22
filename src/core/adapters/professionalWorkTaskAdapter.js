@@ -971,6 +971,49 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return buildProfessionalResearchKnowledgeBrief(record, query, { limit, now });
     },
 
+    async importProfessionalResearchResults({ actorId, taskId, expectedVersion, query, results, now = Date.now() } = {}) {
+      if (typeof query !== 'string' || !query.trim() || query.length > 300 ||
+          !Array.isArray(results) || results.length > 30 || !Number.isFinite(now)) {
+        return fail('PROFESSIONAL_RESEARCH_RESULTS_INVALID');
+      }
+      const saved = [];
+      let version = expectedVersion;
+      for (let index = 0; index < results.length; index += 1) {
+        const item = results[index];
+        if (!isRecord(item) || typeof item.title !== 'string' || !item.title.trim() ||
+            item.title.length > 300 ||
+            (item.url != null && (typeof item.url !== 'string' || item.url.length > 2000 ||
+              !/^https?:\\/\\//i.test(item.url))) ||
+            (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
+            (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
+            (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
+            (item.publishedAt != null && !Number.isFinite(item.publishedAt))) {
+          return fail('PROFESSIONAL_RESEARCH_RESULT_UNTRUSTED_OR_INVALID', { savedCount: saved.length });
+        }
+        const sourceId = 'research-' + String(taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) +
+          '-' + now.toString(36) + '-' + index.toString(36);
+        const recorded = await this.addResearchSource({
+          actorId, taskId, expectedVersion: version, sourceId,
+          title: item.title.trim(), publisher: item.publisher || null,
+          url: item.url || null, publishedAt: item.publishedAt ?? null,
+          sourceType: typeof item.sourceType === 'string' ? item.sourceType.slice(0, 80) : 'EXTERNAL_SEARCH_RESULT',
+          jurisdiction: typeof item.jurisdiction === 'string' ? item.jurisdiction.slice(0, 120) : null,
+          topic: typeof item.topic === 'string' ? item.topic.slice(0, 240) : query.trim(),
+          notes: [item.snippet, item.abstract].filter((value) => typeof value === 'string' && value.trim())
+            .join('\\n\\n').slice(0, 8000) || null,
+          now
+        });
+        if (!recorded.ok) return { ...recorded, savedCount: saved.length };
+        version = recorded.task.version;
+        saved.push({ sourceId, title: item.title.trim(), url: item.url || null,
+          publisher: item.publisher || null, verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' });
+      }
+      return { ok: true, task: { taskId, version }, query: query.trim(), savedCount: saved.length,
+        sources: saved, status: 'SAVED_UNVERIFIED_RESEARCH_RESULTS',
+        limitations: ['Provider results are stored as unverified source leads.',
+          'The provider result does not establish source authenticity, authority, accuracy or currentness.'] };
+    },
+
     async recordProject({ actorId, taskId, expectedVersion, projectId, name, objective, status = 'ACTIVE', owner = null, dueAt = null, now = Date.now() } = {}) {
       if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(projectId) ||
           typeof name !== 'string' || !name.trim() || name.length > 180 ||
