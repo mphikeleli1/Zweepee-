@@ -106,6 +106,15 @@ export function reviewProfessionalWorkProduct(product, requirements = {}) {
   if (requirements.evidenceRequired === true && evidence.length === 0) {
     findings.push({ severity: 'BLOCKER', code: 'EVIDENCE_MISSING', detail: 'Required supporting evidence has not been attached.' });
   }
+  const unverifiedEvidenceCount = evidence.filter((item) =>
+    item?.verificationStatus !== 'VERIFIED').length;
+  if (unverifiedEvidenceCount) {
+    findings.push({
+      severity: 'REVIEW',
+      code: 'EVIDENCE_NOT_INDEPENDENTLY_VERIFIED',
+      detail: unverifiedEvidenceCount + ' supplied evidence item(s) still need source and professional verification.'
+    });
+  }
   if (evidenceRequirements.length) {
     findings.push({
       severity: 'REVIEW',
@@ -124,6 +133,7 @@ export function reviewProfessionalWorkProduct(product, requirements = {}) {
       titlePresent: Boolean(cleanText(product.title, 180)),
       contentLength: content.length,
       evidenceCount: evidence.length,
+      unverifiedEvidenceCount,
       evidenceRequirementsToConfirm: evidenceRequirements,
       expectedDeliverable: product.expectedDeliverable || null,
       uncertaintyExplicitlyMentioned: hasUncertaintyLanguage,
