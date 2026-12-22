@@ -472,6 +472,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const endMs = Date.parse(workDate + 'T' + endTime + ':00+02:00');
             const nowMs = Number(now);
             if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isFinite(nowMs) ||
+                new Date(startMs + 2 * 60 * 60 * 1000).toISOString().slice(0, 10) !== workDate ||
                 startMs <= nowMs || endMs <= startMs || endMs - startMs > 12 * 60 * 60 * 1000) {
               return { ok: false, code: 'TRADES_CREW_SCHEDULE_TIME_INVALID',
                 message: 'The shift must be in the future, end after it starts, and be no longer than 12 hours. Nothing has been scheduled.' };
