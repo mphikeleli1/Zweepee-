@@ -1003,6 +1003,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       let version = expectedVersion;
       for (let index = 0; index < results.length; index += 1) {
         const item = results[index];
+        const publishedAt = item?.publishedAt == null ? null :
+          Number.isFinite(item.publishedAt) ? item.publishedAt :
+          typeof item.publishedAt === 'string' && Number.isFinite(Date.parse(item.publishedAt))
+            ? Date.parse(item.publishedAt) : NaN;
         if (!isRecord(item) || typeof item.title !== 'string' || !item.title.trim() ||
             item.title.length > 300 ||
             (item.url != null && (typeof item.url !== 'string' || item.url.length > 2000 ||
@@ -1010,7 +1014,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             (item.publisher != null && (typeof item.publisher !== 'string' || item.publisher.length > 180)) ||
             (item.snippet != null && (typeof item.snippet !== 'string' || item.snippet.length > 4000)) ||
             (item.abstract != null && (typeof item.abstract !== 'string' || item.abstract.length > 8000)) ||
-            (item.publishedAt != null && !Number.isFinite(item.publishedAt))) {
+            (item.publishedAt != null && !Number.isFinite(publishedAt))) {
           return fail('PROFESSIONAL_RESEARCH_RESULT_UNTRUSTED_OR_INVALID', { savedCount: saved.length });
         }
         const sourceId = 'research-' + String(taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) +
@@ -1018,7 +1022,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         const recorded = await this.addResearchSource({
           actorId, taskId, expectedVersion: version, sourceId,
           title: item.title.trim(), publisher: item.publisher || null,
-          url: item.url || null, publishedAt: item.publishedAt ?? null,
+          url: item.url || null, publishedAt,
           sourceType: typeof item.sourceType === 'string' ? item.sourceType.slice(0, 80) : 'EXTERNAL_SEARCH_RESULT',
           jurisdiction: typeof item.jurisdiction === 'string' ? item.jurisdiction.slice(0, 120) : null,
           topic: typeof item.topic === 'string' ? item.topic.slice(0, 240) : query.trim(),
