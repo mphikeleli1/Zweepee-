@@ -196,6 +196,18 @@ export function renderWhatsAppCoreOutcome(result) {
         handled: true, outcome, retrySafe: false
       };
     }
+    if (result.command === 'RECORD_SERVICE_ACTIVITY' && result.result?.task) {
+      const record = result.result.task.preparedActionRef || {};
+      const item = (record.serviceActivities || []).slice(-1)[0];
+      return {
+        text: 'Service activity recorded: ' + text(item?.title, 160) +
+          '. Type: ' + text(item?.activityType, 40).toLowerCase().replace(/_/g, ' ') +
+          (Number.isFinite(item?.durationMinutes) ? '. Time: ' + item.durationMinutes + ' minutes.' : '.') +
+          ' Billing: ' + text(item?.billingStatus, 40).toLowerCase().replace(/_/g, ' ') +
+          '. This is an unverified work record; no invoice, client acceptance or payment has occurred.',
+        handled: true, outcome, retrySafe: false
+      };
+    }
     if (result.command === 'RECORD_ENGAGEMENT' && result.result?.task) {
       const record = result.result.task.preparedActionRef || {};
       const item = (record.engagementRecords || []).slice(-1)[0];
