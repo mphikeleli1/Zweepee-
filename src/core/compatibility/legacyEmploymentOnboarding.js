@@ -5,6 +5,8 @@ import {
 } from '../../employment/jobOnboarding.js';
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const ID = /^[A-Za-z0-9:_-]{1,128}$/;
+const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 const fail = (code, extra = {}) => ({ ok: false, code, migrationReady: false, ...extra });
 const UNSUPPORTED_STEPS = new Set([
   'AWAITING_CV_UPLOAD',
@@ -30,14 +32,17 @@ async function sha256(value) {
  */
 export async function inspectLegacyEmploymentOnboardingState({
   snapshot,
-  actorId,
+  identity,
   taskId
 } = {}) {
   if (!snapshot?.ok || snapshot.source !== 'job_onboard_kv' ||
       typeof snapshot.rawValue !== 'string' || !snapshot.rawValue ||
       snapshot.rawValue.length > 256_000 ||
-      typeof actorId !== 'string' || !actorId.trim() ||
-      typeof taskId !== 'string' || !taskId.trim()) {
+      typeof identity?.actorId !== 'string' || !ID.test(identity.actorId) ||
+      identity.verified !== true || identity.channel !== 'WHATSAPP' ||
+      !PROVIDERS.has(identity.provider) ||
+      typeof identity.identityVersion !== 'string' || !identity.identityVersion ||
+      typeof taskId !== 'string' || !ID.test(taskId)) {
     return fail('LEGACY_EMPLOYMENT_SNAPSHOT_REQUIRED');
   }
 
@@ -81,10 +86,10 @@ export async function inspectLegacyEmploymentOnboardingState({
     outcome: 'LEGACY_EMPLOYMENT_IMPORT_PREPARED',
     source: 'job_onboard_kv',
     sourceHash,
-    actorId,
+    actorId: identity.actorId,
     taskId,
     journeyInput: Object.freeze({
-      actorId,
+      actorId: identity.actorId,
       journeyId: 'employment-' + taskId,
       taskId,
       capability: 'employment.candidate',
@@ -99,6 +104,8 @@ export async function inspectLegacyEmploymentOnboardingState({
         legacySource: Object.freeze({
           source: 'job_onboard_kv',
           sourceHash,
+          provider: identity.provider,
+          identityVersion: identity.identityVersion,
           step: state.step
         })
       })
