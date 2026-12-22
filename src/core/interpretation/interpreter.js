@@ -136,7 +136,7 @@ function safeProfessionalWorkContext(value) {
     operatingBrief: safe.operatingBrief || null,
     operatingDashboard: safe.operatingDashboard || null,
     workProducts: Array.isArray(safe.workProducts) ? safe.workProducts.slice(-5) : [],
-    connectedProfessionalTools: Array.isArray(safe.connectedProfessionalTools) ? safe.connectedProfessionalTools.slice(0, 40) : [],
+    connectedProfessionalTools: Array.isArray(safe.connectedProfessionalTools) ? safe.connectedProfessionalTools.slice(0, 12) : [],
     professionalToolDiscoveryStatus: safe.professionalToolDiscoveryStatus || 'NOT_AVAILABLE',
     professionalToolConnections: Array.isArray(safe.professionalToolConnections) ? safe.professionalToolConnections.slice(0, 20) : [],
     naturalLanguageContract: safe.naturalLanguageContract || null,
