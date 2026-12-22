@@ -41,6 +41,7 @@ import { createUniversalMerchantPaymentCoordinator } from './commerce/universalM
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
 import { createD1EducationStore } from '../education/d1EducationStore.js';
+import { validateProfessionalProfile, resolveProfessionalContext, buildProfessionalTaskContext, proposeProfessionalAdaptation } from './profession/professionalContext.js';
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null } = {}) {
@@ -840,6 +841,19 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
+
+    validateProfessionalProfile(profile, expected = {}) {
+      return validateProfessionalProfile(profile, expected);
+    },
+    resolveProfessionalContext(profiles, selection = {}) {
+      return resolveProfessionalContext(profiles, selection);
+    },
+    buildProfessionalTaskContext(profile, task = {}) {
+      return buildProfessionalTaskContext(profile, task);
+    },
+    proposeProfessionalAdaptation(profile, proposal = {}) {
+      return proposeProfessionalAdaptation(profile, proposal);
+    },
 
     coordinateInbound({
       message,
