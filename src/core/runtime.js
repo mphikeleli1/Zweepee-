@@ -963,6 +963,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!professionalProfiles) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' });
       return professionalProfiles.activate(input);
     },
+    linkProfessionalVaultDocument(input) {
+      return professionalWork.linkProfessionalVaultDocument(input);
+    },
     uploadProfessionalVaultDocument(input) {
       return professionalWork.uploadProfessionalVaultDocument(input);
     },
