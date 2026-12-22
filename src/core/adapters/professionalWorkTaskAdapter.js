@@ -1295,6 +1295,76 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           externalResourcesReserved: false, provenance: 'USER_SUPPLIED_PLANNING_INPUT' }, now });
     },
 
+    async linkProfessionalVaultDocument({ actorId, taskId, expectedVersion, vaultItemId,
+      documentId = null, clientReference = null, engagementId = null,
+      classification = 'INTERNAL', now = Date.now() } = {}) {
+      if (!professionalVaultStore || typeof professionalVaultStore.getMetadata !== 'function') {
+        return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
+      }
+      if (typeof authorizeProfessionalVaultAccess !== 'function') {
+        return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
+      }
+      if (typeof vaultItemId !== 'string' || !vaultItemId.trim() || vaultItemId.length > 180 ||
+          (documentId != null && (typeof documentId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(documentId))) ||
+          !['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED'].includes(classification)) {
+        return fail('PROFESSIONAL_VAULT_DOCUMENT_LINK_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok || found.task.version !== expectedVersion ||
+          found.task.status !== 'PREPARED' ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_DOCUMENT_WORK_RECORD_NOT_AVAILABLE', { retrySafe: true });
+      }
+      const authorization = await authorizeProfessionalVaultAccess({
+        actorId, action: 'LINK', taskId, itemId: vaultItemId,
+        purpose: 'LINK_PRIVATE_DOCUMENT_TO_PROFESSIONAL_WORK'
+      });
+      if (!authorization?.ok || authorization.actorId !== actorId ||
+          authorization.pinVerified !== true || authorization.consentGranted !== true ||
+          authorization.actionApproved !== true) {
+        return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
+      }
+      const stored = await professionalVaultStore.getMetadata(actorId, vaultItemId);
+      if (!stored?.item?.itemId) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
+      const logicalId = documentId || ('vault-' + vaultItemId);
+      const existing = (found.task.preparedActionRef.documentRecords || [])
+        .find((item) => item.vaultItemId === vaultItemId);
+      if (existing) return {
+        ok: true, outcome: 'PROFESSIONAL_VAULT_DOCUMENT_ALREADY_LINKED',
+        entry: existing, task: found.task, replay: true
+      };
+      const history = (found.task.preparedActionRef.documentRecords || [])
+        .filter((item) => item.documentId === logicalId);
+      const latestVersion = history.reduce((max, item) => Math.max(max, Number(item.version || 0)), 0);
+      return appendRegister({
+        actorId, taskId, expectedVersion, register: 'documentRecords',
+        entry: {
+          recordId: 'vault-link-' + vaultItemId,
+          documentId: logicalId,
+          documentAction: 'VAULT_LINK',
+          title: 'Private Vault document',
+          documentType: 'VAULT_FILE',
+          version: latestVersion + 1,
+          supersedesVersion: latestVersion || null,
+          clientReference: clientReference || null,
+          engagementId: engagementId || null,
+          storageReference: 'MRAI_ENCRYPTED_VAULT',
+          vaultItemId,
+          fileName: stored.item.fileName,
+          contentType: stored.item.contentType,
+          size: stored.item.size,
+          classification,
+          status: 'LINKED_TO_PROFESSIONAL_WORK',
+          provenance: 'OWNER_AUTHORIZED_ENCRYPTED_VAULT_LINK',
+          verificationStatus: 'FILE_CONTENT_NOT_REVIEWED',
+          fileContentStoredByThisRegister: false,
+          accessPermissionsEnforcedByThisRegister: false,
+          deletedByThisRegister: false
+        }, now
+      });
+    },
+
     async uploadProfessionalVaultDocument({ actorId, taskId, expectedVersion, documentId = null, workProductId = null, fileName, contentType, category = 'OTHER', bytes, description = null, clientReference = null, engagementId = null, classification = 'INTERNAL', now = Date.now() } = {}) {
       if (!professionalVaultStore || typeof professionalVaultStore.put !== 'function') return fail('PROFESSIONAL_VAULT_NOT_CONFIGURED');
       if (typeof authorizeProfessionalVaultAccess !== 'function') return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
