@@ -247,6 +247,9 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
   if (nextStatus === 'NOT_APPLICABLE' && !hasValue(evidence.reason)) {
     return { ok: false, code: 'NOT_APPLICABLE_REASON_REQUIRED' };
   }
+  if (nextStatus === 'NOT_APPLICABLE' && current.id === 'professional-review' && current.reviewRequired) {
+    return { ok: false, code: 'COMPETENT_PROFESSIONAL_REVIEW_CANNOT_BE_BYPASSED' };
+  }
   if (nextStatus === 'IN_PROGRESS' && current.status !== 'NOT_STARTED' &&
       !['BLOCKED', 'DEFERRED'].includes(current.status)) {
     return { ok: false, code: 'PROFESSIONAL_WORK_STAGE_TRANSITION_INVALID' };
