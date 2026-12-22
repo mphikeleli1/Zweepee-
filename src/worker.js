@@ -1401,7 +1401,8 @@ const worker = {
               capabilityAdapters: {},
               modalityAdapters: {},
               previewOnly: false,
-              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload)
+              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload),
+              sendInteractiveApproval: (to, payload) => transportAdapter.sendInteractiveButtonsReply(to, payload)
             });
             coreResult = await coreBridge.handle({
               provider: providerType,
