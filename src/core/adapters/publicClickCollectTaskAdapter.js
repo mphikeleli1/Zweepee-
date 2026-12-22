@@ -62,13 +62,14 @@ export function resolvePublicClickCollectOperation(task) {
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate'].includes(journey.data?.awaiting)) return null;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate', 'basket'].includes(journey.data?.awaiting)) return null;
   const max = journey.data.awaiting === 'merchant' || journey.data.awaiting === 'item' ? 160 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
       if (typeof answer !== 'string' || !answer.trim()) return false;
       if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
+      if (journey.data.awaiting === 'basket') return answer.trim().length <= 500;
       return answer.trim().length <= max;
     }
   });
@@ -83,6 +84,54 @@ export function createPublicClickCollectTaskAdapter({
   const discovery = new AnyPublicBusinessAdapter({ env, ...(fetchImpl ? { fetchImpl } : {}) });
   const courier = new TransportAggregator({ env, ...(fetchImpl ? { fetchImpl } : {}) });
   const menus = new RestaurantMenuService(commerceDb);
+
+  async function startBasketSelectionJourney({ actorId, task, discovery, now }) {
+    const catalogue = Array.isArray(discovery?.catalogue) ? discovery.catalogue
+      .filter((entry) => entry && entry.available !== false &&
+        Number.isSafeInteger(entry.priceCents) && entry.priceCents > 0 &&
+        typeof (entry.name || entry.itemName) === 'string' && String(entry.name || entry.itemName).trim())
+      .slice(0, 100) : [];
+    if (!catalogue.length) return fail('MERCHANT_LIVE_CATALOGUE_UNAVAILABLE', { retrySafe: true });
+    const journeyId = 'merchant-basket-' + task.taskId;
+    const question = {
+      questionId: 'merchant-basket-selection',
+      text: 'What would you like from this shop? Name the item and quantity. I will check it against the verified catalogue.',
+      answerContract: { type: 'free_text', maxLength: 500 }
+    };
+    let journey = await createJourney(journeyStore, {
+      actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
+      currentQuestion: question,
+      data: { adapter: ADAPTER, awaiting: 'basket', merchant: discovery.businessName,
+        catalogue, discoveryTaskId: task.taskId }
+    }, now);
+    if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
+      journey = await getJourney(journeyStore, actorId, journeyId);
+      if (journey.ok && (journey.journey.taskId !== task.taskId ||
+          journey.journey.data?.adapter !== ADAPTER ||
+          journey.journey.data?.awaiting !== 'basket')) return fail('MERCHANT_BASKET_JOURNEY_IDENTITY_CONFLICT');
+    }
+    if (!journey.ok) return journey;
+    return { ok: true, journey: journey.journey, question, catalogueCount: catalogue.length };
+  }
+
+  function resolveBasketSelection(answer, catalogue) {
+    const raw = String(answer || '').trim();
+    const quantityMatch = raw.match(/^([1-9]\d?)\s*(?:x|×)\s*(.+)$/i);
+    const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+    const requested = (quantityMatch ? quantityMatch[2] : raw).trim().toLocaleLowerCase();
+    const matches = catalogue.filter((entry) => {
+      const id = String(entry.id || entry.itemId || '').trim().toLocaleLowerCase();
+      const name = String(entry.name || entry.itemName || '').trim().toLocaleLowerCase();
+      return requested === id || requested === name;
+    });
+    if (matches.length !== 1) return fail(matches.length ? 'MERCHANT_BASKET_ITEM_AMBIGUOUS' : 'MERCHANT_BASKET_ITEM_NOT_IN_VERIFIED_CATALOGUE');
+    const item = matches[0];
+    const itemId = String(item.id || item.itemId || '').trim();
+    const name = String(item.name || item.itemName || '').trim();
+    const lineTotalCents = item.priceCents * quantity;
+    if (!itemId || !name || !Number.isSafeInteger(lineTotalCents) || lineTotalCents <= 0) return fail('MERCHANT_BASKET_SELECTION_INVALID');
+    return { ok: true, basket: [{ itemId, quantity, name, unitPriceCents: item.priceCents, lineTotalCents }] };
+  }
 
   async function askForMissingInput({ actorId, task, merchant, area, address, now }) {
     const hasItem = Boolean(value(task, 'item') || value(task, 'product') || value(task, 'food_item'));
@@ -340,8 +389,14 @@ export function createPublicClickCollectTaskAdapter({
         patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
       }, now);
       if (!saved.ok) return fail('MERCHANT_DISCOVERY_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
-      return { ok: true, outcome: 'VERIFIED_MERCHANT_CHANNEL_PREPARED', task: saved.task,
-        discovery: checked.discovery, customerMustCompleteSensitiveSteps: true, orderSubmissionEnabled: false };
+      const basketJourney = await startBasketSelectionJourney({
+        actorId, task: saved.task, discovery: checked.discovery, now
+      });
+      if (!basketJourney.ok) return { ...basketJourney, task: saved.task, retrySafe: true };
+      return { ok: true, outcome: 'MERCHANT_CATALOGUE_READY_FOR_BASKET',
+        task: saved.task, discovery: checked.discovery, basketJourney: basketJourney.journey,
+        question: basketJourney.question, catalogueCount: basketJourney.catalogueCount,
+        customerMustCompleteSensitiveSteps: true, orderSubmissionEnabled: false };
     },
 
     async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
@@ -350,6 +405,27 @@ export function createPublicClickCollectTaskAdapter({
       const taskResult = await getTask(taskStore, actorId, journey.taskId);
       if (!taskResult.ok) return taskResult;
       const task = taskResult.task;
+      if (journey.data.awaiting === 'basket') {
+        if (task.status !== 'PREPARED' || task.taskId !== journey.data.discoveryTaskId) return fail('MERCHANT_BASKET_TASK_STATE_MISMATCH');
+        const selection = resolveBasketSelection(answer, journey.data.catalogue);
+        if (!selection.ok) return selection;
+        const schema = resolvePublicClickCollectAnswerSchema(journey);
+        if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
+        const completed = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion: null, nextData: { ...journey.data, awaiting: null, selectedBasket: selection.basket }
+        }, now);
+        if (!completed.ok) return completed;
+        return {
+          ok: true, outcome: 'UNIVERSAL_MERCHANT_BASKET_SELECTED',
+          taskId: task.taskId, basket: selection.basket,
+          merchantName: journey.data.merchant,
+          nextStep: 'ORDER_APPROVAL_PREPARATION_REQUIRED',
+          orderSubmissionEnabled: false
+        };
+      }
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
       const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
