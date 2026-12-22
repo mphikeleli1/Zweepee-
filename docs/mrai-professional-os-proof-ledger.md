@@ -486,3 +486,10 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - The resulting invoice remains `DRAFT_NOT_ISSUED`, stores its source activity IDs, excludes expenses unless separately addressed, and does not calculate tax, send/issue an invoice, confirm payment or claim a balance.
 - Missing rates, mixed currencies, no billable entries or already-invoiced time trigger clarification with no invoice write.
 - Source only: no tests/builds, merge or deployment.
+
+## Implementation slice: client document submissions to the professional Vault
+
+- Added an actor-owned `clientDocuments` register and dashboard projection. Each submission records exact client/engagement, opaque member identity, provider event, Vault item reference, file metadata, and unverified/review-pending status.
+- The intended Worker route stores supported PDF/DOC/DOCX bytes in the professional's existing encrypted Vault only after the sender's active engagement relationship and `UPLOAD_DOCUMENTS` role are verified. The client cannot read the professional Vault; the professional still uses the existing PIN/consent/approval gates to retrieve or link the file.
+- This adapter/runtime storage path is now present. The Worker inbound media route and end-to-end retrieval proof remain to be wired and verified; do not yet claim client uploads are live.
+- Source only: no tests/builds, no migrations applied, no merge or deployment.
