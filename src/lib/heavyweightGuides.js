@@ -254,6 +254,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
     nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
+,
+  NSFAS: {
+    steps: [
+      { key: 'requestType', question: 'What NSFAS help do you need: new funding application, application status, appeal, allowance, payment or an account issue?' },
+      { key: 'academicYear', question: 'Which academic year is this about?' },
+      { key: 'institution', question: 'Which university or TVET college are you attending or applying to?' },
+      { key: 'status', question: 'What status or decision does your NSFAS account show? Summarise it without sharing your ID number, password or reference number.' },
+      { key: 'deadline', question: 'Is there an appeal or document deadline? Give the date only.' }
+    ],
+    officialUrl: 'https://www.nsfas.org.za/',
+    prompt: 'I can help organise your NSFAS application, status, appeal or allowance issue. Tell me the request type, academic year and institution. Never share your ID number, password, OTP or banking details here.',
+    checklist: ['NSFAS request type and academic year', 'University or TVET college', 'Current application/account status and any decision notice with identifiers removed', 'Relevant supporting documents requested by NSFAS', 'Any appeal or submission deadline'],
+    nextStep: 'Use the official NSFAS website and myNSFAS account for account-specific status, appeals and submissions. Keep your login credentials and OTP private. This preparation does not submit an application, appeal or change an allowance status.'
+  }
 
 });
 
