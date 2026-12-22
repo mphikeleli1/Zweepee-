@@ -46,6 +46,30 @@ function normalizeList(values, maxItems, maxLength = 160) {
   return result;
 }
 
+function taskText(task, key, max = 500) {
+  return isRecord(task) && text(task[key], max) ? clean(task[key], max) : null;
+}
+
+function taskList(task, key, maxItems = 20, maxLength = 240) {
+  const value = isRecord(task) ? task[key] : null;
+  return Array.isArray(value) && list(value, maxItems, maxLength)
+    ? Object.freeze(normalizeList(value, maxItems, maxLength))
+    : Object.freeze([]);
+}
+
+function experienceGuidance(level) {
+  const guidance = {
+    LEARNER: 'Explain the purpose and steps in plain language; define unfamiliar terms; use examples and checkpoints; keep all safety and approval controls.',
+    JUNIOR: 'Provide a clear sequence, explain important decisions, identify common errors and show when to ask a senior reviewer.',
+    INTERMEDIATE: 'Focus on method selection, dependencies, trade-offs, quality checks and escalation points; explain non-obvious assumptions.',
+    SENIOR: 'Use concise specialist-level reasoning, surface material risks, alternatives, interfaces and review evidence.',
+    LEAD: 'Emphasise governance, delegation, cross-team dependencies, assurance, resource constraints and accountable decisions.',
+    EXPERT: 'Support advanced analysis, edge cases, uncertainty, independent challenge and traceable technical decisions; do not assume authority.',
+    UNSPECIFIED: 'First establish the person’s familiarity with this work; adapt explanation depth without removing necessary safeguards.'
+  };
+  return guidance[level] || guidance.UNSPECIFIED;
+}
+
 /**
  * Validate and normalize a professional profile supplied by an authenticated
  * user. No profession name is privileged and no inferred field is accepted.
@@ -238,8 +262,38 @@ export function buildProfessionalTaskContext(profile, task = {}) {
     team: current.team,
     jurisdiction: current.jurisdiction,
     responsePreferences: current.preferences,
-    taskPurpose: text(task.purpose, 500) ? clean(task.purpose, 500) : null,
-    taskDeliverable: text(task.deliverable, 240) ? clean(task.deliverable, 240) : null,
+    taskPurpose: taskText(task, 'purpose'),
+    taskDeliverable: taskText(task, 'deliverable', 240),
+    taskContext: Object.freeze({
+      project: taskText(task, 'project', 240),
+      client: taskText(task, 'client', 240),
+      asset: taskText(task, 'asset', 240),
+      operatingContext: taskText(task, 'operatingContext', 500),
+      requirements: taskList(task, 'requirements'),
+      constraints: taskList(task, 'constraints'),
+      dependencies: taskList(task, 'dependencies'),
+      resources: taskList(task, 'resources'),
+      evidence: taskList(task, 'evidence'),
+      assumptions: taskList(task, 'assumptions'),
+      decisionOwner: taskText(task, 'decisionOwner', 160),
+      reviewer: taskText(task, 'reviewer', 160),
+      approver: taskText(task, 'approver', 160)
+    }),
+    adaptationGuidance: Object.freeze({
+      experienceLevel: current.experience.level,
+      experienceNotes: current.experience.notes || null,
+      guidance: experienceGuidance(current.experience.level),
+      teamRoles: current.team.roles,
+      teamStructure: current.team.structure || null,
+      declaredToolsInUse: current.tools.inUse,
+      requestedToolsNotYetVerified: current.tools.requested,
+      toolConnectionStatus: 'NOT_VERIFIED_BY_PROFILE'
+    }),
+    changeControl: Object.freeze({
+      requestedChanges: taskList(task, 'requestedChanges'),
+      status: taskList(task, 'requestedChanges').length ? 'CHANGE_REVIEW_AND_EXPLICIT_APPROVAL_REQUIRED' : 'NO_CHANGE_REQUESTED',
+      rule: 'Do not alter approved scope, requirements, records, responsibilities or permissions without explicit approval.'
+    }),
     executionAuthority: 'NONE',
     scopeChangePolicy: 'PROPOSE_AND_CONFIRM',
     professionalSignOff: 'REQUIRED_WHERE_LAW_OR_PROFESSIONAL_RULES_REQUIRE'
