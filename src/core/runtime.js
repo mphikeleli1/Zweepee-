@@ -256,6 +256,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         ? 'TRADES_SUPPLIER_SOURCE_SELECTION_REQUIRED'
         : 'TRADES_SUPPLIER_DISCOVERY_NOT_CONNECTED',
       ...(candidates.length ? { availableSources: candidates.map((item) => ({ providerId: item.providerId, toolId: item.toolId, name: item.name })) } : {}),
+      ...(candidates.length ? { message: 'More than one read-only supplier source is connected. Choose the exact source and tool reference before searching.' } : { message: 'No read-only supplier source is connected. No supplier or price has been invented.' }),
       sideEffects: false
     };
     const selected = candidates[0];
