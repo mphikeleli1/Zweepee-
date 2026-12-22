@@ -13,6 +13,7 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
 import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
 import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
 import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
+import { createProfessionalClientIntakeTokenStore } from '../profession/professionalClientIntakeTokenStore.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -77,6 +78,9 @@ export function createWorkerCoreBridge({
   const guardedWorkerDb = createOwnershipGuardedD1(env.DB, assertWriteOwnership);
   const inboundEventStore = createWorkerInboundEventBinding(guardedWorkerDb);
   const actorLinkStore = createD1WhatsAppActorLinkStore(guardedWorkerDb);
+  // Intake bearer-token records belong to Worker DB, protected by the same
+  // sender-ownership fence as other Worker-owned identity/event writes.
+  const professionalClientIntakeTokenStore = createProfessionalClientIntakeTokenStore({ db: guardedWorkerDb });
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -90,6 +94,7 @@ export function createWorkerCoreBridge({
     merchantPaymentAdapter,
     merchantOrderAdapter,
     merchantCourierAdapter,
+    professionalClientIntakeTokenStore,
     resolveProfessionalVaultOwner: async ({ actorId }) => {
       if (typeof actorId !== 'string' || !actorId.trim()) return null;
       return senderPhoneNumber;
