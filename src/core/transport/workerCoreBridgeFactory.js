@@ -248,6 +248,7 @@ export function createWorkerCoreBridge({
           const text = relationships.relationships.length === 0
             ? 'I could not find an active mrAI client engagement linked to this WhatsApp number. Please ask your professional to invite you first.'
             : 'This WhatsApp number is linked to more than one engagement. Please open the shared room for the correct engagement or ask your professional which one to use.';
+          await assertWriteOwnership();
           const sent = await sendResponseMessage(senderPhoneNumber,{text});
           return sent?.success === true
             ? { ok:true,outcome:'CLIENT_ENGAGEMENT_SELECTION_REQUIRED',relationshipCount:relationships.relationships.length }
@@ -262,12 +263,14 @@ export function createWorkerCoreBridge({
           now:typeof input.now === 'function' ? input.now() : Date.now()
         });
         if (!authorised?.ok) {
+          await assertWriteOwnership();
           const denied = await sendResponseMessage(senderPhoneNumber,{
             text:'Your current engagement role does not allow sending messages to the professional. Please contact the client lead or professional.'
           });
           return denied?.success === true
             ? { ok:true,outcome:'CLIENT_MESSAGE_PERMISSION_DENIED' } : authorised;
         }
+        await assertWriteOwnership();
         const saved = await runtime.recordProfessionalClientMemberMessage({
           actorId:relationship.actor_id,taskId:relationship.work_task_id,
           clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
@@ -356,7 +359,7 @@ export function createWorkerCoreBridge({
             : 'You have declined the engagement invitation. Your WhatsApp number has not been linked to this client workspace.';
           const receipt = await sendResponseMessage(senderPhoneNumber, {
             text:roomLink
-              ? confirmationText + '\\n\\nOpen your secure shared engagement room: ' + roomLink.url + '\\nThis single-use link expires at ' + new Date(roomLink.expiresAt).toISOString() + '.'
+              ? `${confirmationText}\n\nOpen your secure shared engagement room: ${roomLink.url}\nThis single-use link expires at ${new Date(roomLink.expiresAt).toISOString()}.`
               : confirmationText
           });
           if (receipt?.success !== true) {
@@ -402,7 +405,7 @@ export function createWorkerCoreBridge({
         const recipient = clientInvitation.deliveryRecipient;
         const token = clientInvitation.token;
         if (previewOnly || typeof sendResponseMessage !== 'function' ||
-            typeof recipient !== 'string' || !/^\\d{7,15}$/.test(recipient) ||
+            typeof recipient !== 'string' || !/^[0-9]{7,15}$/.test(recipient) ||
             typeof token !== 'string') {
           await professionalClientWhatsAppIdentityStore.revokeInvitation({ actorId:identity.actorId,token });
           return { ...result, ok:false, code:'CLIENT_INVITATION_DELIVERY_NOT_CONFIGURED' };
