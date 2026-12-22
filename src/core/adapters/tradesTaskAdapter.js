@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -573,6 +573,136 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               '). It is not approved, issued or sent. Confirm the supplier quotation, scope, VAT, delivery, warranty and terms before any authorised purchase.';
             preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_PO_DRAFT', jobId, rfqId, quotationId,
               purchaseOrderDraftId: poDraftId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_SUPPLIER_DELIVERY_RECORD' ||
+                     task.intent === 'TRADES_SUPPLIER_INVOICE_RECORD' ||
+                     task.intent === 'TRADES_SUPPLIER_RECONCILE') {
+            if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
+            const rfqId = readEntity(task, ['rfq_reference', 'procurement_id', 'rfq_id']);
+            const poId = readEntity(task, ['purchase_order_reference', 'purchase_order_id', 'po_reference']);
+            if (!rfqId || !poId) return { ok: false, code: 'TRADES_SUPPLIER_PO_REFERENCE_REQUIRED',
+              message: 'Give the exact RFQ reference and purchase-order draft reference. Nothing has been recorded.' };
+            const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
+              ? work.task.preparedActionRef.procurementRecords.filter((item) =>
+                  item.procurementId === rfqId && item.relatedReference === jobId && item.scopeReference === scopeReference)
+              : [];
+            const requisition = records.find((item) => item.recordId === rfqId && item.procurementType === 'REQUISITION');
+            const po = records.find((item) => item.recordId === poId && item.procurementType === 'PURCHASE_ORDER_DRAFT');
+            if (!requisition || !po || !po.supplier || !Number.isFinite(po.amount) ||
+                !/^[A-Z]{3}$/.test(String(po.currency || '').toUpperCase())) return fail('TRADES_SUPPLIER_PO_NOT_FOUND_OR_INCOMPLETE');
+            if (task.intent === 'TRADES_SUPPLIER_DELIVERY_RECORD') {
+              const deliveryRef = readEntity(task, ['delivery_reference', 'delivery_note', 'dispatch_reference']);
+              const receivedText = readEntity(task, ['received_quantity', 'quantity_received']);
+              const received = receivedText ? Number(receivedText.replace(/,/g, '').trim()) : NaN;
+              const supplier = readEntity(task, ['supplier', 'supplier_name']);
+              const title = readEntity(task, ['title', 'item', 'material']) || po.title;
+              const unit = readEntity(task, ['unit', 'capacity_unit']) || po.unit || null;
+              if (!deliveryRef || !supplier || supplier.toLowerCase() !== po.supplier.toLowerCase() ||
+                  !Number.isFinite(received) || received <= 0 || !Number.isFinite(po.quantity) ||
+                  received > po.quantity || (po.unit && unit !== po.unit)) {
+                return { ok: false, code: 'TRADES_SUPPLIER_DELIVERY_DETAILS_INVALID',
+                  message: 'Provide the delivery-note reference, exact supplier, item, received quantity and matching unit. The supplier must match the purchase-order draft, and received quantity cannot exceed the ordered quantity. Nothing was recorded.' };
+              }
+              const deliveryId = 'trades-delivery-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+              const duplicate = records.find((item) => item.recordId === deliveryId && item.procurementType === 'DELIVERY_RECORD');
+              if (duplicate) return { ok: true, outcome: 'TRADES_SUPPLIER_DELIVERY_ALREADY_RECORDED', delivery: duplicate, replay: true, externalActionsPerformed: false };
+              const priorDelivered = records.filter((item) => item.procurementType === 'DELIVERY_RECORD' &&
+                typeof item.notes === 'string' && item.notes.includes('purchaseOrderDraftId=' + poId))
+                .reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+              if (priorDelivered + received > po.quantity) return { ok: false, code: 'TRADES_SUPPLIER_DELIVERY_EXCEEDS_ORDER',
+                message: 'This delivery would make the recorded total exceed the ordered quantity. Check the delivery records before adding it.' };
+              const delivery = await professionalWork.recordProcurement({
+                actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+                recordId: deliveryId, procurementId: rfqId, procurementType: 'DELIVERY_RECORD',
+                title, description: readEntityValues(task, ['description', 'condition', 'delivery_date', 'notes'], 1800) || null,
+                supplier, quantity: received, unit, currency: po.currency, scopeReference, relatedReference: jobId,
+                status: 'PROVIDER_REPORTED_RECEIVED',
+                notes: 'Provider-reported delivery only; not independently confirmed. purchaseOrderDraftId=' + poId +
+                  '; deliveryReference=' + deliveryRef + '; cumulativeQuantityBefore=' + priorDelivered +
+                  '; condition and date are provider-reported.'
+              });
+              if (!delivery.ok) return delivery;
+              result = { ok: true, delivery: delivery.entry, purchaseOrderDraftId: poId, jobId,
+                privateToProvider: true, externalActionsPerformed: false };
+              message = 'Delivery ' + deliveryRef + ' recorded against purchase-order draft ' + poId +
+                ': ' + received + (unit ? ' ' + unit : '') + ' of ' + po.quantity +
+                '. This is your record of what was received, not an independent supplier or delivery confirmation.';
+              preparedActionRef = { kind: 'TRADES_SUPPLIER_DELIVERY_RECORDED', jobId, rfqId, purchaseOrderDraftId: poId,
+                deliveryRecordId: delivery.entry.recordId, externalActionsPerformed: false };
+            } else if (task.intent === 'TRADES_SUPPLIER_INVOICE_RECORD') {
+              const supplier = readEntity(task, ['supplier', 'supplier_name']);
+              const invoiceNumber = readEntity(task, ['invoice_number', 'invoice_reference']);
+              const amountText = readEntity(task, ['amount', 'invoice_amount', 'total']);
+              const normalizedAmount = amountText ? amountText.replace(/^(?:R|ZAR)\s*/i, '').replace(/,/g, '').trim() : '';
+              const currencyText = readEntity(task, ['currency']);
+              const currency = (currencyText || (/^(?:R|ZAR)\s*/i.test(amountText) ? 'ZAR' : '')).toUpperCase();
+              const amount = Number(normalizedAmount);
+              const title = readEntity(task, ['title', 'item', 'material']) || po.title;
+              if (!supplier || supplier.toLowerCase() !== po.supplier.toLowerCase() || !invoiceNumber ||
+                  !/^\d{1,10}(?:\.\d{1,2})?$/.test(normalizedAmount) ||
+                  !/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) {
+                return { ok: false, code: 'TRADES_SUPPLIER_INVOICE_DETAILS_INVALID',
+                  message: 'Provide the exact supplier, invoice number, invoice total and currency. The supplier must match the purchase-order draft. Nothing was recorded.' };
+              }
+              const invoiceId = 'trades-invoice-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+              const duplicate = records.find((item) => item.recordId === invoiceId && item.procurementType === 'INVOICE_RECORD');
+              if (duplicate) return { ok: true, outcome: 'TRADES_SUPPLIER_INVOICE_ALREADY_RECORDED', invoice: duplicate, replay: true, externalActionsPerformed: false };
+              const invoice = await professionalWork.recordProcurement({
+                actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+                recordId: invoiceId, procurementId: rfqId, procurementType: 'INVOICE_RECORD',
+                title, description: readEntityValues(task, ['description', 'invoice_date', 'vat', 'notes'], 1800) || null,
+                supplier, amount, currency, quantity: po.quantity, unit: po.unit || null,
+                scopeReference, relatedReference: jobId, status: 'PROVIDER_REPORTED_RECEIVED',
+                notes: 'Provider-entered invoice record only; not authenticated, tax-validated or approved. purchaseOrderDraftId=' + poId +
+                  '; invoiceNumber=' + invoiceNumber + '; purchaseOrderAmount=' + po.amount + '; purchaseOrderCurrency=' + po.currency
+              });
+              if (!invoice.ok) return invoice;
+              result = { ok: true, invoice: invoice.entry, purchaseOrderDraftId: poId, jobId,
+                privateToProvider: true, externalActionsPerformed: false };
+              message = 'Invoice ' + invoiceNumber + ' recorded against purchase-order draft ' + poId +
+                ' for ' + currency + ' ' + amount + '. It is not verified, approved or paid.';
+              preparedActionRef = { kind: 'TRADES_SUPPLIER_INVOICE_RECORDED', jobId, rfqId, purchaseOrderDraftId: poId,
+                invoiceRecordId: invoice.entry.recordId, externalActionsPerformed: false };
+            } else {
+              const invoiceId = readEntity(task, ['invoice_reference', 'invoice_id', 'procurement_record_id']);
+              if (!invoiceId) return { ok: false, code: 'TRADES_SUPPLIER_RECONCILE_INVOICE_REQUIRED',
+                message: 'Give the exact saved invoice record reference to reconcile. Nothing was changed.' };
+              const invoice = records.find((item) => item.recordId === invoiceId && item.procurementType === 'INVOICE_RECORD' &&
+                typeof item.notes === 'string' && item.notes.includes('purchaseOrderDraftId=' + poId));
+              if (!invoice) return fail('TRADES_SUPPLIER_RECONCILE_INVOICE_NOT_FOUND');
+              const deliveries = records.filter((item) => item.procurementType === 'DELIVERY_RECORD' &&
+                typeof item.notes === 'string' && item.notes.includes('purchaseOrderDraftId=' + poId));
+              const delivered = deliveries.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+              const ordered = Number(po.quantity);
+              const quantityMatches = Number.isFinite(ordered) && delivered === ordered;
+              const currencyMatches = String(invoice.currency || '').toUpperCase() === String(po.currency || '').toUpperCase();
+              const amountMatches = currencyMatches && Number(invoice.amount) === Number(po.amount);
+              const outcome = quantityMatches && amountMatches ? 'MATCHED_FOR_HUMAN_REVIEW' : 'EXCEPTION_REVIEW_REQUIRED';
+              const reviewId = 'trades-match-review-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-36);
+              const prior = records.find((item) => item.recordId === reviewId && item.procurementType === 'MATCH_REVIEW');
+              if (prior) return { ok: true, outcome: 'TRADES_SUPPLIER_MATCH_REVIEW_ALREADY_EXISTS', review: prior, replay: true, externalActionsPerformed: false };
+              const review = await professionalWork.recordProcurement({
+                actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+                recordId: reviewId, procurementId: rfqId, procurementType: 'MATCH_REVIEW',
+                title: 'PO, delivery and invoice reconciliation for ' + poId,
+                description: 'Ordered quantity ' + ordered + '; recorded delivered quantity ' + delivered +
+                  '; PO amount ' + po.currency + ' ' + po.amount + '; invoice amount ' + invoice.currency + ' ' + invoice.amount +
+                  '; delivery records ' + deliveries.length + '; invoice ' + invoiceId,
+                supplier: po.supplier, amount: invoice.amount, currency: invoice.currency,
+                quantity: delivered, unit: po.unit || null, scopeReference, relatedReference: jobId, status: outcome,
+                notes: 'Automated arithmetic/record-link check only; no proof of physical receipt, supplier authenticity, VAT compliance, invoice validity, approval or payment. purchaseOrderDraftId=' + poId +
+                  '; invoiceRecordId=' + invoiceId + '; quantityMatches=' + quantityMatches + '; amountMatches=' + amountMatches
+              });
+              if (!review.ok) return review;
+              result = { ok: true, review: review.entry, outcome, purchaseOrderDraftId: poId,
+                orderedQuantity: ordered, recordedDeliveredQuantity: delivered,
+                poAmount: po.amount, invoiceAmount: invoice.amount, externalActionsPerformed: false };
+              message = 'Reconciliation result for ' + poId + ': ' + outcome +
+                '. Ordered quantity ' + ordered + '; recorded deliveries ' + delivered +
+                '; PO total ' + po.currency + ' ' + po.amount + '; invoice total ' + invoice.currency + ' ' + invoice.amount +
+                '. This checks saved records only. A person must verify the goods, invoice, VAT and supplier before approval or payment. No approval or payment has occurred.';
+              preparedActionRef = { kind: 'TRADES_SUPPLIER_RECONCILIATION', jobId, rfqId, purchaseOrderDraftId: poId,
+                invoiceRecordId: invoiceId, outcome, externalActionsPerformed: false };
+            }
           } else if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
             const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
  Array.isArray(work.task.preparedActionRef.procurementRecords)
