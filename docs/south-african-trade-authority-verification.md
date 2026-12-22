@@ -129,3 +129,16 @@ The job lifecycle store now supports a customer selecting one of the provider id
 A selection is recorded as awaiting provider response; it does not send a WhatsApp message or otherwise contact the provider. The assigned provider can read only their own incoming requests and accept or decline against the current job version. Both decisions are recorded in a separate append-only lifecycle event stream. A provider acceptance changes the job to `PROVIDER_ACCEPTED`; it is not a quote, agreed price, appointment or booking. A decline leaves the customer free to select another eligible provider.
 
 Runtime methods expose customer selection, provider-owned incoming requests and provider response for authenticated callers. The WhatsApp natural-language selection/response journeys and outbound delivery are not yet wired, so these methods are not a claim of a live customer/provider messaging flow. Migration `0015_core_trades_provider_selection.sql` is source-only and has not been applied.
+
+
+## Customer provider choice and provider response (source implementation)
+
+The Core Trades adapter now exposes natural-language task intents for:
+- a customer selecting an exact business from the saved verified shortlist for an owned open job;
+- a tradesperson viewing incoming requests assigned to their own provider account;
+- a tradesperson accepting or declining an assigned request; and
+- a customer checking the saved status and provider response on their own job.
+
+The adapter delegates to the existing D1 job and lifecycle stores. Customer job lookup is actor-scoped; provider inbox and response operations are provider-actor-scoped. Provider choice must match exactly one business in the job's stored discovery snapshot, and the lifecycle store rechecks current verification, expiry, consent, availability, trade/specialisation, service area and profile version before recording the selection. A provider response requires the assigned provider identity and current job version.
+
+These actions record lifecycle state only. They do not send WhatsApp messages, contact providers, agree a quote, create a booking, collect money or certify work. The customer must separately review and agree any later quote before booking functionality can be added. The migration remains source-only; no database migration has been applied. No runtime or end-to-end tests are claimed by this source update.
