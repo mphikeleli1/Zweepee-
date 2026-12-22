@@ -134,9 +134,15 @@ export function createD1TaskStore(db) {
       const update = db.prepare(
         `UPDATE ${TABLE}
          SET status=?, version=?, record_json=?, updated_at=?
-         WHERE actor_id=? AND task_id=? AND version=? AND status=?`
+         WHERE actor_id=? AND task_id=? AND version=? AND status=?
+           AND NOT EXISTS (
+             SELECT 1 FROM core_v2_response_outbox o
+             WHERE o.actor_id=? AND o.provider=? AND o.inbound_event_id=? AND o.task_id=?
+               AND (o.outbox_id<>? OR o.execution_id<>? OR o.recipient<>? OR o.response_hash<>?)
+           )`
       ).bind(nextRecord.status,nextRecord.version,JSON.stringify(nextRecord),nextRecord.updatedAt,
-        actorId,taskId,expectedVersion,expectedStatus);
+        actorId,taskId,expectedVersion,expectedStatus,actorId,response.provider,response.inboundEventId,
+        taskId,response.outboxId,response.executionId,response.recipient,response.responseHash);
       const insert = db.prepare(
         `INSERT INTO core_v2_response_outbox
          (outbox_id,actor_id,provider,inbound_event_id,task_id,execution_id,recipient,
