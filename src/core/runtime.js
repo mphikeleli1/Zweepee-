@@ -198,7 +198,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createTradesAuthorityVerificationProvider(tradesAuthorityVerificationDependencies)
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
-  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore, jobStore: tradesJobStore });
+  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore, jobStore: tradesJobStore, jobLifecycleStore: tradesJobLifecycleStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
