@@ -46,9 +46,8 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
   const dueSoonActions = openActions.filter((item) =>
     Number.isFinite(item.dueAt) && item.dueAt >= now && item.dueAt <= now + 7 * 24 * 60 * 60 * 1000
   );
-  const dueTodayActions = openActions.filter((item) =>
-    Number.isFinite(item.dueAt) &&
-    new Date(item.dueAt).toDateString() === new Date(now).toDateString()
+  const dueWithin24Hours = openActions.filter((item) =>
+    Number.isFinite(item.dueAt) && item.dueAt >= now && item.dueAt <= now + 24 * 60 * 60 * 1000
   );
   const pendingDecisions = decisionsLog.filter((item) => isRecord(item) && !['DECIDED', 'WITHDRAWN'].includes(item.status));
   const pendingChanges = (Array.isArray(workRecord.changeRequests) ? workRecord.changeRequests : [])
@@ -58,7 +57,7 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
   const latestMeeting = Array.isArray(workRecord.meetings) ? workRecord.meetings.slice(-1)[0] || null : null;
   const completed = packages.filter((item) =>
     ['COMPLETED', 'APPROVED'].includes(item.status)).length;
-  const urgentAction = overdueActions[0] || dueTodayActions[0] || openActions.find((item) => item.priority === 'URGENT') ||
+  const urgentAction = overdueActions[0] || dueWithin24Hours[0] || openActions.find((item) => item.priority === 'URGENT') ||
     openActions.find((item) => item.priority === 'HIGH') || null;
   const next = urgentAction
     ? { id: urgentAction.actionId, instruction: urgentAction.description, output: null }
@@ -87,7 +86,9 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
     task: text(system.task?.summary, 500),
     progress: { completedPackages: completed, totalPackages: packages.length, openPackages: openPackages.length },
     nextBestStep: next ? {
-      workPackageId: text(next.id, 80),
+      kind: urgentAction ? 'ACTION' : 'WORK_PACKAGE',
+      workPackageId: urgentAction ? null : text(next.id, 80),
+      actionId: urgentAction ? text(urgentAction.actionId, 80) : null,
       instruction: text(next.instruction),
       expectedOutput: text(next.output)
     } : null,
@@ -99,7 +100,7 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
     operatingRegisters: {
       openActions: openActions.length,
       overdueActions: overdueActions.length,
-      dueTodayActions: dueTodayActions.length,
+      dueWithin24Hours: dueWithin24Hours.length,
       dueWithinSevenDays: dueSoonActions.length,
       pendingDecisions: pendingDecisions.length,
       pendingChangeConfirmations: pendingChanges.length,
