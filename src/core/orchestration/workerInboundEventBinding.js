@@ -85,7 +85,7 @@ export function createWorkerInboundEventBinding(db) {
             return fail('WORKER_CORE_EVENT_RECOVERY_RESULT_CORRUPT');
           }
           return {
-            ok: true, recovery: true, token: workerClaimToken,
+            ok: true, claimed: true, recovery: true, token: workerClaimToken,
             previousResult: previousResult.result, preparedResult
           };
         }
