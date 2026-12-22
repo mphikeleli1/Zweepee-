@@ -1,0 +1,111 @@
+/**
+ * Core-owned universal merchant order persistence.
+ *
+ * This module stores an immutable, actor/task-bound order proposal and
+ * token-fenced lifecycle facts. It does not call merchants, payment providers,
+ * or couriers. External effects remain behind the Core execution/approval gate.
+ */
+const fail = (code) => ({ ok: false, code });
+const id = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(value);
+const cents = (value, allowZero = false) => Number.isSafeInteger(value) && (allowZero ? value >= 0 : value > 0);
+const transitions = Object.freeze({
+  PREPARED: new Set(['AWAITING_APPROVAL', 'CANCELLED']),
+  AWAITING_APPROVAL: new Set(['APPROVED', 'CANCELLED']),
+  APPROVED: new Set(['PAYMENT_PENDING', 'MERCHANT_PENDING', 'CANCELLED']),
+  PAYMENT_PENDING: new Set(['MERCHANT_PENDING', 'UNCERTAIN', 'RECONCILIATION_REQUIRED', 'CANCELLED']),
+  MERCHANT_PENDING: new Set(['READY_FOR_COURIER', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
+  READY_FOR_COURIER: new Set(['IN_DELIVERY', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
+  IN_DELIVERY: new Set(['COMPLETED', 'UNCERTAIN', 'RECONCILIATION_REQUIRED']),
+  UNCERTAIN: new Set(['RECONCILIATION_REQUIRED', 'PAYMENT_PENDING', 'MERCHANT_PENDING', 'READY_FOR_COURIER', 'IN_DELIVERY']),
+  RECONCILIATION_REQUIRED: new Set(['PAYMENT_PENDING', 'MERCHANT_PENDING', 'READY_FOR_COURIER', 'IN_DELIVERY', 'COMPLETED']),
+  COMPLETED: new Set(),
+  CANCELLED: new Set()
+});
+const safeJson = (value) => JSON.stringify(value);
+
+export function createUniversalMerchantOrderStore(db) {
+  if (!db || typeof db.prepare !== 'function') throw new TypeError('Core D1 database is required');
+  return Object.freeze({
+    async createPreparedOrder(input, now = Date.now()) {
+      const basket = Array.isArray(input?.basket) ? input.basket : [];
+      const goods = input?.goodsSubtotalCents;
+      const courier = input?.courierAmountCents;
+      const margin = input?.platformMarginCents;
+      const total = input?.customerTotalCents;
+      if (!id(input?.orderId) || !id(input?.actorId) || !id(input?.taskId) ||
+          !id(input?.idempotencyKey) || !/^[a-f0-9]{64}$/i.test(String(input?.payloadHash || '')) ||
+          !String(input?.merchantName || '').trim() || !String(input?.merchantCategory || '').trim() ||
+          !String(input?.collectionAddress || '').trim() || !String(input?.deliveryAddress || '').trim() ||
+          input?.fulfilmentMethod !== 'CLICK_AND_COLLECT' || !basket.length || basket.length > 100 ||
+          !cents(goods, true) || !cents(courier) || !cents(margin, true) ||
+          !cents(total) || total !== goods + courier + margin ||
+          !String(input?.courierProviderId || '').trim() || !String(input?.courierQuoteId || '').trim() ||
+          !Number.isSafeInteger(input?.courierQuoteExpiresAt) || input.courierQuoteExpiresAt <= now ||
+          input?.currency !== 'ZAR') return fail('MERCHANT_ORDER_INPUT_INVALID');
+      for (const item of basket) {
+        if (!String(item?.itemId || '').trim() || !String(item?.name || '').trim() ||
+            !Number.isSafeInteger(item?.quantity) || item.quantity < 1 ||
+            !cents(item?.unitPriceCents) || !cents(item?.lineTotalCents) ||
+            item.lineTotalCents !== item.quantity * item.unitPriceCents) return fail('MERCHANT_ORDER_BASKET_INVALID');
+      }
+      if (basket.reduce((sum, item) => sum + item.lineTotalCents, 0) !== goods) return fail('MERCHANT_ORDER_SUBTOTAL_MISMATCH');
+      const existing = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND task_id=? LIMIT 1')
+        .bind(input.actorId, input.taskId).first();
+      if (existing) {
+        if (existing.payload_hash !== input.payloadHash) return fail('MERCHANT_ORDER_TASK_ALREADY_BOUND');
+        return { ok: true, order: existing, replay: true };
+      }
+      const result = await db.prepare(`INSERT OR IGNORE INTO core_v2_merchant_orders
+        (order_id,actor_id,task_id,idempotency_key,payload_hash,merchant_id,merchant_name,merchant_category,
+         branch_id,branch_name,collection_address,delivery_address,fulfilment_method,basket_json,
+         goods_subtotal_cents,courier_provider_id,courier_quote_id,courier_amount_cents,
+         courier_quote_expires_at,platform_margin_cents,customer_total_cents,currency,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(input.orderId,input.actorId,input.taskId,input.idempotencyKey,input.payloadHash,
+          input.merchantId || null,input.merchantName.trim(),input.merchantCategory.trim(),
+          input.branchId || null,input.branchName || null,input.collectionAddress.trim(),
+          input.deliveryAddress.trim(),'CLICK_AND_COLLECT',safeJson(basket),goods,
+          input.courierProviderId,input.courierQuoteId,courier,input.courierQuoteExpiresAt,
+          margin,total,'ZAR',now,now).run();
+      const saved = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND task_id=? LIMIT 1')
+        .bind(input.actorId,input.taskId).first();
+      if (!saved || saved.payload_hash !== input.payloadHash || saved.idempotency_key !== input.idempotencyKey) {
+        return fail('MERCHANT_ORDER_IDEMPOTENCY_CONFLICT');
+      }
+      return { ok: true, order: saved, replay: Number(result?.meta?.changes || 0) !== 1 };
+    },
+
+    async getOwnedOrder(actorId, orderId) {
+      if (!id(actorId) || !id(orderId)) return fail('MERCHANT_ORDER_IDENTITY_INVALID');
+      const order = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND order_id=? LIMIT 1')
+        .bind(actorId,orderId).first();
+      return order ? { ok: true, order } : fail('MERCHANT_ORDER_NOT_FOUND');
+    },
+
+    async transition({ actorId, orderId, expectedVersion, fromStatus, toStatus, patch = {} }, now = Date.now()) {
+      if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
+          !transitions[fromStatus]?.has(toStatus)) return fail('MERCHANT_ORDER_TRANSITION_INVALID');
+      const allowed = new Set(['approval_id','approval_payload_hash','payment_provider','payment_reference',
+        'payment_status','merchant_order_reference','merchant_status','courier_booking_id',
+        'courier_tracking_url','delivery_status']);
+      const entries = Object.entries(patch);
+      if (entries.some(([key]) => !allowed.has(key))) return fail('MERCHANT_ORDER_PATCH_REJECTED');
+      const assignments = ['lifecycle_status=?','version=version+1','updated_at=?',...entries.map(([key]) => key+'=?')];
+      const values = [toStatus,now,...entries.map(([,value]) => value),actorId,orderId,expectedVersion,fromStatus];
+      const result = await db.prepare(`UPDATE core_v2_merchant_orders SET ${assignments.join(',')}
+        WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status=?`)
+        .bind(...values).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return fail('MERCHANT_ORDER_VERSION_OR_STATE_CONFLICT');
+      return this.getOwnedOrder(actorId,orderId);
+    },
+
+    async bindApproval({ actorId, orderId, expectedVersion, approvalId, payloadHash }, now = Date.now()) {
+      if (!id(approvalId) || !/^[a-f0-9]{64}$/i.test(String(payloadHash || ''))) return fail('MERCHANT_ORDER_APPROVAL_BINDING_INVALID');
+      const found = await this.getOwnedOrder(actorId,orderId);
+      if (!found.ok) return found;
+      if (found.order.payload_hash !== payloadHash || found.order.lifecycle_status !== 'PREPARED') return fail('MERCHANT_ORDER_APPROVAL_PAYLOAD_MISMATCH');
+      return this.transition({ actorId,orderId,expectedVersion,fromStatus:'PREPARED',toStatus:'AWAITING_APPROVAL',
+        patch:{approval_id:approvalId,approval_payload_hash:payloadHash} },now);
+    }
+  });
+}
