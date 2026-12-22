@@ -1252,6 +1252,34 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             });
             break;
           }
+          case 'SHARE_CLIENT_DOCUMENT': {
+            const record = target.task.preparedActionRef;
+            const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+            const clientReference = entity('client_reference');
+            const engagementReference = entity('engagement_id');
+            const clientName = entity('client_name');
+            const clients = (record.clientRecords || []).filter((item)=>
+              item.consentStatus==='CONSENTED' &&
+              (clientReference ? item.clientRef===clientReference
+                : clientName ? normalise(item.displayLabel)===normalise(clientName) : false));
+            const engagements = (record.engagementRecords || []).filter((item)=>
+              clients.some((client)=>client.clientRef===item.clientReference) &&
+              (engagementReference ? item.engagementId===engagementReference : true));
+            if (clients.length!==1 || engagements.length!==1) {
+              return saveClarification(clients.length===0
+                ? 'Which consented client should receive the document?'
+                : clients.length>1 ? 'Which client should receive the document?'
+                  : 'Which engagement should I share the document with?');
+            }
+            const vaultItemId = entity('vault_item_id') || entity('document_id');
+            if (!vaultItemId) return saveClarification('Which saved Vault document should I share? Give me its document reference.');
+            commandResult = await this.shareClientDocument({
+              ...input,clientRef:clients[0].clientRef,
+              engagementId:engagements[0].engagementId,
+              vaultItemId,title:entity('document_title') || entity('title') || null
+            });
+            break;
+          }
           case 'SHARE_CLIENT_ITEM': {
             const record = target.task.preparedActionRef;
             const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2953,6 +2981,65 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         },now });
     },
 
+    async shareClientDocument({ actorId, taskId, expectedVersion, clientRef, engagementId, vaultItemId, title = null, now = Date.now() } = {}) {
+      if (!professionalVaultStore || typeof professionalVaultStore.getMetadata !== 'function' ||
+          typeof authorizeProfessionalVaultAccess !== 'function') {
+        return fail('PROFESSIONAL_VAULT_ACCESS_GATE_NOT_CONFIGURED');
+      }
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          typeof vaultItemId !== 'string' || !/^[A-Za-z0-9_-]{1,180}$/.test(vaultItemId) ||
+          (title != null && (typeof title !== 'string' || !title.trim() || title.length > 180))) {
+        return fail('PROFESSIONAL_CLIENT_DOCUMENT_SHARE_INPUT_INVALID');
+      }
+      const found = await getTask(taskStore,actorId,taskId);
+      if (!found.ok || found.task.version !== expectedVersion ||
+          found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_CLIENT_DOCUMENT_SHARE_WORKSTREAM_NOT_AVAILABLE',{retrySafe:true});
+      }
+      const work = found.task.preparedActionRef;
+      const client = (work.clientRecords || []).find((item)=>item.clientRef===clientRef && item.consentStatus==='CONSENTED');
+      const engagement = (work.engagementRecords || []).find((item)=>item.engagementId===engagementId && item.clientReference===clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_DOCUMENT_SHARE_RELATIONSHIP_NOT_ACTIVE');
+      const linked = (work.clientDocuments || []).some((item)=>
+        item.vaultItemId===vaultItemId && item.vaultOwnerId && item.clientReference===clientRef && item.engagementId===engagementId) ||
+        (work.documentRecords || []).some((item)=>
+          item.vaultItemId===vaultItemId && item.clientReference===clientRef && item.engagementId===engagementId);
+      if (!linked) return fail('PROFESSIONAL_CLIENT_DOCUMENT_NOT_LINKED_TO_ENGAGEMENT');
+      const existing = (work.clientSharedItems || []).find((item)=>
+        item.itemType==='DOCUMENT' && item.vaultItemId===vaultItemId &&
+        item.clientRef===clientRef && item.engagementId===engagementId);
+      if (existing) return existing.revokedAt
+        ? fail('PROFESSIONAL_CLIENT_DOCUMENT_SHARE_PREVIOUSLY_REVOKED')
+        : {ok:true,outcome:'PROFESSIONAL_CLIENT_DOCUMENT_ALREADY_SHARED',entry:existing,replay:true};
+      const authorization = await authorizeProfessionalVaultAccess({
+        actorId,action:'LINK',taskId,itemId:vaultItemId,
+        purpose:'SHARE_CLIENT_DOCUMENT_WITH_CLIENT'
+      });
+      if (!authorization?.ok || authorization.actorId!==actorId ||
+          authorization.pinVerified!==true || authorization.consentGranted!==true ||
+          authorization.actionApproved!==true) {
+        return fail(authorization?.code || 'PROFESSIONAL_VAULT_ACCESS_DENIED');
+      }
+      const stored = await professionalVaultStore.getMetadata(authorization.vaultOwnerId,vaultItemId);
+      if (!stored?.item?.itemId) return fail('PROFESSIONAL_VAULT_ITEM_NOT_FOUND');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',
+        new TextEncoder().encode([actorId,taskId,clientRef,engagementId,vaultItemId].join(':'))));
+      const shareId = 'docshare-' + Array.from(digest.slice(0,18),(byte)=>byte.toString(16).padStart(2,'0')).join('');
+      return appendRegister({actorId,taskId,expectedVersion,register:'clientSharedItems',
+        entry:{
+          shareId,clientRef,engagementId,itemType:'DOCUMENT',
+          title:(title || stored.item.fileName || 'Shared document').trim(),
+          content:'A document has been shared with you. Use the secure download link.',
+          vaultOwnerId:authorization.vaultOwnerId,vaultItemId,
+          fileName:stored.item.fileName,contentType:stored.item.contentType,size:stored.item.size,
+          visibility:'CLIENT_VISIBLE',revokedAt:null,downloadable:true,sharedBy:actorId
+        },now});
+    },
+
     async shareClientItem({ actorId, taskId, expectedVersion, clientRef, engagementId, shareId = 'share-' + crypto.randomUUID(), itemType, title, content, now = Date.now() } = {}) {
       const allowedTypes = ['UPDATE', 'DOCUMENT_REQUEST', 'APPOINTMENT', 'DELIVERABLE', 'DECISION', 'GENERAL_MESSAGE'];
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
@@ -2997,8 +3084,10 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           item.visibility === 'CLIENT_VISIBLE' && !item.revokedAt)
         .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0))
         .slice(-100)
-        .map(({ shareId, itemType, title, content, recordedAt }) => ({
-          shareId, itemType, title, content, sharedAt: recordedAt || null
+        .map((item) => ({
+          shareId:item.shareId,itemType:item.itemType,title:item.title,content:item.content,
+          sharedAt:item.recordedAt || null,
+          downloadAvailable:item.itemType==='DOCUMENT' && item.downloadable===true && Boolean(item.vaultItemId)
         }));
       return {
         ok: true, outcome: 'PROFESSIONAL_CLIENT_WORKSPACE_READY',
