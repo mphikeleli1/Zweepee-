@@ -119,10 +119,10 @@ export class D1ExecutionStore {
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
     sets.push('recovery_token = NULL', 'recovery_lease_until = NULL');
-    values.push(id, token);
+    values.push(id, expectedState, token);
     const result = await this.db.prepare(
       `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = ? AND recovery_token = ?`
-    ).bind(...values, expectedState, token).run();
+    ).bind(...values).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 
