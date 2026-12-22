@@ -104,6 +104,12 @@ export function renderWhatsAppCoreOutcome(result) {
   const dashboard = dashboardText(result);
   const workList = professionalWorkListText(result);
   if (result.ok === true) {
+    if (result.command === 'RECORD_LIFECYCLE_STAGE' && result.result?.stage) {
+      const stage = result.result.stage;
+      const stageName = text(stage.name, 100) || 'Work stage';
+      const status = text(stage.status, 40).toLowerCase().replace(/_/g, ' ');
+      return { text: stageName + ' is now marked as ' + status + '. This records progress only; it does not grant approval or sign-off.', handled: true, outcome, retrySafe: false };
+    }
     if (workList) {
       return { text: 'Your professional workstreams:\n' + workList, handled: true, outcome, retrySafe: false };
     }
