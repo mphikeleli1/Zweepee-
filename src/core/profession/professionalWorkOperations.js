@@ -95,8 +95,19 @@ export function reviewProfessionalWorkProduct(product, requirements = {}) {
     }
   }
   const evidence = Array.isArray(product.evidence) ? product.evidence : [];
+  const evidenceRequirements = Array.isArray(requirements.evidenceRequirements)
+    ? requirements.evidenceRequirements.filter((item) => typeof item === 'string' && item.trim()).slice(0, 40)
+    : [];
   if (requirements.evidenceRequired === true && evidence.length === 0) {
     findings.push({ severity: 'BLOCKER', code: 'EVIDENCE_MISSING', detail: 'Required supporting evidence has not been attached.' });
+  }
+  if (evidenceRequirements.length) {
+    findings.push({
+      severity: 'REVIEW',
+      code: 'PROFESSIONAL_EVIDENCE_REQUIREMENTS_CONFIRMATION',
+      detail: 'Confirm that each discipline-specific evidence requirement is satisfied; this automated check cannot establish evidence sufficiency.',
+      requirements: evidenceRequirements
+    });
   }
   const hasUncertaintyLanguage = /\b(assum|estimate|unknown|unverified|not confirmed|to be confirmed)\b/i.test(content);
   return {
@@ -108,6 +119,8 @@ export function reviewProfessionalWorkProduct(product, requirements = {}) {
       titlePresent: Boolean(cleanText(product.title, 180)),
       contentLength: content.length,
       evidenceCount: evidence.length,
+      evidenceRequirementsToConfirm: evidenceRequirements,
+      expectedDeliverable: product.expectedDeliverable || null,
       uncertaintyExplicitlyMentioned: hasUncertaintyLanguage,
       acceptanceCriteriaChecked: criteria.length
     },
