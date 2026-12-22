@@ -1020,6 +1020,60 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               reason: entity('reason')
             });
             break;
+          case 'START_CLIENT_INTAKE': {
+            const clientName = entity('client_name') || entity('recipient') || '';
+            const engagementTitle = entity('engagement_title') || '';
+            const scope = entity('scope') || null;
+            const deliverable = entity('deliverable') || null;
+            if (!clientName.trim() || !engagementTitle.trim()) {
+              return fail('PROFESSIONAL_CLIENT_INTAKE_DETAILS_REQUIRED');
+            }
+            if (clientName.length > 160 || engagementTitle.length > 240 ||
+                (scope && scope.length > 4000) || (deliverable && deliverable.length > 2000)) {
+              return fail('PROFESSIONAL_CLIENT_INTAKE_DETAILS_INVALID');
+            }
+            const clientRef = makeId('client');
+            const engagementId = makeId('mandate');
+            const existingClient = (target.task.preparedActionRef.clientRecords || [])
+              .find((item) => item.clientRef === clientRef);
+            let clientResult = existingClient
+              ? { ok: true, task: target.task, entry: existingClient, replay: true }
+              : await this.recordClientContext({
+                  ...input, clientRef, displayLabel: clientName.trim(),
+                  consentStatus: (entity('consent_status') || 'NOT_RECORDED').toUpperCase(),
+                  notes: entity('notes') || null
+                });
+            if (!clientResult.ok) return clientResult;
+            const existingMandate = (clientResult.task.preparedActionRef.engagementRecords || [])
+              .find((item) => item.engagementId === engagementId);
+            const mandateResult = existingMandate
+              ? { ok: true, task: clientResult.task, entry: existingMandate, replay: true }
+              : await this.recordEngagement({
+                  actorId, taskId: target.task.taskId,
+                  expectedVersion: clientResult.task.version,
+                  recordId: engagementId, engagementId,
+                  engagementType: 'MANDATE', clientReference: clientRef,
+                  title: engagementTitle.trim(), scope, deliverable,
+                  notes: 'Draft client intake mandate. Terms and client acceptance are not verified.'
+                });
+            if (!mandateResult.ok) {
+              return fail('PROFESSIONAL_CLIENT_INTAKE_PARTIALLY_RECORDED', {
+                clientCreated: true, clientReference: clientRef,
+                engagementCreated: false, recoveryRequired: true,
+                reason: mandateResult.code
+              });
+            }
+            commandResult = {
+              ok: true, outcome: 'PROFESSIONAL_CLIENT_INTAKE_STARTED',
+              client: clientResult.entry || existingClient,
+              engagement: mandateResult.entry || existingMandate,
+              task: mandateResult.task,
+              replay: Boolean(clientResult.replay && mandateResult.replay),
+              consentStatus: clientResult.entry?.consentStatus || existingClient?.consentStatus || 'NOT_RECORDED',
+              contractExecuted: false, clientAccepted: false
+            };
+            break;
+          }
           case 'RECORD_CLIENT_CONTEXT':
             commandResult = await this.recordClientContext({
               ...input, clientRef: entity('client_reference') || makeId('client'),
