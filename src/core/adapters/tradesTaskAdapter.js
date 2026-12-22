@@ -222,6 +222,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'Verification: ' + verificationText + '.',
           expiry ? 'Verification valid until: ' + expiry + '.' : null,
           lastReview ? 'Last review decision recorded: ' + lastReview + '.' : null,
+          provider.verificationStatus === 'MORE_EVIDENCE_REQUIRED'
+            ? (provider.evidenceRequest
+              ? 'Evidence requested by the reviewer: ' + provider.evidenceRequest
+              : 'The reviewer requested more evidence but did not provide a reason in the recorded decision.')
+            : null,
           'Public listing: ' + listingText + '.',
           'Your declared availability: ' + availabilityText + '.',
           'mrAI records the status supplied by its verification workflow; it does not itself certify trade qualifications.'
