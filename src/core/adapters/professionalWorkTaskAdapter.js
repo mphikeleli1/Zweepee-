@@ -2834,6 +2834,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024) {
         return fail('PROFESSIONAL_CLIENT_DOCUMENT_SUBMISSION_INVALID');
       }
+      if (!professionalVaultStore || typeof professionalVaultStore.getMetadata !== 'function') return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_NOT_CONFIGURED');
+      const metadata = await professionalVaultStore.getMetadata(actorId,vaultItemId);
+      if (!metadata || metadata.fileName !== fileName || metadata.contentType !== contentType || metadata.size !== size) {
+        return fail('PROFESSIONAL_CLIENT_DOCUMENT_VAULT_ITEM_MISMATCH');
+      }
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
       const work = found.task.preparedActionRef;
