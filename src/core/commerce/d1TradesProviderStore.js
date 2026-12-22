@@ -104,8 +104,8 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         WHERE verification_status='VERIFIED' AND verification_valid_until > ? AND public_listing_consent=1
           AND availability_status IN ('AVAILABLE','LIMITED')
           AND lower(trade)=?
-        ORDER BY business_name COLLATE NOCASE ASC LIMIT ?
-      `).bind(timestamp, wantedTrade, limit).all();
+        ORDER BY business_name COLLATE NOCASE ASC LIMIT 250
+      `).bind(timestamp, wantedTrade).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       const providers = [];
       for (const row of rows) {
@@ -121,7 +121,7 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           });
         } catch (_) { /* Invalid provider records are excluded from discovery. */ }
       }
-      return { ok: true, providers };
+      return { ok: true, providers: providers.slice(0, limit) };
     }
   });
 }
