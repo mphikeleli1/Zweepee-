@@ -1,18 +1,12 @@
 /**
  * Server-side VerifyNow connector for South African provider onboarding.
- *
- * This is a data-source client, not a certification engine. It verifies only
- * the specific identity/business facts returned by VerifyNow. Trade licences,
- * qualifications, insurance and identity-to-account binding require separate
- * trusted attestations before a provider can become VERIFIED.
- *
- * Keep VERIFYNOW_API_KEY in a Worker secret. Never expose it to WhatsApp,
- * browser clients, logs, or persisted provider profiles.
+ * This is a data-source client, not a certification engine.
+ * Keep VERIFYNOW_API_KEY in a Worker secret; never expose it to clients or logs.
  */
 const BASE_URL = 'https://www.verifynow.co.za/api/external';
 const clean = (value, max = 200) =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
-const normalise = (value) => String(value || '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toLocaleUpperCase('en-ZA');
+const normalise = (value) => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-ZA');
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
 function readIdentityResult(payload) {
@@ -94,7 +88,7 @@ export function createVerifyNowClient({
     mode,
 
     async verifySaIdentity({ idNumber, expectedFirstNames, expectedSurname, idempotencyKey } = {}) {
-      if (typeof idNumber !== 'string' || !/^\\d{13}$/.test(idNumber) ||
+      if (typeof idNumber !== 'string' || !/^\d{13}$/.test(idNumber) ||
           !clean(expectedFirstNames, 120) || !clean(expectedSurname, 120)) {
         return fail('VERIFYNOW_IDENTITY_INPUT_INVALID');
       }
@@ -105,28 +99,23 @@ export function createVerifyNowClient({
       if (!response.ok) return response;
       const result = readIdentityResult(response.payload);
       if (!result) return fail('VERIFYNOW_IDENTITY_RESULT_UNRECOGNISED');
-      const identityMatches = result.idValid === true &&
-        normalise(result.firstNames) === normalise(expectedFirstNames) &&
-        normalise(result.surname) === normalise(expectedSurname) &&
-        result.deceasedStatus !== 'Deceased';
+      const namesMatch = normalise(result.firstNames) === normalise(expectedFirstNames);
+      const surnameMatch = normalise(result.surname) === normalise(expectedSurname);
+      const notRecordedAsDeceased = result.deceasedStatus !== 'Deceased';
       return {
         ok: true,
-        verified: identityMatches,
+        verified: result.idValid === true && namesMatch && surnameMatch && notRecordedAsDeceased,
         source: 'VERIFYNOW_HOME_AFFAIRS_SA_ID',
         checkedAt: new Date().toISOString(),
         transactionReference: result.transactionId,
-        match: {
-          idValid: result.idValid,
-          namesMatch: normalise(result.firstNames) === normalise(expectedFirstNames),
-          surnameMatch: normalise(result.surname) === normalise(expectedSurname),
-          notRecordedAsDeceased: result.deceasedStatus !== 'Deceased'
-        }
+        match: { idValid: result.idValid, namesMatch, surnameMatch, notRecordedAsDeceased },
+        limitation: 'A valid ID/name match does not prove the WhatsApp account holder is the ID holder. A separate identity-to-person check is required.'
       };
     },
 
     async verifyCipcCompany({ registrationNumber, idempotencyKey } = {}) {
       if (typeof registrationNumber !== 'string' ||
-          !/^\\d{4}\\/\\d{6}\\/\\d{2}$/.test(registrationNumber)) {
+          !/^\d{4}\/\d{6}\/\d{2}$/.test(registrationNumber)) {
         return fail('VERIFYNOW_CIPC_REGISTRATION_INPUT_INVALID');
       }
       const response = await post('/cipc', {
