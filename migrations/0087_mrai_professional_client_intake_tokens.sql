@@ -1,4 +1,5 @@
 -- Dedicated, hashed bearer-token records for professional client intake.
+-- Apply to the Worker-owned D1 database; the public intake route is served by the Worker.
 -- Tokens are never stored in plaintext; payloads and uploaded documents do not belong here.
 CREATE TABLE IF NOT EXISTS mrai_professional_client_intake_tokens (
   token_hash TEXT PRIMARY KEY,
