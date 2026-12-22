@@ -147,3 +147,14 @@ The shared custody foundation has progressed beyond the initial contract:
 - The custody adapter requires a verified sender fence before download and again before storage, explicit workflow purpose/category, event-bound consent evidence, strict file checks and lookup-only recovery after uncertain writes.
 
 **Core typed-modality registration remains deliberately disabled.** The three existing Green-API workflows continue to use their established authorisation and domain logic, now sharing the same safe provider download boundary. The generic Core custody adapter still requires explicit event-bound purpose/consent providers and an ownership-fenced Vault store before it can be registered. Meta media needs its configured access token and inbound media mapping. No workflow was replaced, no approval rule was weakened, and the Core database-isolation gate remains unchanged. Do not apply migration 0093 or enable generic Core custody until those bindings are complete and the migration is reviewed.
+
+### Shared media route consolidation and recovery hardening — 23 December 2026
+
+The existing Green-API workflows now share the same bounded request-scoped downloader:
+- Secure client engagement documents use `saveWhatsAppDocumentToVault()`, now backed by the shared resolver and bound to the inbound event ID.
+- Candidate CV uploads use the shared resolver before the existing signature validation, private Vault/KV storage, extraction and candidate-confirmation workflow. The inbound event ID is passed through; a missing CV filename can be safely derived from the declared supported MIME type, while actual bytes still have to pass signature checks.
+- Restaurant menu images use the shared resolver before the existing 5 MB image limit, MIME check and vision extraction. Extracted content remains an unconfirmed draft.
+
+The Vault's source-event replay check now compares a SHA-256 digest of the actual bytes and the workflow/custody metadata, not merely filename and size. Reuse of one event key for different content or a different provider/workflow is rejected. Typed inbound recovery now catches adapter reconciliation exceptions and records a retry-safe recovery result rather than allowing the exception to escape the coordinator.
+
+**Remaining activation requirements, not code to guess at:** Meta media needs the actual configured Graph API access token/version and a normalized Meta media event from the Worker. Core's generic DOCUMENT/IMAGE adapter needs an explicit event-bound consent provider, a verified workflow-purpose resolver and an ownership-fenced Vault store; it is not registered by default. The D1+R2 write is not a cross-service atomic transaction, so hard-crash orphan-object cleanup remains a separate storage-maintenance requirement. Migration 0093 remains unapplied. No tests/builds/deployments were run.
