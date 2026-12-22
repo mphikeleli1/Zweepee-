@@ -552,3 +552,10 @@ The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `mig
 
 - `GET /api/v25/client-room/document/:shareId` requires the room's HttpOnly session cookie, a currently active member link, active client consent, the exact engagement, and a currently shared non-revoked document item.
 - The route reads bytes only from the encrypted professional Vault and verifies content type and size against the share record. It returns an attachment with `no-store` and `nosniff`; no public file URL is created.
+
+
+## Implementation slice: professional-to-client WhatsApp replies
+
+- Added `REPLY_TO_CLIENT` as an explicit professional action. It requires one consented client/engagement and exact message content. Default audience is one unique CLIENT_LEAD (or the only active member); the whole team is contacted only when explicitly requested.
+- The authenticated bridge sends through the professional's current WhatsApp provider only when each member's stored provider matches, checks sender ownership before each send, and records each recipient outcome in the client interaction register. Failed/uncertain sends are not automatically retried.
+- This creates a real outbound WhatsApp reply path, not merely a room update. Provider delivery and audit persistence still need runtime verification.
