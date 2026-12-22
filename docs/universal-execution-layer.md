@@ -183,3 +183,8 @@ implement all three lease operations.
 ## Durable WhatsApp response outbox
 
 Core 2.0 now has a separate response-outbox schema and D1 store contract for task-result notifications. An outbox item is immutable and uniquely keyed by actor, provider, inbound event and task; it binds the exact execution ID, authenticated recipient, response text and response hash. Delivery uses a token-fenced PENDING → SENDING → SENT lifecycle. A failed or expired SENDING lease becomes UNCERTAIN, never automatically PENDING: WhatsApp does not provide a uniform provider-side idempotency guarantee, so retrying after an ambiguous send could duplicate a user-facing confirmation. This outbox is a persistence foundation only; it is not yet connected to task completion or the authenticated Worker sender path. The migration is not applied, and no live delivery is enabled.
+
+
+### Atomic task completion plus response enqueue
+
+The Core D1 task store exposes `compareAndSwapWithResponse(...)` for the completion boundary. It batches the task's version/status-fenced transition to COMPLETED with insertion of its immutable PENDING response-outbox row in the same Core D1 transaction. The task update is additionally blocked when the same actor/provider/inbound-event/task key already has a conflicting outbox identity. The method requires an explicit authenticated recipient, provider event identity, execution ID, response text and SHA-256 response hash; it does not infer a phone number from actorId. This is a persistence primitive only: current runtime execution/recovery paths do not yet supply this authenticated delivery context or call this method, so atomic completion-and-notification is not yet integrated. Tests remain unrun.
