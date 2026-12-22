@@ -25,6 +25,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
+import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -60,6 +61,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
+  const responseOutbox = createD1ResponseOutbox(db);
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
@@ -426,6 +428,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     taskStore,
     eventStore,
     approvalStore,
+    responseOutbox,
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
