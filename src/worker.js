@@ -1888,7 +1888,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
             messageText = 'The user uploaded an image. It was not uploaded during an active restaurant-menu setup. Ask what they want help doing with the image. Do not extract, publish, order, or change anything.';
           } else {
-            const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
+            const extracted = await extractRestaurantMenuFromImage(env, { ...greenMessage.media, eventId: inboundMessageId });
             if (!extracted.ok) {
               messageText = 'The user uploaded an image during restaurant-menu setup, but menu extraction failed: ' +
                 String(extracted.reason || 'image could not be read') +
