@@ -91,15 +91,15 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
 
     const learnerProfileId = 'school-learner-' + task.taskId;
     const guardianProfileId = 'school-guardian-' + actorId.slice(-32);
-    const guardian = await educationStore.createProfile(actorId, {
-      profileId: guardianProfileId, profileType: 'PARENT_GUARDIAN',
-      displayName: 'Parent or guardian profile', createdAt: timestamp
-    });
-    if (!guardian.ok && guardian.code !== 'EDUCATION_PROFILE_IDENTITY_INVALID') {
-      // A profile already present for this actor is safe to reuse only after
-      // reading it back through the actor-scoped store.
-      const existingGuardian = await educationStore.getProfile(actorId, guardianProfileId);
-      if (!existingGuardian || existingGuardian.profileType !== 'PARENT_GUARDIAN') return guardian;
+    const existingGuardian = await educationStore.getProfile(actorId, guardianProfileId);
+    if (!existingGuardian) {
+      const guardian = await educationStore.createProfile(actorId, {
+        profileId: guardianProfileId, profileType: 'PARENT_GUARDIAN',
+        displayName: 'Parent or guardian profile', createdAt: timestamp
+      });
+      if (!guardian.ok) return guardian;
+    } else if (existingGuardian.profileType !== 'PARENT_GUARDIAN' || existingGuardian.actorId !== actorId) {
+      return fail('SCHOOL_ADMISSIONS_GUARDIAN_PROFILE_CONFLICT');
     }
     const existingLearner = await educationStore.getProfile(actorId, learnerProfileId);
     if (!existingLearner) {
