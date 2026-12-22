@@ -132,7 +132,7 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
       const host = new URL(item.url).hostname.toLowerCase();
       return !['google.com', 'www.google.com', 'youtube.com', 'www.youtube.com'].includes(host);
     } catch { return false; }
-  }).slice(0, 12));
+  }).slice(0, 30));
   return { candidates, checkedAt: Date.now(), searchUrl };
 }`;
 
