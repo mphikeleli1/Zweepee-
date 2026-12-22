@@ -108,3 +108,9 @@ When the latest independent-review decision for the authenticated provider is `M
 The provider can explain what has been addressed and include document names or reference details. The response is recorded for the reviewer and leaves the verification decision unchanged; only the independent reviewer can make a new decision. The optional evidence-reference field is metadata only. This journey does **not** upload files, validate documents, or certify evidence. Actual file upload and reviewer-side response handling remain separate integration work.
 
 Migration `0013_core_trades_provider_evidence_responses.sql` is source-only and has not been applied.
+
+## Reviewer handling of provider responses
+
+The authenticated reviewer queue now includes the provider's latest response and submitted document-reference metadata for the exact outstanding `MORE_EVIDENCE_REQUIRED` decision. Response-bearing cases are surfaced ahead of other pending cases. The reviewer still must pass the independent reviewer-authorization check and submit a fresh decision against the current profile version.
+
+A renewed decision is blocked until a response exists for the latest evidence request and profile version. The response does not count as verification evidence by itself; a `VERIFY` decision still requires the independent credential-verification provider to return all required identity, account-binding, business, issuer, scope and currency attestations. The reviewer queue is a service/API capability; no reviewer dashboard or user-facing reviewer interface is claimed here.
