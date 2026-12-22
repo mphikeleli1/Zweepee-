@@ -992,3 +992,29 @@ test('stale Worker claim recovery prefers the exact persisted prepared answer ov
   assert.equal(result.recovered, true);
   assert.deepEqual(recoveredPayload, preparedAnswer);
 });
+
+
+test('Core never reports success when Worker result persistence loses its claim after a durable task write', async () => {
+  const message = 'Find me a job as a drone pilot';
+  const tasks = taskStore();
+  const events = memoryEventStore();
+  events.complete = async () => ({
+    ok: false, code: 'WORKER_CORE_RESULT_NOT_RECORDED'
+  });
+  const result = await coordinateInboundMessage({
+    ...base,
+    eventStore: events,
+    env: modelEnv(message),
+    message,
+    journeyStore: { async listByActor() { return []; } },
+    taskStore: tasks
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INBOUND_EVENT_RESULT_PERSISTENCE_PENDING');
+  assert.equal(result.retrySafe, true);
+  assert.equal(tasks.records.size, 1);
+  const event = events.records.get(base.provider + ':' + base.eventId);
+  assert.equal(event.status, 'PROCESSING');
+  assert.equal(event.result.code, 'JOB_SEEKING');
+});
