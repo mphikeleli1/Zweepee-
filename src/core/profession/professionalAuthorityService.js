@@ -81,5 +81,56 @@ export function createProfessionalAuthorityService({ provider } = {}) {
         }
       };
     }
+
+    async submitReviewDecision({
+      actorId, authenticatedActorId, reviewerActorId, reviewRequestId,
+      productId, productVersion, jurisdiction, decision, comments = null,
+      professionalBody = null, now = Date.now()
+    } = {}) {
+      if (!clean(reviewRequestId, 160) ||
+          !['ACCEPTED_WITH_COMMENTS', 'REVISION_REQUIRED', 'DECLINED'].includes(decision) ||
+          (comments != null && (typeof comments !== 'string' || comments.length > 5000)) ||
+          typeof provider.recordProfessionalReviewDecision !== 'function') {
+        return fail('PROFESSIONAL_REVIEW_DECISION_INPUT_INVALID');
+      }
+      const verified = await this.verifyReviewer({
+        actorId, authenticatedActorId, reviewerActorId, productId,
+        productVersion, jurisdiction, professionalBody, action: 'REVIEW', now
+      });
+      if (!verified.ok) return verified;
+
+      let receipt;
+      try {
+        receipt = await provider.recordProfessionalReviewDecision({
+          reviewRequestId, productId, productVersion, reviewerActorId,
+          attestation: verified.attestation, decision,
+          comments: comments == null ? null : comments.trim(),
+          recordedAt: now
+        });
+      } catch (_) {
+        return fail('PROFESSIONAL_REVIEW_DECISION_STORE_UNAVAILABLE');
+      }
+      if (!isRecord(receipt) || receipt.persisted !== true ||
+          receipt.reviewRequestId !== reviewRequestId ||
+          receipt.productId !== productId ||
+          receipt.productVersion !== productVersion ||
+          receipt.reviewerActorId !== reviewerActorId ||
+          receipt.decision !== decision ||
+          !clean(receipt.decisionId, 180) ||
+          !Number.isFinite(receipt.recordedAt)) {
+        return fail('PROFESSIONAL_REVIEW_DECISION_RECEIPT_INVALID');
+      }
+      return {
+        ok: true,
+        outcome: 'PROFESSIONAL_REVIEW_DECISION_RECORDED',
+        decision: {
+          decisionId: receipt.decisionId, reviewRequestId,
+          productId, productVersion, reviewerActorId, decision,
+          recordedAt: receipt.recordedAt,
+          approvalGranted: false, professionalSignOffGranted: false,
+          finalApprovalStatus: 'NOT_APPROVED'
+        }
+      };
+    },
   });
 }
