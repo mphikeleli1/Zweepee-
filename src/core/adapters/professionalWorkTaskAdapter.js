@@ -2523,15 +2523,18 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         entry: { projectId, name: name.trim(), objective: objective.trim(), status, owner, dueAt }, now });
     },
 
-    async recordAction({ actorId, taskId, expectedVersion, actionId, description, owner = null, dueAt = null, priority = 'NORMAL', status = 'OPEN', dependencyIds = [], now = Date.now() } = {}) {
+    async recordAction({ actorId, taskId, expectedVersion, actionId, description, owner = null, ownerReference = null, relatedReference = null, scheduleReference = null, dueAt = null, priority = 'NORMAL', status = 'OPEN', dependencyIds = [], now = Date.now() } = {}) {
       if (typeof actionId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(actionId) ||
           typeof description !== 'string' || !description.trim() || description.length > 2000 ||
           (dueAt != null && !Number.isFinite(dueAt)) ||
+          (ownerReference != null && (typeof ownerReference !== 'string' || ownerReference.length > 180)) ||
+          (relatedReference != null && (typeof relatedReference !== 'string' || relatedReference.length > 180)) ||
+          (scheduleReference != null && (typeof scheduleReference !== 'string' || scheduleReference.length > 180)) ||
           !['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(priority) ||
           !['OPEN', 'IN_PROGRESS', 'BLOCKED', 'DONE', 'CANCELLED'].includes(status) ||
           !Array.isArray(dependencyIds) || dependencyIds.length > 30) return fail('PROFESSIONAL_ACTION_INVALID');
       return appendRegister({ actorId, taskId, expectedVersion, register: 'actions',
-        entry: { actionId, description: description.trim(), owner, dueAt, priority, status, dependencyIds }, now });
+        entry: { actionId, description: description.trim(), owner, ownerReference, relatedReference, scheduleReference, dueAt, priority, status, dependencyIds }, now });
     },
 
     async recordDecision({ actorId, taskId, expectedVersion, decisionId, question, options = [], decision = null, owner = null, rationale = null, status = 'AWAITING_DECISION', now = Date.now() } = {}) {
