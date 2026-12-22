@@ -210,16 +210,8 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         const result = await db.prepare(`
           SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
           FROM core_trades_jobs WHERE provider_actor_id=? AND provider_response_status='ACCEPTED'
-            AND (
-              (status='PROVIDER_ACCEPTED' AND NOT EXISTS (
-                SELECT 1 FROM core_trades_job_quotes q WHERE q.job_id=core_trades_jobs.job_id AND q.status IN ('SUBMITTED','ACCEPTED')
-              ))
-              OR
-              (status='QUOTE_ACCEPTED' AND NOT EXISTS (
-                SELECT 1 FROM core_trades_job_appointments a WHERE a.job_id=core_trades_jobs.job_id AND a.status IN ('PROPOSED','CONFIRMED')
-              ))
-              OR status IN ('BOOKED','IN_PROGRESS','COMPLETION_SUBMITTED')
-            )
+            AND status IN ('PROVIDER_ACCEPTED','QUOTE_SUBMITTED','QUOTE_ACCEPTED','BOOKED',
+              'IN_PROGRESS','COMPLETION_SUBMITTED','COMPLETED','DISPUTED','CANCELLED')
           ORDER BY updated_at DESC,job_id ASC LIMIT ?
         `).bind(providerActorId, limit).all();
         const jobs = (result?.results || []).map(decode);
