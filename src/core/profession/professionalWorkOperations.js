@@ -265,6 +265,31 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         fileContentsStoredByRegister: 0, accessPoliciesEnforcedByRegister: 0, recordsDeletedByRegister: 0
       }
     },
+    commercialHealth: {
+      potentiallyUnbilledBillableTime: serviceActivities.filter((item) =>
+        item.activityType === 'TIME_ENTRY' && item.billingStatus === 'BILLABLE' &&
+        item.invoiceCreated !== true && !billingRecords.some((invoice) =>
+          invoice.billingType === 'INVOICE_DRAFT' &&
+          invoice.clientReference === item.clientReference &&
+          invoice.engagementId === item.engagementId)).map((item) => ({
+            activityId: item.activityId, clientReference: item.clientReference || null,
+            engagementId: item.engagementId || null, title: item.title,
+            durationMinutes: item.durationMinutes,
+            estimatedValue: Number.isFinite(item.durationMinutes) &&
+              Number.isFinite(item.hourlyRate) && item.currency
+              ? Number((item.durationMinutes / 60 * item.hourlyRate).toFixed(2)) : null,
+            currency: Number.isFinite(item.hourlyRate) ? item.currency || null : null,
+            verificationStatus: 'USER_RECORDED_NOT_VERIFIED'
+          })).slice(-100),
+      invoiceDraftsAwaitingReview: billingRecords.filter((item) =>
+        item.billingType === 'INVOICE_DRAFT' && item.status === 'DRAFT_NOT_ISSUED').length,
+      reportedPaymentsAwaitingReconciliation: billingRecords.filter((item) =>
+        item.billingType === 'PAYMENT_RECEIPT' && item.status === 'USER_REPORTED_NOT_RECONCILED').length,
+      profitabilityStatus: 'NOT_ASSESSED_INCOMPLETE_VERIFIED_COST_AND_REVENUE_DATA',
+      cashPositionStatus: 'NOT_CONFIRMED',
+      noInvoiceIssuedByThisSummary: true,
+      noPaymentReconciledByThisSummary: true
+    },
     billing: {
       records: billingRecords.slice(-150).map((item) => ({
         recordId: item.recordId, billingType: item.billingType, title: item.title,
