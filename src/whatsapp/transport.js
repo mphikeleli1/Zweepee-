@@ -234,7 +234,7 @@ export class WhatsAppTransportAdapter {
     if (!instanceId || !token || !apiUrl) {
       throw new Error('Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables.');
     }
-    const baseUrl = String(apiUrl).replace(/\\/+$/, '');
+    const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendInteractiveButtonsReply/${encodeURIComponent(token)}`;
     const response = await this.fetchWithDeadline(url, {
       method: 'POST',
