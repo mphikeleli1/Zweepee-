@@ -705,9 +705,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             recordedAt: now, recordedBy: actorId
           };
           if (linkedPackage) {
-            if (!Array.isArray(linkedPackage.evidence)) linkedPackage.evidence = [];
-            if (linkedPackage.evidence.length >= 100) throw new Error('PROFESSIONAL_WORK_PACKAGE_EVIDENCE_LIMIT_REACHED');
-            linkedPackage.evidence.push(evidence);
+            if (!Array.isArray(record.workPackageEvidence)) record.workPackageEvidence = [];
+            if (record.workPackageEvidence.length >= 500) throw new Error('PROFESSIONAL_WORK_PACKAGE_EVIDENCE_LIMIT_REACHED');
+            record.workPackageEvidence.push({ ...evidence, workPackageId: linkedPackage.id });
           }
           let newProduct = null;
           if (productId) {
@@ -870,7 +870,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         update: (record) => {
           const product = (record.workProducts || []).filter((item) => item.productId === productId).slice(-1)[0];
           if (!product) throw new Error('WORK_PRODUCT_NOT_FOUND');
-          const review = reviewProfessionalWorkProduct(product, requirements);
+          const packageEvidence = product.workPackageId && Array.isArray(record.workPackageEvidence)
+            ? record.workPackageEvidence.filter((item) => item.workPackageId === product.workPackageId)
+            : [];
+          const review = reviewProfessionalWorkProduct({
+            ...product,
+            evidence: [...(Array.isArray(product.evidence) ? product.evidence : []), ...packageEvidence]
+          }, requirements);
           if (!review.ok) throw new Error(review.code);
           if (!Array.isArray(record.qualityReviews)) record.qualityReviews = [];
           if (record.qualityReviews.length >= 200) throw new Error('QUALITY_REVIEW_LIMIT_REACHED');
