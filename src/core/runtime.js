@@ -23,6 +23,7 @@ import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSch
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
 import { createTradesTaskAdapter, resolveTradesIntakeAnswerSchema } from './adapters/tradesTaskAdapter.js';
 import { createD1TradesProviderStore } from './commerce/d1TradesProviderStore.js';
+import { createD1TradesJobStore } from './commerce/d1TradesJobStore.js';
 import { createTradesProviderVerificationService } from './commerce/tradesProviderVerificationService.js';
 import { createTradesAuthorityVerificationProvider } from './commerce/tradesAuthorityVerificationProvider.js';
 
@@ -190,11 +191,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const groundTransportQuotes = createGroundTransportQuoteTaskAdapter({ taskStore, journeyStore, env });
   const tradesProviderStore = createD1TradesProviderStore(db);
+  const tradesJobStore = createD1TradesJobStore(db);
   const tradesTrustProvider = tradesProviderVerificationProvider || (tradesAuthorityVerificationDependencies
     ? createTradesAuthorityVerificationProvider(tradesAuthorityVerificationDependencies)
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
-  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore });
+  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore, jobStore: tradesJobStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
@@ -620,6 +622,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     reviewTradesProvider(input) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesProviderVerification.review(input);
+    },
+    getTradesJob({ actorId, jobId } = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobStore.getOwned(actorId, jobId);
+    },
+    listTradesJobs({ actorId, limit } = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return tradesJobStore.listOwned(actorId, { limit });
     },
     withdrawTradesProviderListingConsent(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
