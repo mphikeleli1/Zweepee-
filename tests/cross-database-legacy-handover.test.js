@@ -69,10 +69,11 @@ test('manual-review legacy state cannot enter automatic cross-database transfer'
       actorId: 'actor-1', verified: true, channel: 'WHATSAPP',
       provider: 'GREEN_API', address: phone + '@c.us', identityVersion: '1'
     },
+    // This is the real Worker claim result: its token is the
+    // whatsapp_inbound_events.processing_token, not the sender DO fence.
     inboundClaim: {
-      ok: true, status: 'PROCESSING', authority: 'SHARED_INBOUND_EVENT_STORE',
-      actorId: 'actor-1', provider: 'GREEN_API', messageId: 'message-1',
-      eventId: 'GREEN_API:message-1', fencingToken: 'fence-token-123456789'
+      claimed: true, provider: 'GREEN_API', messageId: 'message-1',
+      token: 'worker-processing-token-123456'
     },
     coreJourney: {
       schemaVersion: 1, actorId: 'actor-1', journeyId: 'journey-1',
