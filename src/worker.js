@@ -1953,7 +1953,8 @@ const worker = {
               senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
               executionService: null,
               capabilityAdapters: {},
-              modalityAdapters: {}
+              modalityAdapters: {},
+              previewOnly: true
             });
             coreResult = await coreBridge.handleFrontDoor({
               frontDoorInterpretation,
