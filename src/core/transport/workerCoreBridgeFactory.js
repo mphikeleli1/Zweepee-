@@ -327,7 +327,7 @@ export function createWorkerCoreBridge({
           const { token: _token, deliveryRecipient: _recipient, ...safeCommandResult } = clientInvitation;
           const safeStartedTask = { ...result.startedTask, result:safeCommandResult };
           const safeStartedTasks = (result.startedTasks || []).map((item) =>
-            item.taskId === result.startedTask.taskId
+            item.taskId === result.startedTask.task?.taskId
               ? { ...item, result:safeStartedTask } : item);
           return { ...result, startedTask:safeStartedTask, startedTasks:safeStartedTasks,
             invitationDelivery:{ status:'SENT', messageId:receipt.messageId || null } };
