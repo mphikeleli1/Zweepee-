@@ -25,12 +25,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', voiceNotes: 'noteId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -2484,6 +2484,65 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       } catch (_) {
         return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_REVOCATION_FAILED', { retrySafe: true });
       }
+    },
+
+    async shareClientItem({ actorId, taskId, expectedVersion, clientRef, engagementId, shareId = 'share-' + crypto.randomUUID(), itemType, title, content, now = Date.now() } = {}) {
+      const allowedTypes = ['UPDATE', 'DOCUMENT_REQUEST', 'APPOINTMENT', 'DELIVERABLE', 'DECISION', 'GENERAL_MESSAGE'];
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          !/^[A-Za-z0-9_-]{1,120}$/.test(shareId || '') ||
+          !allowedTypes.includes(itemType) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof content !== 'string' || !content.trim() || content.length > 5000) {
+        return fail('PROFESSIONAL_CLIENT_SHARE_INPUT_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_SHARE_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_SHARE_CLIENT_OR_ENGAGEMENT_MISMATCH');
+      if (client.consentStatus !== 'CONSENTED') return fail('PROFESSIONAL_CLIENT_SHARE_CONSENT_REQUIRED');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'clientSharedItems',
+        entry: { shareId, clientRef, engagementId, itemType, title: title.trim(),
+          content: content.trim(), visibility: 'CLIENT_VISIBLE', revokedAt: null,
+          sharedBy: actorId }, now });
+    },
+
+    async getClientWorkspace({ actorId, taskId, clientRef, engagementId } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_WORKSPACE_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_WORKSPACE_RELATIONSHIP_NOT_FOUND');
+      if (client.consentStatus !== 'CONSENTED') return fail('PROFESSIONAL_CLIENT_WORKSPACE_CONSENT_NOT_ACTIVE');
+      const sharedItems = (work.clientSharedItems || [])
+        .filter((item) => item.clientRef === clientRef && item.engagementId === engagementId &&
+          item.visibility === 'CLIENT_VISIBLE' && !item.revokedAt)
+        .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0))
+        .slice(-100)
+        .map(({ shareId, itemType, title, content, recordedAt }) => ({
+          shareId, itemType, title, content, sharedAt: recordedAt || null
+        }));
+      return {
+        ok: true, outcome: 'PROFESSIONAL_CLIENT_WORKSPACE_READY',
+        workspace: {
+          client: { reference: client.clientRef, displayLabel: client.displayLabel },
+          engagement: { reference: engagement.engagementId, title: engagement.title,
+            status: engagement.status, dueDate: engagement.dueDate || null },
+          sharedItems,
+          privacy: { professionalPrivateRecordsIncluded: false, onlyExplicitlySharedItems: true }
+        }
+      };
     },
 
     async recordClientContext({ actorId, taskId, expectedVersion, clientRef, displayLabel, engagementType = null, consentStatus = 'NOT_RECORDED', notes = null, now = Date.now() } = {}) {
