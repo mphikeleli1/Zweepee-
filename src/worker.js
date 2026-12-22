@@ -1570,13 +1570,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (greenMessage?.media?.kind === 'document') {
-          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
-          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (env.CORE_V2_WHATSAPP_ENABLED === 'true') {
+        if (greenMessage?.media?.kind === 'document' || greenMessage?.media?.kind === 'image') {
+          const mediaMime = String(greenMessage.media.mimeType || greenMessage.media.mimetype || '').toLowerCase();
+          const fallbackImageName = mediaMime === 'image/png' ? 'image.png' : mediaMime === 'image/jpeg' ? 'image.jpg' : '';
+          const fileName = String(greenMessage.media.fileName || fallbackImageName || 'document').slice(0, 120);
+          const supportedFile = /\.(pdf|doc|docx|jpg|jpeg|png)$/i.test(fileName);
+          if (!supportedFile || (greenMessage.media.kind === 'image' && !/\.(jpg|jpeg|png)$/i.test(fileName))) {
+            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC, DOCX, JPG, JPEG and PNG files. Please send one of those formats.' });
             const clientPhone = normalizeVerifiedWhatsAppSender(sender);
             if (!clientPhone || !senderLock || !inboundEventClaim?.token || !inboundMessageId ||
                 !env.CORE_DB || !executionService ||
@@ -1670,7 +1670,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
           const vaultCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
-          const awaitingExistingCv = vaultCvState.step === 'AWAITING_CV_UPLOAD';
+          const awaitingExistingCv = greenMessage.media.kind !== 'image' && vaultCvState.step === 'AWAITING_CV_UPLOAD';
           if (!awaitingExistingCv) {
             const pinGuard = sessionEngine.vaultPinGuard;
             if (!pinGuard || !env?.MRAI_VAULT_BUCKET?.put || !env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
