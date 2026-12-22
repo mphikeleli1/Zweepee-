@@ -95,7 +95,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
   const publicMerchantDelivery = createPublicClickCollectTaskAdapter({
-    taskStore, journeyStore, env, commerceDb: env?.DB,
+    taskStore, journeyStore, env, commerceDb: env?.DB, universalMerchantOrders,
     capabilityId: 'commerce.retail',
     capabilityIds: ['commerce.food', 'commerce.retail'],
     supportedIntents: ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
@@ -463,6 +463,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     approvalStore,
     responseOutbox,
     universalMerchantOrders,
+    prepareUniversalMerchantOrder(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return publicMerchantDelivery.prepareOrder(input);
+    },
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
