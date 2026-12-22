@@ -114,7 +114,8 @@ function safeProfessionalWorkContext(value) {
     'taskContextReadiness', 'universalProfessionalWorkSystem', 'professionalWorkLifecycle',
     'professionalMethod', 'workPackages', 'expectedDeliverables', 'evidenceChecklist',
     'riskRegister', 'toolCategoriesToVerify', 'standardsAndRequirementsToVerify',
-    'naturalLanguageContract', 'executionAuthority', 'contextOnly', 'activeProfessionalWork'
+    'naturalLanguageContract', 'executionAuthority', 'contextOnly', 'activeProfessionalWork',
+    'professionalOperatingPromise', 'operatingBrief', 'workProducts'
   ];
   const safe = {};
   for (const key of allowed) {
@@ -130,6 +131,9 @@ function safeProfessionalWorkContext(value) {
     professionalDomain: safe.professionalDomain || null,
     taskContext: safe.taskContext || null,
     taskContextReadiness: safe.taskContextReadiness || null,
+    professionalOperatingPromise: safe.professionalOperatingPromise || null,
+    operatingBrief: safe.operatingBrief || null,
+    workProducts: Array.isArray(safe.workProducts) ? safe.workProducts.slice(-5) : [],
     naturalLanguageContract: safe.naturalLanguageContract || null,
     contextTruncated: true
   };
