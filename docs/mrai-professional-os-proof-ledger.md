@@ -513,3 +513,9 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 - `CLIENT_DECISION_MAKER` now has an enforced `ACKNOWLEDGE_CLIENT_DECISIONS` permission. The shared AI gate requires an explicit ACKNOWLEDGE, DECLINE or CLARIFICATION response and an exact reference to a currently shared, non-revoked DECISION item in the same engagement.
 - The response is recorded separately in `clientDecisionAcknowledgements`, tied to the exact shared item, client, engagement, sender member and inbound event. It does not modify the professional's decision, constitute professional approval or sign-off, or execute a change.
 - Ambiguous/missing decision references and non-authorised roles fail closed. Source only; no tests/builds or live WhatsApp verification.
+
+## Client identity isolation
+
+- A client who has not linked an existing project actor resolves to their own canonical phone actor through the existing `d1WhatsAppActorLinkStore.resolveActorForInbound()` path. Their ordinary Core tasks and services remain under their own phone actor ID.
+- The professional/client relationship is a separate, scoped membership record containing the professional actor, workstream, client, engagement and phone hash. It does not convert the client into the professional actor or expose the professional's private task list.
+- Client-specific special routes use that membership record and current role to access only the exact engagement. General client requests continue through the ordinary shared Core front door under the client's own actor identity.
