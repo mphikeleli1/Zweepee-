@@ -133,6 +133,7 @@ async function coordinateClaimedInboundMessage({
   taskAdapters = null,
   journeyAdapters = null,
   adapterContext = {},
+  resolveProfessionalWorkContext = null,
   resolveAnswerSchema = null,
   interpretInbound = interpretInboundMessage,
   validatedInterpretation = null,
@@ -181,6 +182,23 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
+  let professionalWorkContext = null;
+  if (typeof resolveProfessionalWorkContext === 'function') {
+    try {
+      professionalWorkContext = await resolveProfessionalWorkContext({ actorId, message });
+      if (professionalWorkContext != null &&
+          (typeof professionalWorkContext !== 'object' || Array.isArray(professionalWorkContext))) {
+        return fail('PROFESSIONAL_WORK_CONTEXT_INVALID');
+      }
+    } catch (_) {
+      return fail('PROFESSIONAL_WORK_CONTEXT_UNAVAILABLE', { retrySafe: true });
+    }
+  }
+
+  const professionalAdapterContext = professionalWorkContext
+    ? { ...adapterContext, professionalWorkContext }
+    : adapterContext;
+
   let envelope;
   if (validatedInterpretation !== null) {
     // Only accept an object branded by the Core validator in this isolate.
@@ -204,7 +222,8 @@ async function coordinateClaimedInboundMessage({
   } else {
     if (typeof interpretInbound !== 'function') return fail('CORE_INTERPRETER_UNAVAILABLE');
     const interpretation = await interpretInbound(env, message, {
-      activeJourney: activeJourneyContext(currentJourney, answerSchema)
+      activeJourney: activeJourneyContext(currentJourney, answerSchema),
+      professionalWorkContext
     });
     if (!interpretation.ok) return fail(interpretation.code, {
       attempts: interpretation.attempts || [],
@@ -332,7 +351,7 @@ async function coordinateClaimedInboundMessage({
         });
       }
       if (handled?.outcome === 'CANDIDATE_PROFILE_SAVED' || handled?.journey?.status === 'COMPLETED') {
-        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext, now });
+        const followOn = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, journeyStore, adapterContext: professionalAdapterContext, now });
         if (!followOn.ok) return fail('FOLLOW_ON_TASK_DISPATCH_PENDING', {
           retrySafe: true, reason: followOn.code, completedJourneyId: currentJourney.journeyId
         });
@@ -431,7 +450,7 @@ async function coordinateClaimedInboundMessage({
     }
   }
 
-  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext, now });
+  const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters, adapterContext: professionalAdapterContext, now });
   if (!dispatch.ok) return fail(dispatch.code, {
     retrySafe: dispatch.retrySafe === true,
     taskId: dispatch.taskId || null,
