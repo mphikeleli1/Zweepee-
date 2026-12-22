@@ -151,3 +151,16 @@ The existing `createD1LegacyJourneyHandoverStore` performs its Core journey inse
 Required replacement: a recoverable, idempotent cross-database handover protocol. The Worker DB must durably record a handover intent tied to the verified actor, exact source version/hash, provider event ID, processing claim token and sender fence. Core DB then inserts the Core journey idempotently using that intent identity. A final conditional Worker-DB transaction may fence the legacy journey to CORE and bind the inbound event only after verifying the Core commit receipt. Recovery must reconcile every intermediate state after crashes; uncertain states must block legacy writes and must never replay external side effects. This protocol needs explicit schema/versioning, conflict handling and failure-injection tests before any Worker invocation or live cutover.
 
 No cross-database handover implementation is currently authorised by this document. The existing same-database store remains an isolated primitive only; it is not evidence that the two-database migration is complete. No migration has been applied.
+
+
+## Recoverable two-database handover implementation
+
+A staged coordinator now exists in `src/core/compatibility/crossDatabaseLegacyJourneyHandover.js`. It separates the Worker-owned handover intent and final ownership transition from the Core-owned journey insert and receipt. Worker migration `0085_core_v2_cross_db_handover_intents.sql` records the exact legacy source payload/version/hash, verified inbound event claim, Core record and recovery status. Core-only migration `migrations-core-v2/0002_core_v2_handover_receipts.sql` records an idempotency receipt beside the Core journey.
+
+Protocol phases:
+1. `prepare`: require the current sender Durable Object fence, verified inbound claim and unchanged legacy snapshot; insert a durable PREPARED intent and fence the legacy row to TRANSFER_PENDING in one Worker-DB batch.
+2. `commitCore`: re-check the sender fence; insert the Core journey and matching receipt in one Core-DB batch. Repeated calls verify the existing exact record/receipt rather than creating a second journey.
+3. `finalize`: read and verify the receipt directly from CORE_DB, then atomically mark the Worker intent CORE_COMMITTED, transfer the legacy owner to CORE, bind the Worker inbound event and mark the intent COMPLETED.
+4. `recover`: retry Core commit idempotently and finalize from the durable receipt after interruption.
+
+This is staged code, not a live integration. The old same-database handover store must not be used with separate DB bindings. Neither new migration has been applied; the coordinator is not wired into Worker routing; no background recovery runner, failure-injection tests, migration validation or runtime tests have been completed. Do not enable live handover until those checks pass and the exact migration schemas are reconciled.
