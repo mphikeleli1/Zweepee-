@@ -8,12 +8,35 @@
 import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/taskManager.js';
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
+import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
+
+  const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
+    const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
+      'researchSources', 'handovers', 'qualityReviews', 'practiceOperations',
+      'changeRequests', 'clientRecords']);
+    if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
+    const updated = await updatePreparedTaskRecord(taskStore, {
+      actorId, taskId, expectedVersion,
+      update: (record) => {
+        if (!Array.isArray(record[register])) record[register] = [];
+        if (record[register].length >= 500) throw new Error('PROFESSIONAL_REGISTER_LIMIT_REACHED');
+        record[register].push({ ...entry, recordedAt: now, recordedBy: actorId });
+        record.updatedAt = now;
+        record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+        return record;
+      }
+    }, now);
+    return updated.ok
+      ? { ok: true, outcome: 'PROFESSIONAL_REGISTER_UPDATED', task: updated.task,
+          entry: updated.task.preparedActionRef[register].slice(-1)[0] }
+      : updated;
+  };
 
   return Object.freeze({
     capabilityId: 'productivity.work_assistant',
@@ -211,6 +234,127 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED', task: updated.task, workProducts: updated.task.preparedActionRef.workProducts }
         : updated;
+    },
+
+    async getOperatingDashboard({ actorId, taskId } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD') {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      return buildProfessionalOperatingDashboard(found.task.preparedActionRef);
+    },
+
+    async recordProject({ actorId, taskId, expectedVersion, projectId, name, objective, status = 'ACTIVE', owner = null, dueAt = null, now = Date.now() } = {}) {
+      if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(projectId) ||
+          typeof name !== 'string' || !name.trim() || name.length > 180 ||
+          typeof objective !== 'string' || !objective.trim() || objective.length > 2000 ||
+          !['ACTIVE', 'ON_HOLD', 'CLOSED', 'CANCELLED'].includes(status) ||
+          (dueAt != null && !Number.isFinite(dueAt))) return fail('PROFESSIONAL_PROJECT_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'projects',
+        entry: { projectId, name: name.trim(), objective: objective.trim(), status, owner, dueAt }, now });
+    },
+
+    async recordAction({ actorId, taskId, expectedVersion, actionId, description, owner = null, dueAt = null, priority = 'NORMAL', status = 'OPEN', dependencyIds = [], now = Date.now() } = {}) {
+      if (typeof actionId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(actionId) ||
+          typeof description !== 'string' || !description.trim() || description.length > 2000 ||
+          (dueAt != null && !Number.isFinite(dueAt)) ||
+          !['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(priority) ||
+          !['OPEN', 'IN_PROGRESS', 'BLOCKED', 'DONE', 'CANCELLED'].includes(status) ||
+          !Array.isArray(dependencyIds) || dependencyIds.length > 30) return fail('PROFESSIONAL_ACTION_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'actions',
+        entry: { actionId, description: description.trim(), owner, dueAt, priority, status, dependencyIds }, now });
+    },
+
+    async recordDecision({ actorId, taskId, expectedVersion, decisionId, question, options = [], decision = null, owner = null, rationale = null, status = 'AWAITING_DECISION', now = Date.now() } = {}) {
+      if (typeof decisionId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(decisionId) ||
+          typeof question !== 'string' || !question.trim() || question.length > 2000 ||
+          !Array.isArray(options) || options.length > 20 ||
+          !['AWAITING_DECISION', 'DECIDED', 'WITHDRAWN'].includes(status) ||
+          (decision != null && (typeof decision !== 'string' || decision.length > 2000))) return fail('PROFESSIONAL_DECISION_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'decisions',
+        entry: { decisionId, question: question.trim(), options, decision, owner, rationale, status }, now });
+    },
+
+    async recordMeeting({ actorId, taskId, expectedVersion, meetingId, title, heldAt = null, attendees = [], notes, decisions = [], actionIds = [], now = Date.now() } = {}) {
+      if (typeof meetingId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(meetingId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof notes !== 'string' || !notes.trim() || notes.length > 12000 ||
+          (heldAt != null && !Number.isFinite(heldAt)) ||
+          !Array.isArray(attendees) || attendees.length > 40 ||
+          !Array.isArray(decisions) || decisions.length > 30 ||
+          !Array.isArray(actionIds) || actionIds.length > 40) return fail('PROFESSIONAL_MEETING_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'meetings',
+        entry: { meetingId, title: title.trim(), heldAt, attendees, notes: notes.trim(), decisions, actionIds }, now });
+    },
+
+    async addKnowledge({ actorId, taskId, expectedVersion, knowledgeId, title, content, tags = [], sourceReferences = [], now = Date.now() } = {}) {
+      if (typeof knowledgeId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(knowledgeId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof content !== 'string' || !content.trim() || content.length > 10000 ||
+          !Array.isArray(tags) || tags.length > 30 ||
+          !Array.isArray(sourceReferences) || sourceReferences.length > 30) return fail('PROFESSIONAL_KNOWLEDGE_ENTRY_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'knowledge',
+        entry: { knowledgeId, title: title.trim(), content: content.trim(), tags, sourceReferences }, now });
+    },
+
+    async addResearchSource({ actorId, taskId, expectedVersion, sourceId, title, publisher = null, url = null, publishedAt = null, accessedAt = Date.now(), sourceType = 'UNSPECIFIED', notes = null, now = Date.now() } = {}) {
+      if (typeof sourceId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(sourceId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 300 ||
+          (url != null && (typeof url !== 'string' || url.length > 2000 || !/^https?:\/\//i.test(url))) ||
+          !Number.isFinite(accessedAt) ||
+          (publishedAt != null && !Number.isFinite(publishedAt)) ||
+          typeof sourceType !== 'string' || sourceType.length > 80) return fail('PROFESSIONAL_SOURCE_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'researchSources',
+        entry: { sourceId, title: title.trim(), publisher, url, publishedAt, accessedAt, sourceType,
+          verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED', notes }, now });
+    },
+
+    async createHandover({ actorId, taskId, expectedVersion, handoverId, recipient, summary, openItems = [], risks = [], references = [], now = Date.now() } = {}) {
+      if (typeof handoverId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(handoverId) ||
+          typeof recipient !== 'string' || !recipient.trim() || recipient.length > 180 ||
+          typeof summary !== 'string' || !summary.trim() || summary.length > 5000 ||
+          !Array.isArray(openItems) || openItems.length > 50 ||
+          !Array.isArray(risks) || risks.length > 30 ||
+          !Array.isArray(references) || references.length > 50) return fail('PROFESSIONAL_HANDOVER_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'handovers',
+        entry: { handoverId, recipient: recipient.trim(), summary: summary.trim(), openItems, risks, references,
+          status: 'DRAFT' }, now });
+    },
+
+    async runWorkProductQualityReview({ actorId, taskId, expectedVersion, productId, requirements = {}, reviewer = null, now = Date.now() } = {}) {
+      if (typeof productId !== 'string' || !productId.trim() || !isRecord(requirements)) return fail('QUALITY_REVIEW_INPUT_INVALID');
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const product = (record.workProducts || []).filter((item) => item.productId === productId).slice(-1)[0];
+          if (!product) throw new Error('WORK_PRODUCT_NOT_FOUND');
+          const review = reviewProfessionalWorkProduct(product, requirements);
+          if (!review.ok) throw new Error(review.code);
+          if (!Array.isArray(record.qualityReviews)) record.qualityReviews = [];
+          if (record.qualityReviews.length >= 200) throw new Error('QUALITY_REVIEW_LIMIT_REACHED');
+          record.qualityReviews.push({ productId, productVersion: product.version, reviewer,
+            review, status: review.status, recordedAt: now, recordedBy: actorId });
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_REVIEW_RECORDED',
+            task: updated.task, review: updated.task.preparedActionRef.qualityReviews.slice(-1)[0] }
+        : updated;
+    },
+
+    async recordPracticeOperation({ actorId, taskId, expectedVersion, operationId, category, description, status = 'PLANNED', dueAt = null, relatedRecordId = null, now = Date.now() } = {}) {
+      if (typeof operationId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(operationId) ||
+          typeof category !== 'string' || !/^[A-Z_]{2,60}$/.test(category) ||
+          typeof description !== 'string' || !description.trim() || description.length > 2000 ||
+          !['PLANNED', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'CANCELLED'].includes(status) ||
+          (dueAt != null && !Number.isFinite(dueAt))) return fail('PROFESSIONAL_PRACTICE_OPERATION_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'practiceOperations',
+        entry: { operationId, category, description: description.trim(), status, dueAt, relatedRecordId }, now });
     },
 
     async reconcile({ actorId, taskId } = {}) {
