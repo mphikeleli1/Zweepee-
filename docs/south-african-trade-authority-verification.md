@@ -237,3 +237,9 @@ A provider can allocate a specific work item to the person already assigned to a
 Trades customer billing reuses the Professional Work billing register. A provider can record an unissued invoice draft linked to the exact job, with an explicitly supplied amount, currency and due date. The amount is not inferred from the accepted quote and tax is not calculated or validated. A user-reported payment receipt can be linked to the exact saved invoice reference, subject to matching currency and preventing reported receipts from exceeding the invoice amount. A job billing summary shows invoice drafts, reported receipts and an indicative user-reported balance.
 
 These are private records only. mrAI does not issue or send invoices, collect or process payments, reconcile bank transactions, confirm cleared funds, validate tax/VAT, or certify an amount as legally due. The summary does not establish an accounting balance. All values remain user-entered and unverified.
+
+## Trades customer handover and after-service follow-up
+
+After the customer accepts the submitted job completion, the assigned provider can create a private handover draft in the existing Professional Work handover and work-product registers. The draft records the named recipient, handover summary, outstanding items, risks and job/accepted-quote references. It is not sent or marked delivered.
+
+For completed or disputed jobs, the provider can record an after-service follow-up in the existing client-interaction register, including the follow-up date, next action, context and contact channel. This is an internal record only: no reminder is scheduled and no customer message is sent. Neither record independently certifies workmanship, closes a dispute, creates a warranty, or confirms customer receipt.
