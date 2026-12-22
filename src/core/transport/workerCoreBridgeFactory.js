@@ -529,6 +529,13 @@ export function createWorkerCoreBridge({
         for (const member of recipients) {
           let deliveryStatus='NOT_SENT',providerMessageId=null;
           try {
+            const consent = await runtime.getProfessionalClientEngagementStatus({
+              actorId:identity.actorId,taskId:clientReplyRequest.taskId,
+              clientRef:clientReplyRequest.clientReference,engagementId:clientReplyRequest.engagementId
+            });
+            if (!consent?.ok || consent.clientConsentStatus !== 'CONSENTED') {
+              failed++; continue;
+            }
             await assertWriteOwnership();
             const address=await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
               actorId:identity.actorId,workTaskId:clientReplyRequest.taskId,
