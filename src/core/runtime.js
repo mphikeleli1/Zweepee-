@@ -17,6 +17,7 @@ import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
+import { validateTaskExecutionRequest } from './execution/taskExecutionRequest.js';
 import { createPublicClickCollectTaskAdapter, resolvePublicClickCollectAnswerSchema } from './adapters/publicClickCollectTaskAdapter.js';
 import { createGroundTransportQuoteTaskAdapter, resolveGroundTransportAnswerSchema } from './adapters/groundTransportQuoteTaskAdapter.js';
 
@@ -641,6 +642,33 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         buttonId: 'core:v1:approve:' + task.approvalId,
         executionId: task.executionId
       };
+    },
+    async prepareTaskExecutionRequest({ request, approvalId, expiresAt, now = Date.now() } = {}) {
+      if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
+      if (!request || typeof request !== 'object') return { ok: false, code: 'TASK_EXECUTION_REQUEST_INVALID' };
+      const found = await getTask(taskStore, request.actorId, request.taskId);
+      if (!found.ok) return found;
+      const checked = validateTaskExecutionRequest(request, {
+        actorId: found.task.actorId,
+        taskId: found.task.taskId,
+        capabilityId: found.task.capabilityId
+      });
+      if (!checked.ok) return checked;
+      if (found.task.status !== 'PREPARED' || found.task.executionId || found.task.approvalId) {
+        return { ok: false, code: 'TASK_NOT_READY_FOR_ACTION_PREPARATION' };
+      }
+      return runtime.prepareTaskAction({
+        actorId: checked.request.actorId,
+        taskId: checked.request.taskId,
+        approvalId,
+        expiresAt,
+        provider: checked.request.provider,
+        domain: checked.request.domain,
+        action: checked.request.action,
+        actionInput: checked.request.actionInput,
+        accountId: checked.request.accountId,
+        now
+      });
     },
     async prepareTaskAction(input = {}) {
       const { actorId, taskId, approvalId, expiresAt, provider, domain, action, actionInput, accountId, now = Date.now() } = input;
