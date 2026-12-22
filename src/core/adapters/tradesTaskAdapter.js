@@ -1440,7 +1440,6 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               providerIds: Array.isArray(searched.providerIds) ? searched.providerIds : [],
               toolIds: Array.isArray(searched.toolIds) ? searched.toolIds : [],
               sourceStatuses: Array.isArray(searched.sourceStatuses) ? searched.sourceStatuses : [],
-              sourceReceipts: Array.isArray(searched.sourceReceipts) ? searched.sourceReceipts : [],
               observedAt: now, offers, externalActionsPerformed: false } }
           }, now);
           if (!saved.ok) return fail('TRADES_SUPPLIER_DISCOVERY_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
