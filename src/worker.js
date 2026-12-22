@@ -61,6 +61,7 @@ import { logInterpretation, readInterpretations, formatInterpretations, isAiDebu
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
+import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -5373,9 +5374,24 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       })
     });
     tasks.push(inboundRecoveryTask);
-    // The five-minute cron exists only to recover WhatsApp events. Do not run
-    // the six-hour employment/feed maintenance jobs on every recovery tick.
+    // The five-minute cron runs inbound recovery and consented professional reminders.
+    // It does not run the six-hour employment/feed maintenance jobs.
     if (event?.cron === '*/5 * * * *') {
+      const professionalReminderTask = await runScheduledTask({
+        db:env?.DB,runId,taskName:'professional_reminder_dispatch',scheduledAt,
+        work:async()=>{
+          if (env?.CORE_V2_WHATSAPP_ENABLED !== 'true' || !env?.CORE_DB?.prepare ||
+              env?.APP_ENV === 'preview' || env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true') {
+            return {ok:true,skipped:'CORE_REMINDERS_DISABLED_OR_PREVIEW'};
+          }
+          return dispatchProfessionalReminders({
+            coreDb:env.CORE_DB,workerDb:env.DB,env,now:scheduledAt,
+            sendMessage:(provider,address,payload)=>new WhatsAppTransportAdapter(provider,env).sendMessage(address,payload)
+          });
+        }
+      });
+      tasks.push(professionalReminderTask);
+
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
         dedupeCleanupSuccess: inboundDedupeCleanupTask.success,
