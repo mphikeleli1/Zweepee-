@@ -548,6 +548,41 @@ export function createWorkerCoreBridge({
         processingToken:workerClaimToken, actorId, workTaskId, clientRef, engagementId, permission, now
       });
     },
+    async recordProfessionalClientDocumentSubmission({ provider, eventId, workerClaimToken, senderAddress, vaultItemId, fileName, contentType, size, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore?.resolveClientRelationships ||
+          typeof runtime.recordProfessionalClientDocumentSubmission !== 'function') {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_DOCUMENT_SUBMISSION_NOT_CONFIGURED' };
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+      const relationships = await professionalClientWhatsAppIdentityStore.resolveClientRelationships({
+        senderPhone:senderPhoneNumber,provider,messageId:eventId,
+        processingToken:workerClaimToken,now
+      });
+      if (!relationships?.ok) return relationships;
+      if (relationships.relationships.length !== 1) {
+        return { ok:false,code:relationships.relationships.length
+          ? 'PROFESSIONAL_CLIENT_DOCUMENT_ENGAGEMENT_SELECTION_REQUIRED'
+          : 'PROFESSIONAL_CLIENT_DOCUMENT_RELATIONSHIP_NOT_FOUND' };
+      }
+      const relationship = relationships.relationships[0];
+      const authorised = await professionalClientWhatsAppIdentityStore.authorizeMemberAction({
+        senderPhone:senderPhoneNumber,provider,messageId:eventId,
+        processingToken:workerClaimToken,actorId:relationship.actor_id,
+        workTaskId:relationship.work_task_id,clientRef:relationship.client_ref,
+        engagementId:relationship.engagement_id,permission:'UPLOAD_DOCUMENTS',now
+      });
+      if (!authorised?.ok) return authorised;
+      try { await assertWriteOwnership(); }
+      catch (_) { return { ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true }; }
+      return runtime.recordProfessionalClientDocumentSubmission({
+        actorId:relationship.actor_id,taskId:relationship.work_task_id,
+        clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
+        memberId:relationship.memberId,memberRole:relationship.memberRole,
+        provider,inboundMessageId:eventId,vaultItemId,fileName,contentType,size,now
+      });
+    },
+
     async resolveProfessionalClientWhatsAppRelationships({ provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore) {
         return { ok: false, code: 'PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_NOT_CONFIGURED' };
