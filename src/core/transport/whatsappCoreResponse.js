@@ -18,7 +18,14 @@ const OUTCOME_MESSAGES = Object.freeze({
   TASKS_CREATED: "I've received your request and saved it.",
   TASKS_CREATED_JOURNEY_PARKED: "I've saved your new request and safely paused the previous task.",
   TASKS_CREATED_JOURNEY_PARK_PENDING: "I've saved your request, but the previous task needs a state check before I continue. Nothing has been discarded.",
-  INBOUND_EVENT_RECOVERED: "I've safely recovered your request and continued from its saved state."
+  INBOUND_EVENT_RECOVERED: "I've safely recovered your request and continued from its saved state.",
+  PROFESSIONAL_WORK_DISCOVERY_REQUIRED: "Let's set up your professional work properly. ",
+  PROFESSIONAL_WORK_PLAN_PREPARED: "I've opened your professional workstream. ",
+  PROFESSIONAL_WORK_CLARIFICATION_REQUIRED: "",
+  PROFESSIONAL_OPERATING_DASHBOARD_READY: "Here is your professional work overview.",
+  PROFESSIONAL_WORK_LISTED: "Here are your active professional workstreams.",
+  PROFESSIONAL_WORK_COMMAND_APPLIED: "I've updated the professional work record.",
+  PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED: "I've saved the work product as a draft. It has not been approved or signed off."
 });
 
 const SAFE_FAILURE_MESSAGES = Object.freeze({
