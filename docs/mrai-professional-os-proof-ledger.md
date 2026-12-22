@@ -63,9 +63,24 @@ This ledger distinguishes source implementation from verified runtime behaviour.
 
 1. Run the new reminder and voice transport tests when testing is authorised.
 2. Add Core inbound tests proving voice transcript modality reaches professional interpretation context without creating a second interpretation.
-3. Add a natural-language reminder preference action, including explicit opt-in and revocation confirmations.
-4. Add a durable professional reminder outbox and scheduled dispatcher with actor-to-WhatsApp recipient resolution, idempotency, sender fencing and delivery receipts.
+3. Natural-language reminder controls are now wired through the existing shared AI gate: explicit ENABLE_REMINDERS, DISABLE_REMINDERS and SHOW_REMINDER_PLAN commands, actor-scoped target selection, explicit opt-in, versioned persistence and command receipts. Interpreter tests are authored but not run.
+4. A durable professional reminder outbox and scheduled dispatcher remain outstanding. Existing project reminder tables cannot safely serve this purpose: their outbox has a foreign key to core_v2_projects, while professional work lives in actor-owned task records. A separate professional reminder schema/migration is required. No migration was created or applied because migrations remain separately gated. Delivery therefore remains NOT_SCHEDULED.
 5. Add end-to-end tests for voice notes being attached to the correct client/project only after unambiguous targeting or clarification.
 6. Add Meta Cloud API voice download only after secure media-token handling and host/redirect constraints are implemented.
 
 **Status: IN PROGRESS — NOT PRODUCTION VERIFIED.** No tests, builds, migrations or deployments were run for this slice.
+
+## Implementation slice: natural-language reminder controls
+
+| Requirement | Implementation path | Automated test | Execution / integration status |
+|---|---|---|---|
+| Natural-language explicit opt-in | `schema.js` action `ENABLE_REMINDERS`; interpreter instruction; professional task adapter | `tests/core-v2-interpreter.test.js` | Test authored; not run. |
+| Natural-language revocation | `DISABLE_REMINDERS`; actor-owned versioned preference update | `tests/core-v2-interpreter.test.js`, reminder policy test | Tests authored; not run. |
+| Inspect reminder candidates | `SHOW_REMINDER_PLAN`; reads current actor-owned plan | `tests/core-v2-interpreter.test.js` | Test authored; not run. |
+| Select the correct workstream | Uses validated `workTargetTaskId` or one unambiguous active workstream; asks if multiple or none | Existing validator target binding plus new interpreter tests | Adapter execution tests still outstanding. |
+
+### Delivery schema decision
+
+The existing project reminder outbox is not reused for professional work. Its outbox rows reference `core_v2_projects(project_id)` through a foreign key; professional work records are stored in actor-owned Core task records and are not guaranteed to have a corresponding project row. Reusing those tables would either fail writes or create misleading project identities. A dedicated professional reminder outbox migration is required before any scheduled delivery can be claimed or enabled.
+
+**Current reminder status: preference and candidate planning are connected; delivery is explicitly NOT_SCHEDULED.**
