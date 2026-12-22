@@ -45,9 +45,32 @@ export function createWorkerInboundEventBinding(db) {
       const bound = await this.bindCoreIdentity({
         provider, messageId: eventId, actorId, messageHash, workerClaimToken, now
       });
-      return bound.ok
-        ? { ok: true, claimed: true, token: workerClaimToken }
-        : fail(bound.code || 'WORKER_CORE_EVENT_BINDING_REJECTED');
+      if (!bound.ok) return fail(bound.code || 'WORKER_CORE_EVENT_BINDING_REJECTED');
+
+      // A prepared answer is written before its journey adapter can mutate
+      // Core state. Read it back under the same Worker claim so recovery can
+      // resume that exact validated answer instead of asking AI again.
+      const row = await db.prepare(`
+        SELECT core_prepared_result_json
+        FROM whatsapp_inbound_events
+        WHERE provider = ? AND message_id = ? AND status = 'PROCESSING'
+          AND processing_token = ? AND core_actor_id = ? AND core_message_hash = ?
+        LIMIT 1
+      `).bind(provider, eventId, workerClaimToken, actorId, messageHash).first();
+      if (!row) return fail('WORKER_CORE_EVENT_PREPARED_RESULT_LOOKUP_REJECTED');
+      let preparedResult = null;
+      if (row.core_prepared_result_json != null) {
+        try {
+          const parsed = JSON.parse(row.core_prepared_result_json);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return fail('WORKER_CORE_EVENT_PREPARED_RESULT_CORRUPT');
+          }
+          preparedResult = parsed;
+        } catch (_) {
+          return fail('WORKER_CORE_EVENT_PREPARED_RESULT_CORRUPT');
+        }
+      }
+      return { ok: true, claimed: true, token: workerClaimToken, preparedResult };
     },
 
     async recordPreparedResult({
