@@ -139,4 +139,38 @@ export async function transitionTask(store, {
   }
 }
 
+export async function transitionTaskWithResponse(store, {
+  actorId, taskId, expectedVersion, nextStatus, patch = {}, response, source = 'USER_OR_SYSTEM'
+}, now = Date.now()) {
+  if (!store || typeof store.get !== 'function' ||
+      typeof store.compareAndSwapWithResponse !== 'function') return fail('ATOMIC_TASK_RESPONSE_STORE_UNAVAILABLE');
+  const found = await getTask(store, actorId, taskId);
+  if (!found.ok) return found;
+  const current = found.task;
+  if (current.version !== expectedVersion) return fail('TASK_VERSION_CONFLICT');
+  if (!Object.hasOwn(TRANSITIONS, current.status) || !TRANSITIONS[current.status].includes(nextStatus)) {
+    return fail('TASK_TRANSITION_NOT_ALLOWED');
+  }
+  if (!isRecord(patch) || Object.keys(patch).some((key) => !PATCH_FIELDS.has(key))) {
+    return fail('TASK_PATCH_NOT_ALLOWED');
+  }
+  if (current.status === 'UNCERTAIN' && source !== 'RECONCILIATION') return fail('UNCERTAIN_TASK_REQUIRES_RECONCILIATION');
+  if (nextStatus !== 'COMPLETED' ||
+      !isVerifiedCompletionEvidence(patch.completionEvidence, taskId)) {
+    return fail('VERIFIED_COMPLETION_EVIDENCE_REQUIRED');
+  }
+  const next = {
+    ...current, ...structuredClone(patch),
+    status: nextStatus, version: current.version + 1, updatedAt: now
+  };
+  try {
+    const saved = await store.compareAndSwapWithResponse(
+      actorId, taskId, current.version, current.status, next, response
+    );
+    return saved ? { ok: true, task: next } : fail('ATOMIC_TASK_RESPONSE_PERSISTENCE_FAILED');
+  } catch (_) {
+    return fail('ATOMIC_TASK_RESPONSE_PERSISTENCE_FAILED');
+  }
+}
+
 export const TASK_TRANSITIONS = TRANSITIONS;
