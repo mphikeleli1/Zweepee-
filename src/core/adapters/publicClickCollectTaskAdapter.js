@@ -14,7 +14,7 @@ import { getTask, transitionTask } from '../tasks/taskManager.js';
 const ADAPTER = 'core.public-click-collect.v1';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const value = (task, type, max = 160) => {
-  const item = Array.isArray(task?.entities) ? task.entities.find((entity) => entity?.type === type) : null;
+  const item = Array.isArray(task?.entities) ? task.entities.find((entity) => String(entity?.type || '').toLowerCase() === String(type).toLowerCase()) : null;
   return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
 };
 const questionFor = (field, candidates = []) => {
