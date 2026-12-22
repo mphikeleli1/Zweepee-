@@ -345,6 +345,12 @@ export function createProfessionalNativeTools() {
         }
         const allIds = [...knowledge, ...sources, ...evidence].map((item) => item.id);
         if (new Set(allIds).size !== allIds.length) return fail('PROFESSIONAL_KNOWLEDGE_SYNTHESIS_DUPLICATE_ID');
+        const knownSourceIds = new Set([...sources, ...evidence].map((item) => item.id));
+        const unresolvedKnowledgeReferences = knowledge.flatMap((item) =>
+          (Array.isArray(item.sourceReferences) ? item.sourceReferences : [])
+            .filter((reference) => typeof reference === 'string' && reference.trim() && !knownSourceIds.has(reference.trim()))
+            .map((reference) => ({ knowledgeId: item.id, reference: reference.trim() }))
+        );
         const tagGroups = new Map();
         for (const item of knowledge) {
           for (const rawTag of item.tags || []) {
@@ -397,8 +403,10 @@ export function createProfessionalNativeTools() {
         if (sources.some((item) => !item.publisher)) gaps.push('One or more research sources have no recorded publisher.');
         if (sources.some((item) => (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED') !== 'VERIFIED')) gaps.push('Some or all research sources remain unverified.');
         if (evidence.some((item) => (item.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED') !== 'VERIFIED')) gaps.push('Some or all evidence items remain unverified.');
+        if (unresolvedKnowledgeReferences.length) gaps.push(unresolvedKnowledgeReferences.length + ' knowledge source references do not match an included saved research or evidence ID.');
         lines.push('', '## Knowledge gaps and limits',
           ...(gaps.length ? gaps.map((gap) => '- ' + gap) : ['- No structural gaps detected by this compilation.']),
+          ...(unresolvedKnowledgeReferences.length ? unresolvedKnowledgeReferences.map((item) => '- Unresolved source reference in knowledge [' + item.knowledgeId + ']: ' + item.reference) : []),
           '- Shared tags are recorded labels, not proof that entries agree or describe the same underlying fact.',
           '- This atlas preserves knowledge and provenance; it does not independently validate, reconcile or endorse any content.',
           '- Review source originals, resolve contradictions and confirm applicability before professional reliance.',
@@ -409,7 +417,7 @@ export function createProfessionalNativeTools() {
         return {
           ok: true, toolId, toolVersion: 1, title, documentType: 'PROFESSIONAL_KNOWLEDGE_ATLAS',
           content, knowledgeCount: knowledge.length, sourceCount: sources.length,
-          evidenceCount: evidence.length, sharedTagCount: sharedTags.length, gapCount: gaps.length,
+          evidenceCount: evidence.length, sharedTagCount: sharedTags.length, gapCount: gaps.length + unresolvedKnowledgeReferences.length, unresolvedReferenceCount: unresolvedKnowledgeReferences.length,
           evidence: [
             ...knowledge.map((item) => ({ description: item.title, sourceEvidenceId: item.id,
               provenance: 'USER_RECORDED_KNOWLEDGE', verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' })),
