@@ -36,6 +36,8 @@ export async function collectCore2ArchitectureAudit() {
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
   const legacyRouter = get('src/lib/router.js');
+  const coreBridgeFactory = get('src/core/transport/workerCoreBridgeFactory.js');
+  const coreWhatsAppBridge = get('src/core/transport/whatsappCoreBridge.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
   const d1Bindings = Array.isArray(wranglerConfig.d1_databases) ? wranglerConfig.d1_databases : [];
   const workerDbBinding = d1Bindings.find(binding => binding.binding === 'DB') || null;
@@ -141,10 +143,11 @@ export async function collectCore2ArchitectureAudit() {
     sourceFileCount: files.length,
     coreDatabaseIsolation,
     core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
-    core2RuntimeImportedByWorker: /from ['\"]\.\/core\/runtime\.js['\"]/.test(worker),
-    core2RuntimeInstantiatedByWorker: worker.includes('createCoreV2Runtime('),
-    coreWhatsAppBridgeImportedByWorker: /from ['\"]\.\/core\/transport\/whatsappCoreBridge\.js['\"]/.test(worker),
-    coreInboundCoordinatorCalledByWorker: worker.includes('coordinateInboundEnvelope('),
+    coreBridgeFactoryImportedByWorker: /from ['\"]\.\/core\/transport\/workerCoreBridgeFactory\.js['\"]/.test(worker),
+    coreBridgeFactoryImportsRuntime: /from ['\"]\.\.\/runtime\.js['\"]/.test(coreBridgeFactory),
+    coreBridgeFactoryInstantiatesRuntime: coreBridgeFactory.includes('createCoreV2Runtime({'),
+    coreBridgeFactoryImportsWhatsAppBridge: /from ['\"]\.\/whatsappCoreBridge\.js['\"]/.test(coreBridgeFactory),
+    whatsappBridgeCallsCoreCoordinator: coreWhatsAppBridge.includes('runtime.coordinateInboundEnvelope({'),
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
@@ -166,8 +169,9 @@ export async function collectCore2ArchitectureAudit() {
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
     workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
     executionAuthorities.length > 1 || !report.core2RuntimeEntrypointPresent ||
-    !report.core2RuntimeImportedByWorker || !report.core2RuntimeInstantiatedByWorker ||
-    !report.coreWhatsAppBridgeImportedByWorker || !report.coreInboundCoordinatorCalledByWorker;
+    !report.coreBridgeFactoryImportedByWorker || !report.coreBridgeFactoryImportsRuntime ||
+    !report.coreBridgeFactoryInstantiatesRuntime || !report.coreBridgeFactoryImportsWhatsAppBridge ||
+    !report.whatsappBridgeCallsCoreCoordinator;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
 }
