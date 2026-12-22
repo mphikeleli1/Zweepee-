@@ -77,13 +77,18 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
       if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
       const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
       if (!row) return { ok: true, provider: null };
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
       try {
         return { ok: true, provider: {
           actorId: row.actor_id, businessName: row.business_name, trade: row.trade,
           specialisations: JSON.parse(row.specialisations_json), serviceAreas: JSON.parse(row.service_areas_json),
           experience: JSON.parse(row.experience_json), credentialClaims: JSON.parse(row.credential_claims_json),
           authorityCredentials: JSON.parse(row.authority_credentials_json || '[]'),
-          publicListingConsent: row.public_listing_consent === 1, verificationStatus: row.verification_status,
+          publicListingConsent: row.public_listing_consent === 1,
+          verificationStatus: row.verification_status === 'VERIFIED' &&
+            (!Number.isFinite(row.verification_valid_until) || row.verification_valid_until <= timestamp)
+            ? 'REVERIFICATION_REQUIRED' : row.verification_status,
           verificationValidUntil: row.verification_valid_until,
           availabilityStatus: row.availability_status, profileVersion: row.profile_version
         }};
