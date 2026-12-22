@@ -1913,6 +1913,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         return fail('PROFESSIONAL_RESEARCH_RESULTS_INVALID');
       }
       const saved = [];
+       let contentCapturedCount = 0;
+       let structuredClaimCount = 0;
       let version = expectedVersion;
       for (let index = 0; index < results.length; index += 1) {
         const item = results[index];
@@ -1957,6 +1959,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         });
         if (!recorded.ok) return { ...recorded, savedCount: saved.length };
         version = recorded.task.version;
+         if (typeof item.contentText === 'string' && item.contentText.trim()) contentCapturedCount += 1;
+         structuredClaimCount += Array.isArray(item.claims) ? item.claims.length : 0;
         saved.push({ sourceId, title: item.title.trim(), url: item.url || null,
           publisher: item.publisher || null, sourceProviderId: item.sourceProviderId || null,
           sourceToolId: item.sourceToolId || null,
@@ -1965,6 +1969,8 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED' });
       }
       return { ok: true, task: { taskId, version }, query: query.trim(), savedCount: saved.length,
+         contentCapturedCount, contentMissingCount: saved.length - contentCapturedCount,
+         structuredClaimCount,
         sources: saved, status: 'SAVED_UNVERIFIED_RESEARCH_RESULTS',
         limitations: ['Provider results are stored as unverified source leads.',
           'The provider result does not establish source authenticity, authority, accuracy or currentness.'] };
