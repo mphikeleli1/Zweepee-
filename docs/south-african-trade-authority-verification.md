@@ -1,0 +1,50 @@
+# South African trade authority verification
+
+## Purpose
+
+mrAI is a marketplace and evidence-routing layer, not a verification agency or certification body. This registry identifies the competent source and supported verification route for selected South African trades. It does not itself verify a person.
+
+## Current authority map
+
+| Trade scope | Authority | Current route represented in code | Important limit |
+|---|---|---|---|
+| Gas practitioners | SAQCC Gas | Public official practitioner register; issuer confirmation | Registration scope must match the actual gas type/work and be current. |
+| Plumbing | Plumbing Industry Registration Board (PIRB) | Public plumber verification and listed-company directory; issuer confirmation | Registration designation matters. Only a PIRB Licensed Plumber may issue PIRB plumbing CoCs. |
+| Electrical installation contractors | Department of Employment and Labour | Direct issuer confirmation | The Department says it is mandated to register electrical contractors. No public API is assumed. |
+| Specified construction management professions | SACPCMP | Authority portal or issuer confirmation | Only the specified professional categories are mapped; this is not a blanket requirement for all construction trades. |
+
+Official source links:
+- SAQCC Gas register: https://saqccgas.co.za/gas-practioners/database/
+- SAQCC Gas mandate and scope: https://saqccgas.co.za/about-saqcc-gas/
+- PIRB plumber verification: https://www.pirb.co.za/verify-plumber/
+- PIRB company directory: https://www.pirb.co.za/find-a-registered-plumber/
+- PIRB registration designations: https://www.pirb.co.za/registration/
+- Department electrical contractor warning and verification contact: https://www.gov.za/news/media-statements/employment-and-labour-warns-public-fake-electrical-contractors-26-jul-2021
+- Electrical Installation Regulations: https://www.labour.gov.za/DocumentCenter/Regulations%20and%20Notices/Regulations/Occupational%20Health%20and%20Safety/eir2009.pdf
+- SACPCMP registration categories: https://mypcm.sacpcmp.org.za/Register-Who
+
+## Connector contract
+
+`tradesAuthorityVerificationProvider.js` composes separately authorised providers:
+1. Identity verification.
+2. Identity-to-authenticated-mrAI-account binding.
+3. Business verification.
+4. A connector for the mapped trade authority.
+5. A trusted attestation issuer that binds all results to the same provider actor and profile version.
+
+Each authority connector must return an issuer/provider-confirmed status, exact actor and profile version, authority ID, evidence references, attestation ID and expiry. A screenshot or uploaded card alone is not a successful authority check.
+
+If a trade has no mapping, or its authority connector is not configured, the provider remains pending and hidden. The code does not scrape authority websites or infer a public API.
+
+## Expiry
+
+Verification results are time-limited. Core stores the validity deadline and public discovery excludes expired provider verification. A profile change clears the old verification deadline and returns the profile to pending review. Reverification must create a new attestation.
+
+## What is not connected yet
+
+- No SAQCC Gas, PIRB, Department or SACPCMP API integration has been provisioned.
+- No issuer agreement, employer portal access or approved partner connector has been provisioned.
+- The VerifyNow client is a dormant candidate for identity/business data checks; it is not proof of account-holder identity or trade competence.
+- No real credential check has been run and no provider has been marked verified by these new connectors.
+
+This is the intended division of responsibility: the issuer or contracted verification provider checks its own records; mrAI records the result, enforces consent and expiry, and presents an accurate status.
