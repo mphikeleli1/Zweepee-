@@ -529,7 +529,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               entryType: (entity('finance_type') || '').toUpperCase(),
               description: entity('description') || entity('title'),
               amount: entity('amount'),
-              currency: entity('currency') || 'ZAR',
+              currency: entity('currency'),
               category: entity('category'),
               period: entity('allocation_period') || entity('date'),
               projectReference: entity('project_name') || null,
@@ -1193,7 +1193,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
     },
 
     async recordFinancialEntry({ actorId, taskId, expectedVersion, entryId, entryType,
-      description, amount, currency = 'ZAR', category = null, period = null,
+      description, amount, currency = null, category = null, period = null,
       projectReference = null, counterparty = null, reference = null, notes = null, now = Date.now() } = {}) {
       const value = typeof amount === 'number' ? amount : Number(amount);
       const types = ['BUDGET', 'ACTUAL', 'COMMITMENT', 'FORECAST'];
