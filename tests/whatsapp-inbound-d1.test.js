@@ -11,10 +11,10 @@ function statefulD1() {
         return {
           async run() {
             if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
-              const [provider, messageId, receivedAt, token, updatedAt, payload] = args;
+              const [provider, messageId, actorId, identityVerified, receivedAt, token, updatedAt, payload] = args;
               const key = provider + ':' + messageId;
               if (rows.has(key)) return { success: true, meta: { changes: 0 } };
-              rows.set(key, { provider, message_id: messageId, received_at: receivedAt, status: 'PROCESSING', processing_token: token, updated_at: updatedAt, payload_json: payload });
+              rows.set(key, { provider, message_id: messageId, actor_id: actorId, identity_verified: identityVerified, received_at: receivedAt, status: 'PROCESSING', processing_token: token, updated_at: updatedAt, payload_json: payload });
               return { success: true, meta: { changes: 1 } };
             }
             if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
@@ -90,4 +90,27 @@ test('D1 uncertain outcomes are not automatically retried', async () => {
   const duplicate = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'event-uncertain');
   assert.equal(duplicate.claimed, false);
   assert.equal(duplicate.record.status, 'UNCERTAIN');
+});
+
+
+test('verified provider sender is normalised and stored against the exact inbound claim', async () => {
+  const db = statefulD1();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'verified-event', {
+    sender: '27820000000@c.us', messageText: 'Hi', identityProofVerified: true
+  });
+  assert.equal(claim.claimed, true);
+  const row = db.rows.get('GREEN_API:verified-event');
+  assert.equal(row.actor_id, '27820000000');
+  assert.equal(row.identity_verified, 1);
+});
+
+test('malformed sender is never marked as verified even when provider authentication succeeded', async () => {
+  const db = statefulD1();
+  const claim = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'malformed-event', {
+    sender: 'not-a-phone', messageText: 'Hi', identityProofVerified: true
+  });
+  assert.equal(claim.claimed, true);
+  const row = db.rows.get('GREEN_API:malformed-event');
+  assert.equal(row.actor_id, null);
+  assert.equal(row.identity_verified, 0);
 });
