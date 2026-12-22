@@ -215,6 +215,7 @@ export class CloudflareBrowserRunBridge {
         const expectedHost = __HOST__;
         const expectedName = __BRAND__.toLowerCase();
         const expectedArea = __AREA__.toLowerCase();
+        const expectedBranch = __BRANCH__.toLowerCase();
         await page.goto(requestedUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
         const finalUrl = new URL(page.url());
         if (finalUrl.protocol !== 'https:' ||
@@ -260,8 +261,9 @@ export class CloudflareBrowserRunBridge {
           id: String(location.branchCode || location.identifier || location['@id'] || '').trim()
         })).filter(location => location.name && location.address);
         const matchedBranch = branchRecords.find(location =>
-          location.address.toLowerCase().includes(expectedArea) ||
-          (location.name.toLowerCase().includes(expectedArea) && pageText.includes(expectedArea))
+          (!expectedBranch || location.name.toLowerCase() === expectedBranch) &&
+          (location.address.toLowerCase().includes(expectedArea) ||
+            (location.name.toLowerCase().includes(expectedArea) && pageText.includes(expectedArea)))
         );
         if (!matchedBranch) return { ok: false, code: 'EXACT_BRANCH_ADDRESS_NOT_VERIFIED' };
         const items = [];
