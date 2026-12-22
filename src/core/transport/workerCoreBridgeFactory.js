@@ -165,30 +165,71 @@ export function createWorkerCoreBridge({
     if (previewOnly || typeof sendInteractiveApproval !== 'function') {
       return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
     }
-    const { actorId, taskId, basket, recipient } = input;
+    const { actorId, taskId, journeyId, recipient } = input;
     if (recipient !== senderPhoneNumber) return { ok: false, code: 'APPROVAL_RECIPIENT_MISMATCH' };
     if (typeof actorId !== 'string' || !actorId || typeof taskId !== 'string' || !taskId ||
-        !Array.isArray(basket) || !basket.length) return { ok: false, code: 'MERCHANT_BASKET_CONTEXT_INVALID' };
+        typeof journeyId !== 'string' || !journeyId) {
+      return { ok: false, code: 'MERCHANT_BASKET_CONTEXT_INVALID' };
+    }
     try { await assertWriteOwnership(); }
     catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
     const stableDigest = await crypto.subtle.digest(
-      'SHA-256', new TextEncoder().encode(actorId + ':' + taskId)
+      'SHA-256', new TextEncoder().encode(actorId + ':' + taskId + ':' + journeyId)
     );
     const stableKey = [...new Uint8Array(stableDigest)]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
-    const prepared = await runtime.prepareUniversalMerchantOrder({
-      actorId, taskId, basket,
+    const prepared = await runtime.prepareUniversalMerchantOrderFromBasket({
+      actorId, taskId, journeyId,
       orderId: 'morder-' + stableKey,
       idempotencyKey: 'merchant-order-' + stableKey
     });
     if (!prepared?.ok) return prepared;
     const orderId = prepared.order?.order_id || prepared.order?.orderId;
+    if (!orderId) return { ok: false, code: 'MERCHANT_ORDER_REFERENCE_MISSING', retrySafe: true, prepared };
     const prompt = await runtime.getUniversalMerchantOrderApprovalPrompt({ actorId, orderId });
     if (!prompt.ok) return { ...prompt, prepared };
+    const money = (cents) => Number.isSafeInteger(cents) && cents >= 0
+      ? 'R' + (cents / 100).toFixed(2) : null;
+    const goods = money(prompt.goodsSubtotalCents);
+    const delivery = money(prompt.courierAmountCents || 0);
+    const total = money(prompt.customerTotalCents);
+    const basket = Array.isArray(prompt.basket) ? prompt.basket : [];
+    const serviceFeeCents = prompt.customerTotalCents - prompt.goodsSubtotalCents - (prompt.courierAmountCents || 0);
+    if (!goods || !delivery || !total || !basket.length || !Number.isSafeInteger(serviceFeeCents) || serviceFeeCents < 0) {
+      return { ok: false, code: 'MERCHANT_APPROVAL_SUMMARY_INVALID', prepared };
+    }
+    const lines = basket.map((item) => {
+      const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 100) : '';
+      const quantity = item?.quantity;
+      const line = money(item?.lineTotalCents);
+      return name && Number.isSafeInteger(quantity) && quantity > 0 && line
+        ? quantity + ' x ' + name + ' — ' + line : null;
+    });
+    if (lines.some((line) => !line)) return { ok: false, code: 'MERCHANT_APPROVAL_BASKET_INVALID', prepared };
+    const fulfilment = prompt.fulfilmentMethod === 'CLICK_AND_COLLECT'
+      ? 'Collection: ' + String(prompt.branchName || prompt.collectionAddress || '').slice(0, 180)
+      : prompt.fulfilmentMethod === 'DELIVERY'
+        ? 'Delivery to: ' + String(prompt.deliveryAddress || '').slice(0, 220) : '';
+    if (!fulfilment || fulfilment.endsWith(': ')) {
+      return { ok: false, code: 'MERCHANT_APPROVAL_FULFILMENT_INVALID', prepared };
+    }
+    const summary = [
+      'Order summary — ' + String(prompt.merchantName || 'Merchant').slice(0, 120),
+      fulfilment,
+      '',
+      ...lines,
+      '',
+      'Items subtotal: ' + goods,
+      (prompt.fulfilmentMethod === 'CLICK_AND_COLLECT' ? 'Collection fee: R0.00' : 'Delivery fee: ' + delivery),
+      ...(serviceFeeCents ? ['Service fee: ' + money(serviceFeeCents)] : []),
+      'Total: ' + total,
+      '',
+      'Press Approve order to authorise this exact order. No payment has been taken and nothing has been submitted to the merchant.'
+    ].join('\n');
     try {
       await assertWriteOwnership();
       const receipt = await sendInteractiveApproval(recipient, {
-        text: `Review your ${prompt.merchantName} order. Total: R${(prompt.customerTotalCents / 100).toFixed(2)}. Press Approve to authorise this order. No payment or merchant submission has started.`,
+        text: summary,
         buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve order' }]
       });
       if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
@@ -678,7 +719,7 @@ export function createWorkerCoreBridge({
       if (result?.ok && result.outcome === 'UNIVERSAL_MERCHANT_BASKET_SELECTED') {
         const approval = await prepareAndSendUniversalMerchantOrderApproval({
           actorId: identity.actorId, taskId: result.taskId,
-          basket: result.basket, recipient: senderPhoneNumber
+          journeyId: result.journeyId, recipient: senderPhoneNumber
         });
         return { ...result, merchantOrderApproval: approval };
       }
