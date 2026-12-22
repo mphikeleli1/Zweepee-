@@ -440,3 +440,11 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - Acceptance creates the active member relationship and synchronises the consent receipt into the exact actor-owned professional client record. If the Core consent write fails, the newly created member link is revoked. Decline creates no member link. Both outcomes send a confirmation only when the provider confirms delivery.
 - No generic YES is accepted. No professional actor account is created for the client. No professional-private workspace data is exposed by this response.
 - Source only: no invitation-send natural-language action, tests/builds, migrations applied, merge or deployment. Migration 0092 remains unapplied.
+
+## Implementation slice: professional-issued client WhatsApp invitations
+
+- Added `INVITE_CLIENT_MEMBER` to the existing professional WORK_ASSISTANT action path. It requires an existing exact client/engagement and a phone number explicitly supplied by the professional; role is least-privileged CONTRIBUTOR unless explicitly selected.
+- The adapter creates a phone-bound one-time invitation. The authenticated professional bridge sends the consent request to that number through the existing WhatsApp transport and returns only a delivery receipt to the professional; it does not expose the invitation token in the professional response.
+- The client must reply with `ACCEPT <token>` or `DECLINE <token>`. That reply is interpreted by the shared AI gate as `CLIENT_WHATSAPP_INVITATION_RESPONSE`; the identity store verifies the exact sender phone and inbound event. Acceptance activates only the exact engagement link and synchronises consent; decline creates no active link.
+- Unconfirmed invitation delivery revokes the pending token; provider success is required before reporting SENT.
+- Source only: migrations 0088/0089/0092 unapplied; no tests/builds, merge or deployment.
