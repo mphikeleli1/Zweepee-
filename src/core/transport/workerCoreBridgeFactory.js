@@ -106,11 +106,30 @@ export function createWorkerCoreBridge({
     return identity;
   }
 
-  return Object.freeze({
-    runtime,
-    legacyHandover,
-    resolveActor,
-    async handle(input = {}) {
+  async function handleFrontDoor({
+    frontDoorInterpretation,
+    messageText,
+    ...transport
+  } = {}) {
+    // This is the sole handoff contract for the Worker's existing AI gate.
+    // Do not reinterpret here: only forward its validator-branded envelope,
+    // and only when it is bound to the exact text the Worker interpreted.
+    const envelope = frontDoorInterpretation?.coreEnvelope;
+    if (frontDoorInterpretation?.ok !== true || !envelope ||
+        envelope.schemaVersion !== '2.0' ||
+        envelope.content?.type !== 'TEXT' ||
+        typeof envelope.content.text !== 'string' ||
+        envelope.content.text !== messageText) {
+      return { ok:false, code:'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED' };
+    }
+    return handle({
+      ...transport,
+      messageText,
+      validatedInterpretation: envelope
+    });
+  }
+
+  async function handle(input = {}) {
       if (typeof input.workerClaimToken !== 'string' ||
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
