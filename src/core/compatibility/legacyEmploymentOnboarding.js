@@ -58,8 +58,7 @@ export async function inspectLegacyEmploymentOnboardingState({
     return fail('LEGACY_EMPLOYMENT_STEP_REQUIRES_DOMAIN_REVIEW', { step: state.step });
   }
 
-  const questionText = getActiveEmploymentQuestion(state) ||
-    (state.step === 'WORK_HISTORY_INTERVIEW' ? null : null);
+  const questionText = getActiveEmploymentQuestion(state);
   const contract = getJobSeekerAnswerContract(state.step);
   if (typeof questionText !== 'string' || !questionText.trim() ||
       !isRecord(contract) || !['free_text', 'choice'].includes(contract.type) ||
