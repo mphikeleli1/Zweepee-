@@ -4,7 +4,7 @@
  * adds task/action/payload-bound single-use approvals before writes.
  */
 
-import { createApproval, consumeApproval } from '../policy/approvalManager.js';
+import { createApproval, consumeApproval, getApproval } from '../policy/approvalManager.js';
 import { issueVerifiedCompletionEvidence } from './completionEvidence.js';
 
 function stableValue(value) {
@@ -170,17 +170,26 @@ export async function executeCoreAction({
   if (!(await senderOwnershipIsValid(assertWriteOwnership))) {
     return { ok: false, code: 'SENDER_OWNERSHIP_LOST' };
   }
-  const consumed = await consumeApproval(approvalStore, {
-    approvalId,
-    actorId,
-    taskId,
-    actionId: binding.actionId,
-    targetRef: binding.targetRef,
-    payloadHash,
-    previewHash,
+  const approvalBinding = {
+    approvalId, actorId, taskId, actionId: binding.actionId,
+    targetRef: binding.targetRef, payloadHash, previewHash,
     stateVersion: item.previewVersion
-  }, now);
-  if (!consumed.ok) return consumed;
+  };
+  const consumed = await consumeApproval(approvalStore, approvalBinding, now);
+  if (!consumed.ok) {
+    // A process may stop after the one-shot approval is consumed but before
+    // ExecutionService atomically claims PREPARED -> APPROVED. Resume only the
+    // exact consumed approval; ExecutionService's state CAS remains the final
+    // single-execution fence. Never revive expired, revoked or mismatched approvals.
+    const prior = await getApproval(approvalStore, actorId, approvalId);
+    const saved = prior?.approval;
+    const exactConsumedApproval = prior?.ok === true && saved?.status === 'CONSUMED' &&
+      Number.isSafeInteger(saved.consumedAt) &&
+      saved.taskId === taskId && saved.actionId === binding.actionId &&
+      saved.targetRef === binding.targetRef && saved.payloadHash === payloadHash &&
+      saved.previewHash === previewHash && saved.stateVersion === item.previewVersion;
+    if (!exactConsumedApproval) return consumed;
+  }
 
   // Approval consumption and provider execution are separate awaits. Recheck
   // ownership after consuming the one-shot approval, immediately before the
