@@ -163,7 +163,7 @@ Protocol phases:
 1. `prepare`: require the current sender Durable Object fence, verified inbound claim and unchanged legacy snapshot; insert a durable PREPARED intent and fence the legacy row to TRANSFER_PENDING in one Worker-DB batch.
 2. `commitCore`: re-check the sender fence; insert the Core journey and matching receipt in one Core-DB batch. Repeated calls verify the existing exact record/receipt rather than creating a second journey.
 3. `finalize`: read and verify the receipt directly from CORE_DB, then atomically mark the Worker intent CORE_COMMITTED, transfer the legacy owner to CORE, bind the Worker inbound event and mark the intent COMPLETED.
-4. `recover`: retry Core commit idempotently and finalize from the durable receipt after interruption.
+4. `recover`: retry Core commit idempotently and finalize from the durable receipt after interruption. `listRecoverable` and `recoverPending` provide a bounded (maximum 25), phone-scoped recovery pass under the current sender fence; they process only PREPARED and CORE_COMMITTED intents and leave uncertain/malformed records untouched. Recovery still requires the original Worker event claim to remain PROCESSING with its exact token; an expired/UNCERTAIN event is not silently reclaimed or replayed.
 
 This is staged code, not a live integration. The old same-database handover store must not be used with separate DB bindings. Neither new migration has been applied; the coordinator is not wired into Worker routing; no background recovery runner, failure-injection tests, migration validation or runtime tests have been completed. Do not enable live handover until those checks pass and the exact migration schemas are reconciled.
 
