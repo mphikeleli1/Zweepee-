@@ -21,7 +21,7 @@ const DOCUMENT_TYPES = new Set([
   'text/plain',
   'text/markdown'
 ]);
-const IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
+const CATEGORIES = new Set(['CV', 'IDENTITY_DOCUMENT', 'QUALIFICATION', 'TRANSCRIPT', 'SCHOOL_RECORD', 'PROOF_OF_ADDRESS', 'CERTIFICATE', 'REFERENCE', 'APPLICATION_DOCUMENT', 'OTHER']);
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
@@ -119,7 +119,7 @@ export function createCoreMediaCustodyAdapter({
     if (!mediaRef) return fail('MEDIA_CUSTODY_REFERENCE_INVALID');
     const purpose = await resolvePurpose({ actorId, envelope });
     if (!purpose?.ok || !clean(purpose.purpose, 96) ||
-        !clean(purpose.category, 40)) {
+        !CATEGORIES.has(String(purpose.category || '').toUpperCase())) {
       return fail('MEDIA_CUSTODY_WORKFLOW_PURPOSE_REQUIRED');
     }
 
