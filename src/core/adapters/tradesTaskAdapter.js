@@ -1355,6 +1355,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 typeof item.unit !== 'string' || !item.unit.trim() || item.unit.length > 60 ||
                 !['IN_STOCK', 'LIMITED', 'OUT_OF_STOCK', 'UNKNOWN'].includes(item.availabilityStatus) ||
                 typeof item.sourceUrl !== 'string' || !/^https:\/\//i.test(item.sourceUrl) || item.sourceUrl.length > 2000 ||
+                typeof item.sourceProviderId !== 'string' || !item.sourceProviderId.trim() ||
+                typeof item.sourceToolId !== 'string' || !item.sourceToolId.trim() ||
                 (item.deliveryEstimateDays != null && (!Number.isInteger(item.deliveryEstimateDays) || item.deliveryEstimateDays < 0 || item.deliveryEstimateDays > 365))) {
               return fail('TRADES_SUPPLIER_RESULT_INVALID', { sideEffects: false });
             }
@@ -1366,21 +1368,26 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               availabilityStatus: item.availabilityStatus,
               deliveryEstimateDays: item.deliveryEstimateDays ?? null,
               location: typeof item.location === 'string' ? item.location.slice(0, 180) : location,
-              sourceUrl: item.sourceUrl, sourceProviderId: searched.providerId,
-              sourceToolId: searched.toolId, observedAt: now,
-              provenance: 'CONNECTED_SUPPLIER_SOURCE_RESULT',
+              sourceUrl: item.sourceUrl, sourceProviderId: item.sourceProviderId,
+              sourceToolId: item.sourceToolId,
+              sourceProviderIds: Array.isArray(item.sourceProviderIds) ? item.sourceProviderIds : [item.sourceProviderId],
+              sourceToolIds: Array.isArray(item.sourceToolIds) ? item.sourceToolIds : [item.sourceToolId],
+              observedAt: now, provenance: 'CONNECTED_SUPPLIER_SOURCE_RESULT',
               verificationStatus: 'SOURCE_RETURNED_NOT_INDEPENDENTLY_VERIFIED'
             });
           }
           const saved = await transitionTask(taskStore, {
             actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
             patch: { preparedActionRef: { kind: 'TRADES_SUPPLIER_DISCOVERY', actorId, jobId,
-              scopeReference, query: materials, location, providerId: searched.providerId, toolId: searched.toolId,
-              providerReceipt: searched.providerReceipt || null, observedAt: now, offers,
-              externalActionsPerformed: false } }
+              scopeReference, query: materials, location,
+              providerIds: Array.isArray(searched.providerIds) ? searched.providerIds : [],
+              toolIds: Array.isArray(searched.toolIds) ? searched.toolIds : [],
+              sourceStatuses: Array.isArray(searched.sourceStatuses) ? searched.sourceStatuses : [],
+              sourceReceipts: Array.isArray(searched.sourceReceipts) ? searched.sourceReceipts : [],
+              observedAt: now, offers, externalActionsPerformed: false } }
           }, now);
           if (!saved.ok) return fail('TRADES_SUPPLIER_DISCOVERY_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
-          message = 'Supplier results from ' + searched.providerId + ' for job ' + jobId + ':\n' +
+          message = 'Supplier results from ' + (Array.isArray(searched.providerIds) ? searched.providerIds.join(', ') : 'connected sources') + ' for job ' + jobId + ':\n' +
             offers.map((offer) => '- ' + offer.supplierName + ': ' + offer.itemName + ' — ' +
               offer.currency + ' ' + offer.price + ' per ' + offer.unit + '; stock: ' + offer.availabilityStatus +
               (offer.deliveryEstimateDays == null ? '' : '; delivery estimate: ' + offer.deliveryEstimateDays + ' days') +
