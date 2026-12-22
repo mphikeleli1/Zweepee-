@@ -91,7 +91,7 @@ export function resolveTradesIntakeAnswerSchema(journey) {
   };
 }
 
-export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null, jobLifecycleStore = null } = {}) {
+export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore = null, jobStore = null, jobLifecycleStore = null, professionalWork = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
@@ -174,7 +174,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
     supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
       'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
       'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
-      'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION']),
+      'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
+      'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -186,7 +187,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT',
           'TRADES_JOB_RECORD_PROGRESS', 'TRADES_JOB_ATTACH_EVIDENCE',
           'TRADES_JOB_SUBMIT_COMPLETION', 'TRADES_JOB_REVIEW_COMPLETION',
-          'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION'].includes(task.intent)) {
+          'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
+          'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -352,6 +354,105 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_RECORD_PROCUREMENT' || task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+          const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          if (!jobId) return { ok: false, code: 'TRADES_JOB_PROCUREMENT_JOB_REFERENCE_REQUIRED',
+            message: 'Please give the exact Trades job reference. Nothing has been recorded.' };
+          const owned = await jobStore.getOwned(actorId, jobId);
+          if (!owned.ok) return owned;
+          if (!owned.job || owned.job.providerActorId !== actorId) return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
+          if (!['BOOKED', 'IN_PROGRESS', 'COMPLETION_SUBMITTED'].includes(owned.job.status)) {
+            return { ok: false, code: 'TRADES_JOB_NOT_READY_FOR_PROCUREMENT',
+              message: 'Materials and supplier records can only be linked after the job is booked. No record has been changed.' };
+          }
+          const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId });
+          if (!quoteResult.ok) return quoteResult;
+          if (!quoteResult.quote || quoteResult.quote.status !== 'ACCEPTED') return fail('TRADES_JOB_ACCEPTED_QUOTE_REQUIRED');
+          const context = professionalWorkContext?.ok === true && professionalWorkContext.context
+            ? professionalWorkContext.context : (professionalWorkContext || {});
+          const workstreams = Array.isArray(context.activeProfessionalWork) ? context.activeProfessionalWork : [];
+          const requestedWorkstream = readEntity(task, ['professional_work_reference', 'workstream_reference', 'workstream_id']);
+          const candidates = requestedWorkstream
+            ? workstreams.filter((item) => item.taskId === requestedWorkstream)
+            : workstreams;
+          if (candidates.length !== 1) return {
+            ok: false,
+            code: candidates.length ? 'TRADES_PROCUREMENT_WORKSTREAM_SELECTION_REQUIRED' : 'TRADES_PROCUREMENT_WORKSTREAM_REQUIRED',
+            message: candidates.length
+              ? 'You have more than one active Professional Work workspace. Please identify the exact workspace reference to attach this job’s procurement record. Nothing has been recorded.'
+              : 'Please open or create your Professional Work workspace first. Trades procurement records are kept in that existing workspace, not in a duplicate back office.'
+          };
+          const work = await getTask(taskStore, actorId, candidates[0].taskId);
+          if (!work.ok) return work;
+          if (!work.task || work.task.actorId !== actorId ||
+              work.task.capabilityId !== 'productivity.work_assistant' ||
+              work.task.intent !== 'WORK_ASSISTANT' ||
+              work.task.status !== 'PREPARED' ||
+              work.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+              work.task.preparedActionRef?.actorId !== actorId) return fail('TRADES_PROCUREMENT_WORKSTREAM_NOT_OWNED');
+          if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
+            const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
+              ? work.task.preparedActionRef.procurementRecords.filter((item) => item.relatedReference === jobId)
+              : [];
+            message = records.length
+              ? 'Private procurement records for job ' + jobId + ':\n' + records.map((item) =>
+                '- ' + item.procurementType + ': ' + item.title + ' (' + item.status + ')' +
+                (item.supplier ? ' | supplier: ' + item.supplier : '') +
+                (item.amount == null ? '' : ' | amount: ' + item.currency + ' ' + item.amount)
+              ).join('\n')
+              : 'There are no procurement records linked to job ' + jobId + ' in this Professional Work workspace.';
+            result = { ok: true, records, workstreamTaskId: work.taskId, privateToProvider: true };
+            preparedActionRef = { kind: 'TRADES_JOB_PROCUREMENT_STATUS', jobId, recordCount: records.length, externalActionsPerformed: false };
+          } else {
+            if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
+            const procurementType = readEntity(task, ['procurement_type']).toUpperCase();
+            const title = readEntity(task, ['title', 'item', 'material']);
+            const supplier = readEntity(task, ['supplier', 'counterparty']) || null;
+            const amountText = readEntity(task, ['amount', 'price']);
+            const quantityText = readEntity(task, ['quantity']);
+            const amount = amountText ? Number(amountText.replace(/[, ]/g, '')) : null;
+            const quantity = quantityText ? Number(quantityText.replace(/[, ]/g, '')) : null;
+            const currency = readEntity(task, ['currency']) || (amountText ? 'ZAR' : null);
+            const allowedTypes = ['REQUISITION', 'QUOTATION', 'COMPARISON', 'APPROVAL_REQUEST',
+              'PURCHASE_ORDER_DRAFT', 'DELIVERY_RECORD', 'INVOICE_RECORD', 'MATCH_REVIEW'];
+            if (!allowedTypes.includes(procurementType) || !title) return {
+              ok: false, code: 'TRADES_JOB_PROCUREMENT_DETAILS_REQUIRED',
+              message: 'Please state the exact job, what material or procurement record this is, and its type (requisition, supplier quotation, comparison, approval request, purchase-order draft, delivery, invoice or match review). Nothing has been recorded.'
+            };
+            if ((procurementType === 'QUOTATION' || procurementType === 'PURCHASE_ORDER_DRAFT' ||
+                 procurementType === 'DELIVERY_RECORD' || procurementType === 'INVOICE_RECORD') && !supplier) {
+              return { ok: false, code: 'TRADES_JOB_PROCUREMENT_SUPPLIER_REQUIRED',
+                message: 'Please identify the supplier for this record. Nothing has been recorded.' };
+            }
+            if (amountText && (!Number.isFinite(amount) || amount < 0) ||
+                quantityText && (!Number.isFinite(quantity) || quantity <= 0)) return fail('TRADES_JOB_PROCUREMENT_AMOUNT_OR_QUANTITY_INVALID');
+            const scopeReference = readEntity(task, ['scope_reference', 'variation_id']) || quoteResult.quote.quoteId;
+            if (scopeReference !== quoteResult.quote.quoteId && scopeReference.startsWith('trades-variation-')) {
+              const variations = await jobLifecycleStore.getVariations({ actorId, jobId });
+              if (!variations.ok) return variations;
+              if (!variations.variations.some((item) => item.variationId === scopeReference && item.status === 'ACCEPTED')) {
+                return { ok: false, code: 'TRADES_JOB_PROCUREMENT_VARIATION_NOT_ACCEPTED',
+                  message: 'That change order has not been accepted by the customer. Procurement cannot be linked to it yet.' };
+              }
+            }
+            const record = await professionalWork.recordProcurement({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId: 'trades-procurement-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-48),
+              procurementType, title, description: readEntityValues(task, ['description', 'materials', 'notes'], 2500) || null,
+              supplier, amount, currency, quantity, unit: readEntity(task, ['unit', 'capacity_unit']) || null,
+              scopeReference, relatedReference: jobId,
+              status: readEntity(task, ['status']) || null,
+              notes: 'Linked to Trades job ' + jobId + '. Provider-entered record; supplier, price, delivery and invoice are not independently verified.'
+            });
+            if (!record.ok) return record;
+            result = { ok: true, procurement: record.entry, workstreamTaskId: work.task.taskId,
+              jobId, privateToProvider: true, externalActionPerformed: false };
+            message = 'Saved ' + procurementType.toLowerCase().replace(/_/g, ' ') + ' for job ' + jobId +
+              ' in your existing Professional Work workspace. This is a private record only: no supplier was contacted, no purchase order was issued, no payment was made, and supplier details/prices have not been independently verified.';
+            preparedActionRef = { kind: 'TRADES_JOB_PROCUREMENT_RECORD', jobId,
+              procurementRecordId: record.entry.recordId, procurementType, workstreamTaskId: work.task.taskId,
+              externalActionsPerformed: false };
+          }
         } else if (task.intent === 'TRADES_JOB_PROPOSE_VARIATION') {
           const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntityValues(task,['scope_change','variation_scope','additional_work'],3000),reason=readEntityValues(task,['reason','variation_reason','explanation'],1500);
           const rawPrice=readEntity(task,['price_delta','additional_price','price_change']),rawDays=readEntity(task,['time_impact_days','additional_days','schedule_impact_days']);
