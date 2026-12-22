@@ -534,21 +534,22 @@ export function createWorkerCoreBridge({
               clientRef:clientReplyRequest.clientReference,engagementId:clientReplyRequest.engagementId
             });
             if (!consent?.ok || consent.clientConsentStatus !== 'CONSENTED') {
-              failed++; continue;
-            }
-            await assertWriteOwnership();
-            const address=await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
-              actorId:identity.actorId,workTaskId:clientReplyRequest.taskId,
-              clientRef:clientReplyRequest.clientReference,
-              engagementId:clientReplyRequest.engagementId,memberId:member.memberId
-            });
-            if (!address?.ok || address.provider!==input.provider) {
               failed++; deliveryStatus='NOT_SENT';
             } else {
-              const receipt=await sendResponseMessage(address.phone,{text:clientReplyRequest.messageText});
-              if (receipt?.success===true) {
-                delivered++; deliveryStatus='SENT'; providerMessageId=receipt.messageId || null;
-              } else { failed++; deliveryStatus='DELIVERY_UNCERTAIN'; }
+              await assertWriteOwnership();
+              const address=await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
+                actorId:identity.actorId,workTaskId:clientReplyRequest.taskId,
+                clientRef:clientReplyRequest.clientReference,
+                engagementId:clientReplyRequest.engagementId,memberId:member.memberId
+              });
+              if (!address?.ok || address.provider!==input.provider) {
+                failed++; deliveryStatus='NOT_SENT';
+              } else {
+                const receipt=await sendResponseMessage(address.phone,{text:clientReplyRequest.messageText});
+                if (receipt?.success===true) {
+                  delivered++; deliveryStatus='SENT'; providerMessageId=receipt.messageId || null;
+                } else { failed++; deliveryStatus='DELIVERY_UNCERTAIN'; }
+              }
             }
           } catch (_) { failed++; deliveryStatus='DELIVERY_UNCERTAIN'; }
           try {
