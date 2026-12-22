@@ -78,3 +78,7 @@ bound to the correct authenticated customer, do not issue the link.
 After the customer completes the retailer's sensitive steps, mrAI must still obtain
 and verify authoritative retailer order confirmation before claiming that an order
 was placed. A successful Live View handoff is not an order confirmation.
+
+## Customer collection versus home delivery
+
+The universal merchant order lifecycle now distinguishes two fulfilment modes. `CLICK_AND_COLLECT` records the verified merchant collection branch and does not require a delivery address, courier quote, courier booking or courier tracking. `DELIVERY` requires a destination address and a current, provider-backed courier quote; only this mode can enter courier booking and delivery tracking. Both modes retain the same customer approval, verified payment and merchant acceptance gates. Existing persisted orders created with a courier quote are migrated as `DELIVERY` records so their history is preserved. The Core migration is source-only until separately authorised and applied.
