@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkerCoreBridge } from '../src/core/transport/workerCoreBridgeFactory.js';
 
-function db() {
+function db({ actorId = '27820000000', identityVerified = 1 } = {}) {
   return {
-    prepare() {
-      return { bind() { return { async first() { return null; }, async run() { return { meta: { changes: 0 } }; } }; } };
+    prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes('SELECT actor_id, identity_verified')) return { actor_id: actorId, identity_verified: identityVerified };
+        return null;
+      }, async run() { return { meta: { changes: 0 } }; } }; } };
     },
     async batch() { return []; }
   };
@@ -49,4 +52,39 @@ test('Worker Core bridge refuses to enter Core without the Worker event claim to
     messageText: 'Find me a job'
   });
   assert.deepEqual(result, { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true });
+});
+
+
+test('Worker Core bridge derives actor identity from the verified claimed webhook, not caller actorId', async () => {
+  const bridge = createWorkerCoreBridge({
+    env: {
+      DB: db(), CORE_DB: db(),
+      AI: { async run() { return { response: '{}' }; } }
+    },
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+  });
+  const identity = await bridge.resolveActor({
+    provider: 'GREEN_API', eventId: 'event-verified-1',
+    workerClaimToken: 'worker_claim_token_123456',
+    senderAddress: '27820000000@c.us', now: 1700000000000
+  });
+  assert.equal(identity.ok, true);
+  assert.equal(identity.actorId, '27820000000');
+  assert.equal(identity.canonicalPhoneActor, true);
+});
+
+test('Worker Core bridge rejects an unverified sender identity', async () => {
+  const bridge = createWorkerCoreBridge({
+    env: {
+      DB: db({ identityVerified: 0 }), CORE_DB: db(),
+      AI: { async run() { return { response: '{}' }; } }
+    },
+    senderLock: { stub: { async fetch() { return new Response(JSON.stringify({ fence: 7 })); } }, token: 'lock-token-1234567890', fence: 7 }
+  });
+  const identity = await bridge.resolveActor({
+    provider: 'META_WEBHOOK', eventId: 'event-unverified-1',
+    workerClaimToken: 'worker_claim_token_123456',
+    senderAddress: '27820000000', now: 1700000000000
+  });
+  assert.equal(identity.code, 'WHATSAPP_INBOUND_IDENTITY_NOT_VERIFIED');
 });
