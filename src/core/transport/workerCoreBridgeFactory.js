@@ -9,6 +9,7 @@ import { createCoreV2Runtime } from '../runtime.js';
 import { createWorkerInboundEventBinding } from '../orchestration/workerInboundEventBinding.js';
 import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
 import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
+import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -54,6 +55,7 @@ export function createWorkerCoreBridge({
   // the current sender owner. Both checks are required.
   const guardedWorkerDb = createOwnershipGuardedD1(env.DB, assertWriteOwnership);
   const inboundEventStore = createWorkerInboundEventBinding(guardedWorkerDb);
+  const actorLinkStore = createD1WhatsAppActorLinkStore(guardedWorkerDb);
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -66,15 +68,36 @@ export function createWorkerCoreBridge({
   });
   const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
 
+  async function resolveActor({ provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+    if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
+      return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
+    }
+    try { await assertWriteOwnership(); }
+    catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+    return actorLinkStore.resolveActorForInbound({
+      provider, messageId: eventId, processingToken: workerClaimToken, senderAddress, now
+    });
+  }
+
   return Object.freeze({
     runtime,
+    resolveActor,
     async handle(input = {}) {
       if (typeof input.workerClaimToken !== 'string' ||
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
       }
+      const identity = await resolveActor({
+        provider: input.provider,
+        eventId: input.eventId,
+        workerClaimToken: input.workerClaimToken,
+        senderAddress: input.senderAddress,
+        now: input.now?.()
+      });
+      if (!identity.ok) return identity;
       return bridge.handle({
         ...input,
+        actorId: identity.actorId,
         workerClaimToken: input.workerClaimToken
       });
     }
