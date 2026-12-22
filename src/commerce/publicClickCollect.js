@@ -216,7 +216,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       available: true,
       brandId: this.brandId,
       brandName: this.brand.name,
-      branch: String(result.branch || '').trim() || null,
+      branch,
       branchId: String(result.branchId || '').trim() || null,
       channelUrl,
       channelType: ['WEB', 'APP_WEBVIEW'].includes(result.channelType) ? result.channelType : 'WEB'
@@ -331,6 +331,19 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   } catch { return null; }
 };
 
+const verifiedBranch = (branch, evidence, fallbackEvidenceId = '') => {
+  const name = String(branch?.name || '').trim();
+  const address = String(branch?.address || '').trim();
+  const id = String(branch?.id || '').trim();
+  const evidenceId = String(branch?.evidenceId || fallbackEvidenceId || '').trim();
+  if (!name || name.length > 160 || !address || address.length > 240 ||
+      evidence?.branchVerified !== true || !String(evidence?.finalUrl || '').trim() ||
+      !evidenceId) return null;
+  if (String(evidence.branchName || '').trim().toLowerCase() !== name.toLowerCase() ||
+      String(evidence.branchAddress || '').trim().toLowerCase() !== address.toLowerCase()) return null;
+  return { id: id || null, name, address, evidenceId };
+};
+
 /**
  * Open-world adapter for independent restaurants, food trucks, home kitchens,
  * market stalls and any food business with a verifiable public customer channel.
@@ -414,11 +427,13 @@ export class AnyPublicBusinessAdapter {
     if (!result.ok) return { available: false, code: result.code };
     if (result.needsHumanSelection) return { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: result.candidates || [] };
     const channelUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
+    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId);
     if (!channelUrl || result.businessVerified !== true ||
         !String(result.identityEvidenceId || '').trim() ||
         !String(result.businessName || '').trim()) {
       return { available: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
+    if (!branch) return { available: false, code: 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };
     if (result.fulfilment !== 'CLICK_AND_COLLECT') {
       return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
     }
@@ -429,7 +444,7 @@ export class AnyPublicBusinessAdapter {
       businessName: String(result.businessName).trim(),
       branch: String(result.branch || '').trim() || null,
       category: String(result.category || 'General Retail'),
-      collectionAddress: String(result.collectionAddress || '').trim() || null,
+      collectionAddress: branch.address,
       area: String(area).trim(),
       channelUrl,
       verifiedHost: String(result.verifiedHost).toLowerCase(),
@@ -459,16 +474,18 @@ export class AnyPublicBusinessAdapter {
         branch: String(candidate?.title || candidate?.name || '').trim(),
         area: String(area || '').trim()
       });
-      if (!result?.ok || !result.evidence?.collectionVisible || !result.evidence?.finalUrl) {
-        return { available: false, code: result?.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
+      const branch = verifiedBranch(result?.branch, result?.evidence,
+        'browser-run-branch:' + candidateUrl.hostname.toLowerCase() + ':' + String(result?.checkedAt || Date.now()));
+      if (!result?.ok || !result.evidence?.collectionVisible || !result.evidence?.finalUrl || !branch) {
+        return { available: false, code: result?.code || 'EXACT_MERCHANT_BRANCH_NOT_VERIFIED' };
       }
       return {
         available: true, businessVerified: true,
         businessId: null,
         businessName: String(query || '').trim(),
         category: 'General Retail',
-        branch: String(candidate?.title || candidate?.name || '').trim() || null,
-        collectionAddress: String(result.evidence.collectionAddress || '').trim() || null,
+        branch,
+        collectionAddress: branch.address,
         area: String(area || '').trim(),
         channelUrl: result.evidence.finalUrl,
         verifiedHost: candidateUrl.hostname.toLowerCase(),
@@ -492,10 +509,11 @@ export class AnyPublicBusinessAdapter {
     const selectedDomainMatches = candidateHost === verifiedHost ||
       candidateHost.endsWith('.' + verifiedHost);
     const verifiedUrl = verifiedPublicChannel(result.channelUrl, verifiedHost);
+    const branch = verifiedBranch(result.branch, result.branchEvidence, result.branchEvidenceId);
     if (!result.ok || result.businessVerified !== true || !verifiedUrl ||
         !selectedDomainMatches ||
         !String(result.identityEvidenceId || '').trim() ||
-        result.fulfilment !== 'CLICK_AND_COLLECT') {
+        result.fulfilment !== 'CLICK_AND_COLLECT' || !branch) {
       return { available: false, code: result.code || 'MERCHANT_CANDIDATE_VERIFICATION_FAILED' };
     }
     return {
@@ -503,12 +521,13 @@ export class AnyPublicBusinessAdapter {
       businessId: String(result.businessId || ''),
       businessName: String(result.businessName || query || '').trim(),
       category: String(result.category || 'General Retail'),
-      branch: String(result.branch || candidate?.title || '').trim() || null,
+      branch,
       area: String(area || '').trim(),
       channelUrl: verifiedUrl,
       verifiedHost: String(result.verifiedHost).toLowerCase(),
       channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType) ? result.channelType : 'WEB',
       identityEvidenceId: String(result.identityEvidenceId),
+      branchEvidence: result.branchEvidence || result.evidence || null,
       fulfilment: 'CLICK_AND_COLLECT',
       evidence: result.evidence || null
     };
