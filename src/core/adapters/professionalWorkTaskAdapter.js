@@ -347,6 +347,57 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         : updated;
     },
 
+    async updateProfessionalAction({ actorId, taskId, expectedVersion, actionId, status, note = null, dueAt = undefined, owner = undefined, now = Date.now() } = {}) {
+      if (typeof actionId !== 'string' || !actionId.trim() ||
+          !['OPEN', 'IN_PROGRESS', 'BLOCKED', 'DONE', 'CANCELLED'].includes(status) ||
+          (note != null && (typeof note !== 'string' || note.length > 2000)) ||
+          (dueAt !== undefined && dueAt !== null && !Number.isFinite(dueAt))) {
+        return fail('PROFESSIONAL_ACTION_UPDATE_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          const actions = Array.isArray(record.actions) ? record.actions : [];
+          const index = actions.findIndex((item) => item.actionId === actionId);
+          if (index < 0) throw new Error('PROFESSIONAL_ACTION_NOT_FOUND');
+          const current = actions[index];
+          actions[index] = { ...current, status,
+            ...(note ? { latestUpdate: note.trim(), updatedAt: now } : {}),
+            ...(dueAt !== undefined ? { dueAt } : {}),
+            ...(owner !== undefined ? { owner } : {}) };
+          record.actions = actions;
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_ACTION_UPDATED', task: updated.task,
+            action: updated.task.preparedActionRef.actions.find((item) => item.actionId === actionId) }
+        : updated;
+    },
+
+    async recordChangeRequest({ actorId, taskId, expectedVersion, changeId, description, reason, requestedBy = null, impact = null, now = Date.now() } = {}) {
+      if (typeof changeId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(changeId) ||
+          typeof description !== 'string' || !description.trim() || description.length > 2000 ||
+          typeof reason !== 'string' || !reason.trim() || reason.length > 2000) return fail('PROFESSIONAL_CHANGE_REQUEST_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'changeRequests',
+        entry: { changeId, description: description.trim(), reason: reason.trim(), requestedBy,
+          impact, status: 'AWAITING_EXPLICIT_CONFIRMATION',
+          applied: false }, now });
+    },
+
+    async recordClientContext({ actorId, taskId, expectedVersion, clientRef, displayLabel, engagementType = null, consentStatus = 'NOT_RECORDED', notes = null, now = Date.now() } = {}) {
+      if (typeof clientRef !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(clientRef) ||
+          typeof displayLabel !== 'string' || !displayLabel.trim() || displayLabel.length > 160 ||
+          !['NOT_RECORDED', 'CONSENTED', 'DECLINED', 'WITHDRAWN'].includes(consentStatus) ||
+          (notes != null && (typeof notes !== 'string' || notes.length > 1000))) return fail('PROFESSIONAL_CLIENT_CONTEXT_INVALID');
+      return appendRegister({ actorId, taskId, expectedVersion, register: 'clientRecords',
+        entry: { clientRef, displayLabel: displayLabel.trim(), engagementType,
+          consentStatus, notes: notes ? notes.trim() : null,
+          personalDataMinimised: true }, now });
+    },
+
     async recordPracticeOperation({ actorId, taskId, expectedVersion, operationId, category, description, status = 'PLANNED', dueAt = null, relatedRecordId = null, now = Date.now() } = {}) {
       if (typeof operationId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(operationId) ||
           typeof category !== 'string' || !/^[A-Z_]{2,60}$/.test(category) ||
