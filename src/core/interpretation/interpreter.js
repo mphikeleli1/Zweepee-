@@ -115,7 +115,8 @@ function safeProfessionalWorkContext(value) {
     'professionalMethod', 'workPackages', 'expectedDeliverables', 'evidenceChecklist',
     'riskRegister', 'toolCategoriesToVerify', 'standardsAndRequirementsToVerify',
     'naturalLanguageContract', 'executionAuthority', 'contextOnly', 'activeProfessionalWork',
-    'professionalOperatingPromise', 'operatingBrief', 'operatingDashboard', 'workProducts'
+    'professionalOperatingPromise', 'operatingBrief', 'operatingDashboard', 'workProducts',
+    'connectedProfessionalTools', 'professionalToolDiscoveryStatus', 'professionalToolConnections'
   ];
   const safe = {};
   for (const key of allowed) {
@@ -135,6 +136,9 @@ function safeProfessionalWorkContext(value) {
     operatingBrief: safe.operatingBrief || null,
     operatingDashboard: safe.operatingDashboard || null,
     workProducts: Array.isArray(safe.workProducts) ? safe.workProducts.slice(-5) : [],
+    connectedProfessionalTools: Array.isArray(safe.connectedProfessionalTools) ? safe.connectedProfessionalTools.slice(0, 40) : [],
+    professionalToolDiscoveryStatus: safe.professionalToolDiscoveryStatus || 'NOT_AVAILABLE',
+    professionalToolConnections: Array.isArray(safe.professionalToolConnections) ? safe.professionalToolConnections.slice(0, 20) : [],
     naturalLanguageContract: safe.naturalLanguageContract || null,
     contextTruncated: true
   };
