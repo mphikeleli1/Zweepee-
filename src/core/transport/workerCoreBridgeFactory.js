@@ -339,7 +339,7 @@ export function createWorkerCoreBridge({
           try {
             const base = new URL(env.MRAI_PUBLIC_BASE_URL);
             if (base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash) {
-              const grant = await professionalClientRoomAccessStore.issue({
+              grant = await professionalClientRoomAccessStore.issue({
                 actorId:response.actorId,workTaskId:response.workTaskId,
                 clientRef:response.clientRef,engagementId:response.engagementId,
                 memberId:response.memberId
@@ -447,6 +447,7 @@ export function createWorkerCoreBridge({
         if (!members.length) return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_NO_ACTIVE_MEMBERS' };
         const outcomes = [];
         for (const member of members) {
+          let grant = null;
           try {
             await assertWriteOwnership();
             const address = await professionalClientWhatsAppIdentityStore.getMemberDeliveryAddress({
@@ -474,7 +475,13 @@ export function createWorkerCoreBridge({
               continue;
             }
             outcomes.push({ok:true});
-          } catch (_) { outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_FAILED'}); }
+          } catch (_) {
+            if (grant?.ok) await professionalClientRoomAccessStore.revokeGrant({
+              actorId:identity.actorId,clientRef:roomRequest.clientReference,
+              engagementId:roomRequest.engagementId,memberId:member.memberId,token:grant.token
+            });
+            outcomes.push({ok:false,code:'ROOM_LINK_DELIVERY_FAILED'});
+          }
         }
         const delivered = outcomes.filter((item)=>item.ok).length;
         return { ok:delivered>0,outcome:delivered===members.length
