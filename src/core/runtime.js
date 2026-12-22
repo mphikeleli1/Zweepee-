@@ -198,7 +198,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createTradesAuthorityVerificationProvider(tradesAuthorityVerificationDependencies)
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
-  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore, jobStore: tradesJobStore, jobLifecycleStore: tradesJobLifecycleStore });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
@@ -248,6 +247,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer,
     professionalClientIntakeTokenStore, professionalClientWhatsAppIdentityStore, professionalProfiles
   });
+  const trades = createTradesTaskAdapter({ taskStore, journeyStore, providerStore: tradesProviderStore,
+    jobStore: tradesJobStore, jobLifecycleStore: tradesJobLifecycleStore, professionalWork });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
     throw new TypeError('Core 2.0 modalityAdapters must be a content-type map');
