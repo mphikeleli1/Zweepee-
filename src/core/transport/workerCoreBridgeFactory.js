@@ -147,6 +147,13 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId,
         workerClaimToken: input.workerClaimToken
       });
-    }
+  }
+
+  return Object.freeze({
+    runtime,
+    legacyHandover,
+    resolveActor,
+    handleFrontDoor,
+    handle
   });
 }
