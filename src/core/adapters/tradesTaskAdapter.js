@@ -563,6 +563,10 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               discovery?.kind !== 'TRADES_SUPPLIER_DISCOVERY' || discovery.actorId !== actorId) {
             return fail('TRADES_SUPPLIER_DISCOVERY_REFERENCE_NOT_OWNED');
           }
+          if (!Number.isFinite(discovery.observedAt) || now - discovery.observedAt > 24 * 60 * 60 * 1000 || discovery.observedAt > now) {
+            return { ok: false, code: 'TRADES_SUPPLIER_DISCOVERY_RESULTS_STALE',
+              message: 'These supplier results are older than 24 hours. Run a fresh search before comparing prices or availability.' };
+          }
           const itemFilter = readEntity(task, ['item_name', 'material', 'item']);
           const offers = Array.isArray(discovery.offers) ? discovery.offers.filter((offer) =>
             !itemFilter || offer.itemName.toLocaleLowerCase() === itemFilter.toLocaleLowerCase()) : [];
