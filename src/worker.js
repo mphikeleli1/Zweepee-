@@ -146,7 +146,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
 function normalizeVerifiedWhatsAppSender(value) {
   if (typeof value !== 'string') return null;
   const sender = value.trim();
-  const match = sender.match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/);
+  const match = sender.match(/^(\d{7,15})(?:@c\.us|@s\.whatsapp\.net)?$/);
   return match ? match[1] : null;
 }
 
