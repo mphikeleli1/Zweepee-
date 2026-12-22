@@ -1044,7 +1044,9 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             if (clients.length !== 1 || engagements.length !== 1) {
               return saveClarification(clients.length === 0
                 ? 'Which client has consented to receive this information?'
-                : 'Which client engagement should I share this with?');
+                : clients.length > 1
+                  ? 'Which client should receive this information?'
+                  : 'Which client engagement should I share this with?');
             }
             const itemType = String(entity('item_type') || 'UPDATE').toUpperCase();
             const title = entity('title');
