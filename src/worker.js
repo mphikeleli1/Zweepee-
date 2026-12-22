@@ -233,11 +233,12 @@ export function getWhatsAppDuplicateInboundResponse(lock) {
 }
 
 export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
-  if (!token) return;
-  await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
+  if (!token || !db?.prepare) return false;
+  const result = await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
     processing_token=NULL, completed_at=?, updated_at=?
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
     .bind(Date.now(), Date.now(), provider, messageId, token).run();
+  return result?.meta?.changes === 1;
 }
 
 export async function markWhatsAppInboundEventPhase(db, provider, messageId, token, phase) {
@@ -1067,7 +1068,18 @@ const worker = {
           let inboundMessageIdForOutcome = null;
           const inboundResponse = async (...args) => {
             if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+              const completed = await completeWhatsAppInboundEvent(
+                env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token
+              );
+              if (!completed) {
+                console.error('[whatsapp-inbound] completion claim lost; refusing successful acknowledgement');
+                return new Response(JSON.stringify({
+                  success: false, retry: true, error: 'INBOUND_EVENT_COMPLETION_NOT_CONFIRMED'
+                }), {
+                  status: 503,
+                  headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+                });
+              }
             }
             return new Response(...args);
           };
