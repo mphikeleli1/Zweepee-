@@ -1,8 +1,8 @@
 /**
  * Durable customer-owned Trades job request records.
  * Initial creation is idempotent and append-only in its event history.
- * Provider assignment, contact, quotes and booking are deliberately separate
- * future transitions requiring explicit party authority.
+ * Provider selection and acceptance are handled by a separate lifecycle store;
+ * contact, quotes and booking still require later authorised stages.
  */
 const fail = (code) => ({ ok: false, code });
 const validActor = (value) => typeof value === 'string' && value.trim().length > 0 && value.length <= 128;
@@ -97,7 +97,7 @@ export function createD1TradesJobStore(db, { now = () => Date.now() } = {}) {
       if (!validActor(customerActorId) || !clean(jobId, 160)) return fail('TRADES_JOB_OWNER_REQUIRED');
       try {
         const row = await db.prepare(`
-          SELECT job_id,customer_actor_id,provider_actor_id,status,request_json,version,created_at,updated_at
+          SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
           FROM core_trades_jobs WHERE customer_actor_id=? AND job_id=? LIMIT 1
         `).bind(customerActorId, jobId).first();
         if (!row) return { ok: true, job: null };
@@ -111,7 +111,7 @@ export function createD1TradesJobStore(db, { now = () => Date.now() } = {}) {
       }
       try {
         const result = await db.prepare(`
-          SELECT job_id,customer_actor_id,provider_actor_id,status,request_json,version,created_at,updated_at
+          SELECT job_id,customer_actor_id,provider_actor_id,status,provider_response_status,request_json,version,created_at,updated_at
           FROM core_trades_jobs WHERE customer_actor_id=?
           ORDER BY updated_at DESC, job_id ASC LIMIT ?
         `).bind(customerActorId, limit).all();
