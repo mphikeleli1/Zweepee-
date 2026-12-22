@@ -114,3 +114,10 @@ Migration `0013_core_trades_provider_evidence_responses.sql` is source-only and 
 The authenticated reviewer queue now includes the provider's latest response and submitted document-reference metadata for the exact outstanding `MORE_EVIDENCE_REQUIRED` decision. Response-bearing cases are surfaced ahead of other pending cases. The reviewer still must pass the independent reviewer-authorization check and submit a fresh decision against the current profile version.
 
 A renewed decision is blocked until a response exists for the latest evidence request and profile version. The response does not count as verification evidence by itself; a `VERIFY` decision still requires the independent credential-verification provider to return all required identity, account-binding, business, issuer, scope and currency attestations. The reviewer queue is a service/API capability; no reviewer dashboard or user-facing reviewer interface is claimed here.
+
+
+## Durable customer job-request records
+
+The customer intake path now creates a durable, customer-owned Trades job record in Core D1 when the request is prepared. The record preserves the original request, the discovery snapshot and a first append-only event marking the request as prepared. Creation is idempotent across retries, and read methods are scoped to the owning customer.
+
+This is a request record, not a booking or provider engagement. It does not assign a provider, contact a tradesperson, submit a quote, reserve a date, collect payment or mark work complete. Those require explicit customer/provider journeys and authenticated party authority. Migration `0014_core_trades_jobs.sql` is source-only and has not been applied.
