@@ -56,6 +56,7 @@ import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
+import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -1914,6 +1915,80 @@ const worker = {
           ? frontDoorInterpretation.interpretation.tasks
           : [];
         const frontDoorTasks = frontDoorRawTasks.filter(task => task.confidence >= 0.6);
+        // Explicit preview-only Core cutover probe. Production cannot enter this
+        // branch: both environment markers are mandatory, and any failure stops
+        // here rather than falling through to a legacy handler.
+        if (env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
+            !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          const previewSafe = env?.APP_ENV === 'preview' &&
+            env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true';
+          if (!previewSafe) {
+            if (inboundEventClaim?.token && inboundMessageId) {
+              await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
+                inboundEventClaim.token, false, 'CORE_PREVIEW_HANDOFF_ENVIRONMENT_GUARD_FAILED');
+            }
+            return new Response(JSON.stringify({
+              success: false, error: 'CORE_PREVIEW_HANDOFF_ENVIRONMENT_GUARD_FAILED'
+            }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+          }
+          if (!frontDoorInterpretation?.ok || !senderLock || !inboundEventClaim?.token ||
+              !inboundMessageId || !env?.CORE_DB) {
+            const reason = !frontDoorInterpretation?.ok
+              ? 'CORE_FRONT_DOOR_INTERPRETATION_UNAVAILABLE'
+              : !env?.CORE_DB ? 'CORE_DB_NOT_CONFIGURED'
+              : 'CORE_PREVIEW_HANDOFF_TRANSPORT_PROOF_MISSING';
+            if (inboundEventClaim?.token && inboundMessageId) {
+              await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
+                inboundEventClaim.token, true, reason);
+            }
+            return new Response(JSON.stringify({ success: false, retry: true, error: reason }), {
+              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+            });
+          }
+          let coreResult;
+          try {
+            const coreBridge = createWorkerCoreBridge({
+              env,
+              senderLock,
+              senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
+              executionService: null,
+              capabilityAdapters: {},
+              modalityAdapters: {}
+            });
+            coreResult = await coreBridge.handleFrontDoor({
+              frontDoorInterpretation,
+              messageText: incomingForIntent,
+              provider: providerType,
+              eventId: inboundMessageId,
+              senderAddress: sender,
+              workerClaimToken: inboundEventClaim.token,
+              receivedAt: Date.now(),
+              now: () => Date.now()
+            });
+          } catch (error) {
+            coreResult = {
+              ok: false,
+              code: 'CORE_PREVIEW_HANDOFF_UNAVAILABLE',
+              retrySafe: true,
+              reason: String(error?.message || 'unknown').slice(0, 160)
+            };
+          }
+          if (!coreResult?.ok) {
+            const retryable = coreResult?.retrySafe === true;
+            await failWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId,
+              inboundEventClaim.token, retryable, coreResult?.code || 'CORE_PREVIEW_HANDOFF_FAILED');
+            return new Response(JSON.stringify({
+              success: false, retry: retryable, coreHandoff: coreResult
+            }), {
+              status: retryable ? 503 : 200,
+              headers: { 'Content-Type': 'application/json', ...(retryable ? { 'Retry-After': '30' } : {}) }
+            });
+          }
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'core-v2-preview-handoff', coreHandoff: coreResult
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Diagnostics must remain available even when unrelated journeys are parked.
         // The message itself has already passed through Core 2.0; show prior records,
         // not the diagnostic command's own SMALL_TALK/OTHER interpretation.
