@@ -209,17 +209,53 @@ export function transitionProfessionalWorkStage(lifecycle, stageId, nextStatus, 
   if (index < 0) return { ok: false, code: 'PROFESSIONAL_WORK_STAGE_NOT_FOUND' };
   const current = lifecycle.stages[index];
   if (!isRecord(evidence)) return { ok: false, code: 'PROFESSIONAL_WORK_TRANSITION_EVIDENCE_INVALID' };
-  if (nextStatus === 'APPROVED' && (!hasValue(evidence.approver) || !hasValue(evidence.approvalRecord) || !hasValue(evidence.version))) {
+  const terminal = new Set(['APPROVED', 'COMPLETED', 'NOT_APPLICABLE']);
+  if (['IN_PROGRESS', 'READY_FOR_REVIEW', 'APPROVED', 'COMPLETED'].includes(nextStatus)) {
+    const unfinished = lifecycle.stages.slice(0, index).filter((stage) => !terminal.has(stage.status));
+    if (unfinished.length) {
+      return {
+        ok: false,
+        code: 'PRIOR_PROFESSIONAL_WORK_STAGE_NOT_CLOSED',
+        details: unfinished.map((stage) => stage.id)
+      };
+    }
+  }
+  if (nextStatus === 'READY_FOR_REVIEW' &&
+      (current.status !== 'IN_PROGRESS' || current.missingInputs.length)) {
+    return {
+      ok: false,
+      code: current.missingInputs.length ? 'PROFESSIONAL_WORK_STAGE_INPUTS_MISSING' : 'PROFESSIONAL_WORK_STAGE_NOT_IN_PROGRESS',
+      details: current.missingInputs
+    };
+  }
+  if (nextStatus === 'APPROVED' &&
+      (current.status !== 'READY_FOR_REVIEW' || !hasValue(evidence.approver) ||
+       !hasValue(evidence.approvalRecord) || !hasValue(evidence.version))) {
     return { ok: false, code: 'ATTRIBUTABLE_VERSIONED_APPROVAL_REQUIRED' };
   }
-  if (nextStatus === 'COMPLETED' && (!hasValue(evidence.completedBy) || !hasValue(evidence.completionRecord))) {
-    return { ok: false, code: 'COMPLETION_EVIDENCE_REQUIRED' };
+  if (nextStatus === 'COMPLETED') {
+    if (!hasValue(evidence.completedBy) || !hasValue(evidence.completionRecord)) {
+      return { ok: false, code: 'COMPLETION_EVIDENCE_REQUIRED' };
+    }
+    if (current.protected && current.status !== 'APPROVED') {
+      return { ok: false, code: 'PROTECTED_STAGE_APPROVAL_REQUIRED' };
+    }
+    if (!current.protected && !['IN_PROGRESS', 'APPROVED'].includes(current.status)) {
+      return { ok: false, code: 'PROFESSIONAL_WORK_STAGE_NOT_READY_TO_COMPLETE' };
+    }
   }
   if (nextStatus === 'NOT_APPLICABLE' && !hasValue(evidence.reason)) {
     return { ok: false, code: 'NOT_APPLICABLE_REASON_REQUIRED' };
   }
-  if (nextStatus === 'READY_FOR_REVIEW' && current.missingInputs.length) {
-    return { ok: false, code: 'PROFESSIONAL_WORK_STAGE_INPUTS_MISSING', details: current.missingInputs };
+  if (nextStatus === 'IN_PROGRESS' && current.status !== 'NOT_STARTED' &&
+      !['BLOCKED', 'DEFERRED'].includes(current.status)) {
+    return { ok: false, code: 'PROFESSIONAL_WORK_STAGE_TRANSITION_INVALID' };
+  }
+  if (current.id === 'delivery' && nextStatus === 'IN_PROGRESS') {
+    const approvalStage = lifecycle.stages.find((stage) => stage.id === 'approval');
+    if (!approvalStage || approvalStage.status !== 'APPROVED') {
+      return { ok: false, code: 'EXPLICIT_WORK_APPROVAL_REQUIRED_BEFORE_DELIVERY' };
+    }
   }
   const stages = lifecycle.stages.map((stage, stageIndex) => stageIndex === index
     ? Object.freeze({
