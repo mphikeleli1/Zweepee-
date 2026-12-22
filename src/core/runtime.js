@@ -1,10 +1,10 @@
 /**
  * Core 2.0 runtime composition root.
  *
- * This composes the shared Core 2.0 employment, professional and Trades
- * task/journey adapters over isolated D1 stores. It is not imported by the
- * production Worker; deployment and webhook cutover remain separate,
- * owner-approved steps.
+ * This composes the shared Core 2.0 service adapters over the isolated Core
+ * D1 store. The Worker reaches this runtime through guarded/special bridge
+ * routes today; universal WhatsApp ingress cutover remains a separate,
+ * owner-approved step.
  */
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
@@ -198,10 +198,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     }, now);
   }
 
-  const legacyStateReader = createLegacyStateReader(db);
-  // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
-  // This preserves legacy checkout state without taking over order/payment execution.
-  const legacyFoodStateStore = createLegacyFoodStateStore(db);
+  // Legacy journey checkpoints remain Worker-DB-owned until an explicit
+  // cross-database handover completes. Never read or write them through CORE_DB.
+  const legacyStateDb = env?.DB?.prepare ? env.DB : null;
+  const fencedLegacyStateDb = legacyStateDb && assertWriteOwnership
+    ? createOwnershipGuardedD1(legacyStateDb, assertWriteOwnership)
+    : null;
+  // The inventory reader is read-only. The food CAS writer is available only
+  // when the Worker's live sender fence can guard every read and write.
+  const legacyStateReader = legacyStateDb ? createLegacyStateReader(legacyStateDb) : null;
+  const legacyFoodStateStore = fencedLegacyStateDb
+    ? createLegacyFoodStateStore(fencedLegacyStateDb)
+    : null;
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
@@ -1292,9 +1300,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     legacyFoodStateStore,
     educationStore,
     inspectLegacyFoodState(actorId) {
+      if (!legacyFoodStateStore) {
+        return Promise.resolve({ ok:false, code:'LEGACY_FOOD_WORKER_DB_OR_SENDER_FENCE_NOT_CONFIGURED' });
+      }
       return legacyFoodStateStore.read(actorId);
     },
     inspectLegacyState(actorId) {
+      if (!legacyStateReader) {
+        return Promise.resolve({ ok:false, code:'LEGACY_WORKER_DB_NOT_CONFIGURED' });
+      }
       return legacyStateReader.readSnapshot(actorId).then(inventoryLegacySnapshot);
     },
     capabilityRegistry,
