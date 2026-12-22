@@ -142,3 +142,13 @@ The Core Trades adapter now exposes natural-language task intents for:
 The adapter delegates to the existing D1 job and lifecycle stores. Customer job lookup is actor-scoped; provider inbox and response operations are provider-actor-scoped. Provider choice must match exactly one business in the job's stored discovery snapshot, and the lifecycle store rechecks current verification, expiry, consent, availability, trade/specialisation, service area and profile version before recording the selection. A provider response requires the assigned provider identity and current job version.
 
 These actions record lifecycle state only. They do not send WhatsApp messages, contact providers, agree a quote, create a booking, collect money or certify work. The customer must separately review and agree any later quote before booking functionality can be added. The migration remains source-only; no database migration has been applied. No runtime or end-to-end tests are claimed by this source update.
+
+## Trades quote submission and customer decision
+
+A provider can prepare a quotation using the existing Trades Rule Book and attach it to an exact accepted job reference. The lifecycle store accepts it only from the provider identity assigned to that job and only while the provider response is accepted and the job is awaiting its first quote. The quote record is linked to the job and provider, receives a stable quote reference, and is recorded in the lifecycle event stream. A duplicate retry with the same quote draft is treated as a replay; a different second quote is rejected.
+
+The customer can request the status of their own job to read the submitted quote and its exact quote reference. The customer decision journey requires the exact job reference, quote reference and an explicit accept or decline decision. A generic yes/no or acknowledgement is not treated as quote approval. The decision is checked against the customer-owned job, current job version and current submitted quote.
+
+Accepting a quote moves the job to `QUOTE_ACCEPTED`; it does **not** book the work, reserve a date, collect payment or notify either party externally. Declining records the decision and leaves the job unbooked. Outbound WhatsApp notifications, scheduling, booking, payment and work-progress/completion stages remain separate work.
+
+Migration `0015_core_trades_quotes_and_lifecycle.sql` adds the provider-response column, lifecycle event table and quote table required by the existing provider-selection code and this quote stage. It is source-only and has not been applied. No tests, builds, deployments or production changes are claimed.
