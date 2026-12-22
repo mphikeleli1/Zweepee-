@@ -42,6 +42,8 @@ import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
+import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
+import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 import { createUniversalMerchantCollectionConfirmationAdapter } from './transport/universalMerchantCollectionConfirmationAdapter.js';
@@ -148,6 +150,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
+  // Cross-party Trades notices use the existing verified WhatsApp actor-link
+  // store and the Core durable response outbox. Unlinked recipients fail closed.
+  const tradesActorLinkStore = env?.DB?.prepare
+    ? createD1WhatsAppActorLinkStore(env.DB) : null;
+  const durableTradesNotificationQueue = tradesActorLinkStore
+    ? createTradesNotificationQueue({ actorLinkStore: tradesActorLinkStore, responseOutbox })
+    : null;
+  const tradesNotificationHandler = queueTradesNotification ||
+    (durableTradesNotificationQueue
+      ? (input) => durableTradesNotificationQueue.queueForTaskResult(input)
+      : null);
   const universalMerchantOrders = createUniversalMerchantOrderStore(db);
   const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
@@ -578,7 +591,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             };
           }
           const dispatch = await dispatchPlannedTasks({ actorId, taskStore, taskAdapters: activeTaskAdapters, journeyStore,
-            adapterContext: queueTradesNotification ? { queueTradesNotification } : {}, now: () => now });
+            adapterContext: tradesNotificationHandler ? { queueTradesNotification: tradesNotificationHandler } : {}, now: () => now });
           if (!dispatch.ok) return {
             ok: false, code: 'INBOUND_EVENT_TASK_ADAPTER_RECOVERY_PENDING',
             reason: dispatch.code, retrySafe: dispatch.retrySafe === true
@@ -1531,7 +1544,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         capabilityRegistry,
         taskAdapters: activeTaskAdapters,
         journeyAdapters: activeJourneyAdapters,
-        adapterContext: queueTradesNotification ? { queueTradesNotification } : {},
+        adapterContext: tradesNotificationHandler ? { queueTradesNotification: tradesNotificationHandler } : {},
         resolveProfessionalWorkContext: resolveProfessionalContextForActor,
         resolveProfessionalToolContext: ({ actorId }) => professionalToolRegistry.list({ actorId }),
         resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
