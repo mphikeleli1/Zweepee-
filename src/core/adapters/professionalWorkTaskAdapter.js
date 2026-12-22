@@ -19,7 +19,7 @@ import { renderProfessionalPdf, renderProfessionalDocx } from '../profession/pro
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalClientIntakeTokenStore = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
