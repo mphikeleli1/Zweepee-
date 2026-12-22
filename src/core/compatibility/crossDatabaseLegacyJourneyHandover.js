@@ -129,9 +129,10 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     } catch (_) { return {ok:false,code:'CROSS_DB_PREPARE_FAILED',retrySafe:true}; }
   }
 
-  async function commitCore(intentId) {
+  async function commitCore(intentId, now) {
     try { await assertWriteOwnership(); } catch (_) { return {ok:false,code:'CROSS_DB_SENDER_FENCE_INVALID',retrySafe:true}; }
     if (!ID.test(intentId || '')) return {ok:false,code:'CROSS_DB_INTENT_ID_INVALID'};
+    if (!timeOk(now)) return {ok:false,code:'CROSS_DB_COMMIT_TIME_INVALID'};
     const intent = await guardedWorkerDb.prepare(`SELECT * FROM core_v2_legacy_handover_intents
       WHERE intent_id=? AND status IN ('PREPARED','CORE_COMMITTED','RECOVERY_REQUIRED') LIMIT 1`)
       .bind(intentId).first();
@@ -168,7 +169,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
             WHERE actor_id=? AND journey_id=? AND record_json=?)
           ON CONFLICT(intent_id) DO NOTHING`)
           .bind(intentId,intent.actor_id,intent.core_journey_id,intent.source_version,
-            intent.source_hash,recordHash,Date.now(),intent.actor_id,intent.core_journey_id,
+            intent.source_hash,recordHash,now,intent.actor_id,intent.core_journey_id,
             intent.core_record_json)
       ]);
       const receipt = await guardedCoreDb.prepare(`SELECT * FROM core_v2_legacy_handover_receipts
@@ -257,7 +258,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
     const existing = await inspect(intentId);
     if (!existing) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
     if (existing.status === 'COMPLETED') return {ok:true,status:'COMPLETED',intentId};
-    const receipt = await commitCore(intentId);
+    const receipt = await commitCore(intentId, now);
     if (!receipt.ok) return receipt;
     return finalize({intentId}, now);
   }
