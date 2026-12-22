@@ -84,19 +84,29 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     if (!provider || provider.verification_status !== 'VERIFIED' ||
         !Number.isFinite(provider.verification_valid_until) || provider.verification_valid_until <= timestamp ||
         provider.public_listing_consent !== 1 || !['AVAILABLE','LIMITED'].includes(provider.availability_status)) return false;
-    let specialisations, areas;
-    try { specialisations = JSON.parse(provider.specialisations_json); areas = JSON.parse(provider.service_areas_json); }
-    catch (_) { return false; }
+    let specialisations, areas, verifiedScopes;
+    try {
+      specialisations = JSON.parse(provider.specialisations_json);
+      areas = JSON.parse(provider.service_areas_json);
+      verifiedScopes = JSON.parse(provider.verification_scopes_json || '[]');
+    } catch (_) { return false; }
+    if (!Array.isArray(verifiedScopes) || !verifiedScopes.length) return false;
     const trade = norm(request.trade), specialisation = norm(request.specialisation);
     const tradeMatch = trade && norm(provider.trade) === trade;
     const specialisationMatch = specialisation && Array.isArray(specialisations) &&
       specialisations.some((item) => norm(item) === specialisation);
+    const verifiedTradeMatch = trade && verifiedScopes.some((item) => norm(item) === trade);
+    const verifiedSpecialisationMatch = specialisation && verifiedScopes.some((item) => norm(item) === specialisation);
+    const scopeMatch = trade && specialisation
+      ? Boolean(tradeMatch && specialisationMatch && verifiedTradeMatch && verifiedSpecialisationMatch)
+      : trade ? Boolean(tradeMatch && verifiedTradeMatch)
+        : Boolean(specialisationMatch && verifiedSpecialisationMatch);
     const requestedAreas = locationComponents(request.location);
     const declaredAreas = Array.isArray(areas)
       ? areas.flatMap((area) => locationComponents(area))
       : [];
     const locationMatch = declaredAreas.some((area) => requestedAreas.includes(area));
-    return Boolean((tradeMatch || specialisationMatch) && locationMatch);
+    return Boolean(scopeMatch && locationMatch);
   }
   return Object.freeze({
     async selectProvider({ customerActorId, jobId, providerActorId, expectedVersion } = {}) {
@@ -120,7 +130,7 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
         if (!candidate) return fail('TRADES_PROVIDER_NOT_IN_CUSTOMER_DISCOVERY_RESULTS');
         if (!Number.isSafeInteger(candidate.profileVersion)) return fail('TRADES_PROVIDER_DISCOVERY_SNAPSHOT_INVALID');
         const provider = await db.prepare(`
-          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,availability_status,
+          SELECT actor_id,profile_version,trade,specialisations_json,service_areas_json,verification_scopes_json,availability_status,
             public_listing_consent,verification_status,verification_valid_until
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
