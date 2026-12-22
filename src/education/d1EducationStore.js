@@ -148,7 +148,7 @@ export function createD1EducationStore(db, encryptionSecret) {
       const application = await decryptRecord(row.record_ciphertext, encryptionSecret);
       if (application.applicationId !== applicationKey || application.ownerActorId !== owner ||
           application.subjectProfileId !== row.subject_profile_id) throw new Error('EDUCATION_APPLICATION_OWNERSHIP_MISMATCH');
-      return application;
+      return Object.freeze({ ...application, version: Number(row.version) });
     },
 
     async transitionApplication(ownerActorId, applicationId, expectedVersion, command) {
