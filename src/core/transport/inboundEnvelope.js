@@ -33,6 +33,9 @@ export function createCoreInboundEnvelope(input = {}) {
   if (eventId === undefined || !eventId) return fail('INBOUND_EVENT_ID_INVALID');
   if (actorId === undefined || !actorId) return fail('INBOUND_ACTOR_ID_INVALID');
 
+  const recipientPhone = boundedString(input.authenticatedRecipientPhone, 15, { required: true });
+  if (recipientPhone === undefined || !/^\\d{7,15}$/.test(recipientPhone)) return fail('INBOUND_AUTHENTICATED_RECIPIENT_INVALID');
+
   const receivedAt = Number(input.receivedAt);
   if (!Number.isSafeInteger(receivedAt) || receivedAt < 0) return fail('INBOUND_TIMESTAMP_INVALID');
 
@@ -88,6 +91,7 @@ export function createCoreInboundEnvelope(input = {}) {
       provider,
       eventId,
       actorId,
+      authenticatedRecipientPhone: recipientPhone,
       receivedAt,
       correlationId,
       content: Object.freeze(normalized)
@@ -104,7 +108,7 @@ export function createWhatsAppCoreInboundEnvelope({
   provider, eventId, actorId, receivedAt = Date.now(),
   messageText = '', buttonPayload = null, location = null,
   mediaRef = null, mediaKind = null, mimeType = null, fileName = null,
-  durationSeconds = null, correlationId = null
+  durationSeconds = null, correlationId = null, authenticatedRecipientPhone = null
 } = {}) {
   let content;
   if (buttonPayload) {
@@ -127,6 +131,6 @@ export function createWhatsAppCoreInboundEnvelope({
     content = { type: 'TEXT', text: messageText };
   }
   return createCoreInboundEnvelope({
-    provider, eventId, actorId, receivedAt, correlationId, content
+    provider, eventId, actorId, receivedAt, correlationId, content, authenticatedRecipientPhone
   });
 }
