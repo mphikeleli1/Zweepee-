@@ -106,8 +106,22 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       if (!CATEGORIES.has(category) || !fileName || !contentType || !bytes || !bytes.length || bytes.length > MAX_FILE_BYTES || !validDocument(bytes, fileName, contentType)) {
         return { ok: false, code: 'VAULT_DOCUMENT_INVALID' };
       }
-      const itemId = uuid();
+      const sourceEventKey = input.sourceEventKey == null ? null : String(input.sourceEventKey).trim();
+      if (sourceEventKey !== null && !/^[A-Za-z0-9_-]{32,128}$/.test(sourceEventKey)) {
+        return { ok: false, code: 'VAULT_SOURCE_EVENT_KEY_INVALID' };
+      }
       const ownerKey = await ownerLookupKey(owner, encryptionSecret);
+      if (sourceEventKey) {
+        const existing = await db.prepare(
+          'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND source_event_key = ? LIMIT 1'
+        ).bind(ownerKey, sourceEventKey).first();
+        if (existing) {
+          const key = await deriveKey(encryptionSecret);
+          const metadata = await decryptMetadata(existing.metadata_ciphertext, key, owner, existing.item_id);
+          return { ok: true, item: { itemId: existing.item_id, ...metadata }, replayed: true };
+        }
+      }
+      const itemId = uuid();
       const objectKey = 'vault/v1/' + uuid();
       const key = await deriveKey(encryptionSecret);
       const metadata = {
@@ -121,13 +135,37 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       await bucket.put(objectKey, encryptedObject, { httpMetadata: { contentType: 'application/octet-stream' } });
       try {
         await db.prepare(
-          'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-        ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt).run();
+          'INSERT INTO mrai_vault_items (owner_key, item_id, object_key, metadata_ciphertext, created_at, updated_at, source_event_key) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        ).bind(ownerKey, itemId, objectKey, metadataCiphertext, metadata.createdAt, metadata.updatedAt, sourceEventKey).run();
       } catch (error) {
         try { await bucket.delete(objectKey); } catch (_) {}
+        if (sourceEventKey) {
+          const existing = await db.prepare(
+            'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND source_event_key = ? LIMIT 1'
+          ).bind(ownerKey, sourceEventKey).first();
+          if (existing) {
+            const key = await deriveKey(encryptionSecret);
+            const savedMetadata = await decryptMetadata(existing.metadata_ciphertext, key, owner, existing.item_id);
+            return { ok: true, item: { itemId: existing.item_id, ...savedMetadata }, replayed: true };
+          }
+        }
         throw error;
       }
-      return { ok: true, item: { itemId, ...metadata } };
+      return { ok: true, item: { itemId, ...metadata }, replayed: false };
+    },
+
+    async findBySourceEvent(ownerActorId, sourceEventKey) {
+      const owner = cleanActor(ownerActorId);
+      const sourceKey = typeof sourceEventKey === 'string' ? sourceEventKey.trim() : '';
+      if (!owner || !/^[A-Za-z0-9_-]{32,128}$/.test(sourceKey)) return null;
+      const ownerKey = await ownerLookupKey(owner, encryptionSecret);
+      const row = await db.prepare(
+        'SELECT item_id, metadata_ciphertext FROM mrai_vault_items WHERE owner_key = ? AND source_event_key = ? LIMIT 1'
+      ).bind(ownerKey, sourceKey).first();
+      if (!row) return null;
+      const key = await deriveKey(encryptionSecret);
+      const metadata = await decryptMetadata(row.metadata_ciphertext, key, owner, row.item_id);
+      return { item: { itemId: row.item_id, ...metadata } };
     },
 
     async getMetadata(ownerActorId, itemId) {
