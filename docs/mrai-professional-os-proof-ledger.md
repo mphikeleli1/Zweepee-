@@ -344,3 +344,22 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Migration 0090 is source-only and NOT applied. No tests/builds run. No merge, deployment or production activation.
 
 **Status: MEMBER-BOUND ROOM ACCESS GRANT + SESSION SERVICE IMPLEMENTED IN SOURCE — BROWSER EXPERIENCE NOT YET CONNECTED OR VERIFIED.**
+
+## Shared Engagement Room — browser screen and read-only data route
+
+- Added GET /client-room, a responsive browser screen opened from a WhatsApp link. The one-time grant is read from the URL fragment and immediately removed from browser history before exchange.
+- Added POST /api/v25/client-room/exchange. It consumes the single-use grant and sets a Secure, HttpOnly, SameSite=Strict, 30-minute cookie; the raw session token is not exposed to page JavaScript.
+- Added GET /api/v25/client-room/data. It resolves the current session against active member identity in Worker D1, loads the exact actor-owned Core task from CORE_DB, checks the task/workstream identity, client consent and exact engagement, then returns only non-revoked CLIENT_VISIBLE items.
+- The page refreshes visible room data every 15 seconds and when the browser tab becomes active again. This is periodic refresh, not WebSocket-grade instant collaboration.
+- Member revocation is checked on every data request through the session/member join. Consent withdrawal is checked against the current professional client record on every data request.
+- The browser view currently supports reading shared items only. It does not yet support shared editing, comments, uploads, meeting controls, realtime push, or client-side AI conversation. The professional still needs an authorised path to issue and deliver room grants to each member.
+- Requires migrations 0088, 0089 and 0090 applied to Worker D1 and existing Core task data in CORE_DB. These migrations remain unapplied. No tests/builds run; no merge or deployment.
+
+**Status: READ-ONLY SHARED ROOM SCREEN + SECURE SESSION/DATA ROUTES IMPLEMENTED IN SOURCE — NOT LIVE OR VERIFIED.**
+
+## Product architecture direction — mrAI as one orchestrating worker
+
+- The product target is one persistent assistant/orchestrator that understands the user's outcome, maintains context and commitments, plans the work, selects specialist capabilities/tools, checks permissions and approvals, coordinates execution, verifies results, and reports completion or blockers.
+- Specialist tools and adapters are subordinate capabilities invoked by the orchestrator; they must not become separate disconnected user experiences or claim success without returned evidence.
+- Each workflow should have one durable work record, one clear owner, explicit next step, dependencies, permissions, execution state, evidence, quality/review gates and follow-through. The orchestrator should resume work across WhatsApp and the Shared Engagement Room.
+- This is a target architecture statement, not proof that every existing vertical has already been unified. The next implementation work must inspect current Core orchestration and capability dispatch, identify the actual fragmentation boundary, and connect the shared orchestration layer without duplicating existing engines.
