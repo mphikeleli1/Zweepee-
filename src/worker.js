@@ -1577,6 +1577,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           const supportedFile = /\.(pdf|doc|docx|jpg|jpeg|png)$/i.test(fileName);
           if (!supportedFile || (greenMessage.media.kind === 'image' && !/\.(jpg|jpeg|png)$/i.test(fileName))) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC, DOCX, JPG, JPEG and PNG files. Please send one of those formats.' });
+            return await inboundResponse(JSON.stringify({success:true,handled:'unsupported-document-format'}),{headers:{'Content-Type':'application/json'}});
+          }
             const clientPhone = normalizeVerifiedWhatsAppSender(sender);
             if (!clientPhone || !senderLock || !inboundEventClaim?.token || !inboundMessageId ||
                 !env.CORE_DB || !executionService ||
