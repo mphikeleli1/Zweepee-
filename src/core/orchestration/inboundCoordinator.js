@@ -15,6 +15,7 @@ import { planValidatedTasks } from '../planning/planner.js';
 import { createTaskBatch } from '../tasks/taskManager.js';
 import { interruptJourney, resumeJourney } from '../journeys/journeyManager.js';
 import { buildProfessionalOperatingDashboard } from '../profession/professionalWorkOperations.js';
+import { buildAssistantOperatingDashboard } from './assistantOperatingDashboard.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
@@ -236,21 +237,6 @@ async function coordinateClaimedInboundMessage({
     try {
       const storedTasks = await taskStore.listByActor(actorId);
       if (!Array.isArray(storedTasks)) return fail('PROFESSIONAL_WORK_CONTINUITY_UNAVAILABLE', { retrySafe: true });
-      const activeAssistantTasks = storedTasks
-        .filter((item) => item.actorId === actorId &&
-          !['COMPLETED', 'FAILED', 'CANCELLED'].includes(item.status))
-        .slice(-20)
-        .map((item) => ({
-          taskId: item.taskId,
-          intent: item.intent,
-          capabilityId: item.capabilityId,
-          status: item.status,
-          availability: item.availability || null,
-          requiresApproval: item.requiresApproval === true,
-          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : null,
-          failureCode: item.failureCode || null,
-          missingCount: Array.isArray(item.missing) ? item.missing.length : 0
-        }));
       const activeProfessionalWork = storedTasks
         .filter((item) => item.actorId === actorId &&
           item.capabilityId === 'productivity.work_assistant' &&
@@ -288,12 +274,18 @@ async function coordinateClaimedInboundMessage({
             evidence: (product.evidence || []).slice(0, 10)
           }))
         }));
+      const assistantOperatingDashboard = buildAssistantOperatingDashboard({
+        tasks: storedTasks.filter((item) => item.actorId === actorId),
+        journeys,
+        now: now()
+      });
+      if (!assistantOperatingDashboard.ok) return fail('ASSISTANT_OPERATING_DASHBOARD_UNAVAILABLE');
       const base = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context }
         : { ...(professionalWorkContext || {}) };
       professionalWorkContext = professionalWorkContext?.ok === true && professionalWorkContext.context
-        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork, activeAssistantTasks } }
-        : { ...base, activeProfessionalWork, activeAssistantTasks };
+        ? { ...professionalWorkContext, context: { ...base, activeProfessionalWork, assistantOperatingDashboard } }
+        : { ...base, activeProfessionalWork, assistantOperatingDashboard };
       const toolBase = professionalWorkContext?.ok === true && professionalWorkContext.context
         ? { ...professionalWorkContext.context, connectedProfessionalTools: professionalToolContext.tools,
             professionalToolDiscoveryStatus: professionalToolContext.status,
