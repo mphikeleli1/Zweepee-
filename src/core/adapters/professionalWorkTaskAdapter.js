@@ -19,7 +19,7 @@ import { renderProfessionalPdf, renderProfessionalDocx } from '../profession/pro
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalClientIntakeTokenStore = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
@@ -2424,6 +2424,45 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         };
       } catch (_) {
         return fail('PROFESSIONAL_CLIENT_INTAKE_TOKEN_ISSUE_FAILED', { retrySafe: true });
+      }
+    },
+
+    async issueClientWhatsAppInvitation({ actorId, taskId, clientRef, engagementId, clientPhone, consentVersion = 'CLIENT_WHATSAPP_LINK_V1', ttlMs, now = Date.now() } = {}) {
+      if (!professionalClientWhatsAppIdentityStore ||
+          typeof professionalClientWhatsAppIdentityStore.issueInvitation !== 'function') {
+        return fail('PROFESSIONAL_CLIENT_WHATSAPP_IDENTITY_STORE_NOT_CONFIGURED');
+      }
+      if (typeof clientPhone !== 'string' || !/^\\+?\\d[\\d\\s()-]{5,20}$/.test(clientPhone)) {
+        return fail('PROFESSIONAL_CLIENT_WHATSAPP_PHONE_INVALID');
+      }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_WHATSAPP_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item) => item.clientRef === clientRef);
+      const engagement = (work.engagementRecords || []).find((item) =>
+        item.engagementId === engagementId && item.clientReference === clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_WHATSAPP_CLIENT_OR_ENGAGEMENT_MISMATCH');
+      if (client.consentStatus === 'DECLINED' || client.consentStatus === 'WITHDRAWN') {
+        return fail('PROFESSIONAL_CLIENT_WHATSAPP_PERMISSION_DENIED');
+      }
+      try {
+        const issued = await professionalClientWhatsAppIdentityStore.issueInvitation({
+          actorId, workTaskId: taskId, clientRef, engagementId, clientPhone,
+          consentVersion, ttlMs
+        });
+        if (!issued.ok) return issued;
+        return {
+          ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED',
+          token: issued.token, expiresAt: issued.expiresAt, consentVersion,
+          clientReference: clientRef, engagementId,
+          deliveryStatus: 'NOT_SENT',
+          consentRequired: true
+        };
+      } catch (_) {
+        return fail('PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_FAILED', { retrySafe: true });
       }
     },
 
