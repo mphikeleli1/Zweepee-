@@ -83,6 +83,12 @@ export async function coordinateTypedInboundEvent({
   }
 
   if (claimed.recovery === true) {
+    if (claimed.claimed !== true || typeof claimed.token !== 'string' ||
+        claimed.token.length < 16 || claimed.token.length > 256 ||
+        !claimed.previousResult || typeof claimed.previousResult !== 'object' ||
+        Array.isArray(claimed.previousResult)) {
+      return fail('INBOUND_EVENT_RECOVERY_CLAIM_INVALID', { retrySafe: true });
+    }
     const recovered = await adapter.reconcile({
       ...adapterContext, envelope, actorId, provider, eventId,
       previousResult: claimed.previousResult, now: now()
