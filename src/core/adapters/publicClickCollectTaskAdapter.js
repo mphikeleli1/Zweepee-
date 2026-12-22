@@ -18,7 +18,7 @@ const value = (task, type, max = 160) => {
   return typeof item?.value === 'string' ? item.value.trim().slice(0, max) : '';
 };
 const normaliseFulfilment = (raw) => {
-  const value = String(raw || '').trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  const value = String(raw || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   if (['CLICK_AND_COLLECT','COLLECT','PICKUP','PICK_UP','I_WILL_COLLECT','I_WILL_COLLECT_IT','I_WANT_TO_COLLECT','I_WANT_TO_COLLECT_IT','PICK_UP_MYSELF','SELF_COLLECTION'].includes(value)) return 'CLICK_AND_COLLECT';
   if (['DELIVERY','HOME_DELIVERY','DELIVER','COURIER'].includes(value)) return 'DELIVERY';
   return null;
