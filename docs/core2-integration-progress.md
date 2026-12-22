@@ -120,3 +120,18 @@ A source trace of the live Worker handlers confirms that these are not generic m
 Therefore no DOCUMENT or IMAGE adapter is registered. The safe next extraction boundary is the **media custody contract**: authenticated provider event identity, bounded download and MIME validation, private object storage, opaque object reference, owner/consent binding, and a deterministic reconciliation receipt. Existing domain workflows (client engagement, candidate CV, restaurant menu) must remain separate consumers of that shared custody contract. This avoids duplicating downloads/storage and prevents a generic media adapter from bypassing each workflow's approval rules.
 
 No media is being copied, persisted, shared or reinterpreted by this documentation change. Legacy routes remain unchanged pending explicit Core cutover.
+
+## Shared media custody foundation — 23 December 2026
+
+Added `src/core/transport/mediaCustodyAdapter.js` as the provider-neutral DOCUMENT/IMAGE custody boundary. It requires:
+- authenticated actor/provider/event identity matching the canonical envelope;
+- an explicit workflow purpose and allowlisted private-vault category;
+- a recorded, event-bound consent result (a boolean is not accepted);
+- a provider-specific resolver that owns URL allowlisting, redirect rejection and bounded download;
+- strict file type/name/size checks before storage (10 MB maximum; supported PDF, DOC/DOCX, TXT/MD, JPEG and PNG);
+- a fresh sender-ownership fence immediately before the durable write;
+- an idempotent private custody store keyed by provider + event + actor.
+
+The adapter returns only the private store's item reference/metadata; it never returns provider URLs or public object URLs. Recovery looks up the original event binding and never blindly downloads or stores again after an uncertain write.
+
+**Not yet wired or production-ready:** the repository's existing encrypted Vault store provides private encrypted file storage but does not yet expose atomic `putOnce` / `findBySourceEvent` operations. The provider media download adapters and workflow-specific consent/purpose resolvers also remain to be implemented. Therefore this adapter is intentionally not registered in Core runtime and no existing client-document, candidate-CV or menu-image route has been changed. The next implementation step is the idempotent custody index over the existing encrypted Vault, followed by provider resolvers and workflow-specific consumers.
