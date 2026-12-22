@@ -83,6 +83,10 @@ export function createTradesNotificationQueue({ actorLinkStore, responseOutbox }
           !Number.isSafeInteger(now) || now < 0) return fail('TRADES_NOTIFICATION_CONTEXT_INVALID');
       if (!NOTIFIABLE.has(task.intent)) return { ok: true, queued: false, reason: 'EVENT_NOT_NOTIFIABLE' };
       const job = result?.result?.job || result?.job || null;
+      if (task.intent === 'TRADES_JOB_CANCEL' && actorId === job?.customerActorId &&
+          job?.providerResponseStatus === 'DECLINED') {
+        return { ok: true, queued: false, reason: 'ASSIGNED_PROVIDER_ALREADY_DECLINED' };
+      }
       const jobId = job?.jobId || result?.result?.jobId || result?.jobId;
       if (!job || typeof job.customerActorId !== 'string' ||
           typeof job.providerActorId !== 'string' || !jobId) {
