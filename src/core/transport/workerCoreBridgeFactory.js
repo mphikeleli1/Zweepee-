@@ -272,24 +272,54 @@ export function createWorkerCoreBridge({
             return { ok:false,code:'CLIENT_CONSENT_RECORD_SYNC_FAILED',retrySafe:true };
           }
         }
+        let roomLink = null;
+        if (operation === 'ACCEPT' && response.memberId && env.MRAI_PUBLIC_BASE_URL) {
+          try {
+            const base = new URL(env.MRAI_PUBLIC_BASE_URL);
+            if (base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash) {
+              const grant = await professionalClientRoomAccessStore.issue({
+                actorId:response.actorId,workTaskId:response.workTaskId,
+                clientRef:response.clientRef,engagementId:response.engagementId,
+                memberId:response.memberId
+              });
+              if (grant?.ok) {
+                const url = new URL('/client-room',base.origin);
+                url.hash = grant.token;
+                roomLink = { token:grant.token,url:url.toString(),expiresAt:grant.expiresAt };
+              }
+            }
+          } catch (_) { roomLink = null; }
+        }
         try {
           await assertWriteOwnership();
+          const confirmationText = operation === 'ACCEPT'
+            ? 'Thank you. Your WhatsApp identity is now linked to this specific engagement. You can use mrAI to share information and view updates that the professional makes available to you.'
+            : 'You have declined the engagement invitation. Your WhatsApp number has not been linked to this client workspace.';
           const receipt = await sendResponseMessage(senderPhoneNumber, {
-            text:operation === 'ACCEPT'
-              ? 'Thank you. Your WhatsApp identity is now linked to this specific engagement. You can use mrAI to share information and view updates that the professional makes available to you.'
-              : 'You have declined the engagement invitation. Your WhatsApp number has not been linked to this client workspace.'
+            text:roomLink
+              ? confirmationText + '\\n\\nOpen your secure shared engagement room: ' + roomLink.url + '\\nThis single-use link expires at ' + new Date(roomLink.expiresAt).toISOString() + '.'
+              : confirmationText
           });
           if (receipt?.success !== true) {
+            if (roomLink) await professionalClientRoomAccessStore.revokeGrant({
+              actorId:response.actorId,clientRef:response.clientRef,
+              engagementId:response.engagementId,memberId:response.memberId,token:roomLink.token
+            });
             return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
-              consentRecorded:operation === 'ACCEPT' };
+              consentRecorded:operation === 'ACCEPT',roomAccessDelivery:'NOT_CONFIRMED' };
           }
           return { ok:true,outcome:operation === 'ACCEPT'
             ? 'CLIENT_WHATSAPP_ENGAGEMENT_ACCEPTED' : 'CLIENT_WHATSAPP_ENGAGEMENT_DECLINED',
             consentRecorded:operation === 'ACCEPT',provider:input.provider,
-            inboundMessageId:input.eventId };
+            inboundMessageId:input.eventId,
+            roomAccessDelivery:roomLink ? 'SENT' : operation === 'ACCEPT' ? 'NOT_CONFIGURED_OR_UNAVAILABLE' : 'NOT_APPLICABLE' };
         } catch (_) {
+          if (roomLink) await professionalClientRoomAccessStore.revokeGrant({
+            actorId:response.actorId,clientRef:response.clientRef,
+            engagementId:response.engagementId,memberId:response.memberId,token:roomLink.token
+          });
           return { ok:false,code:'CLIENT_INVITATION_CONFIRMATION_DELIVERY_UNCERTAIN',retrySafe:false,
-            consentRecorded:operation === 'ACCEPT' };
+            consentRecorded:operation === 'ACCEPT',roomAccessDelivery:'NOT_CONFIRMED' };
         }
       }
 
