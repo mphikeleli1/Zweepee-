@@ -137,6 +137,8 @@ The Core employment execution path is not yet wired into the Worker, and no rese
 
 ## Worker-to-Core identity resolution boundary
 
+The Worker's provider-authenticated sender normalizer was also corrected so valid digit-based WhatsApp sender addresses are stored as verified identities; regression tests cover valid and malformed senders.
+
 The staged Worker Core bridge now resolves the Core actor from the exact provider-authenticated inbound event in the Worker's D1 ledger. Resolution requires the current Worker processing token, verified sender identity, supported provider and current sender Durable Object fence. The caller-supplied actorId is not authoritative; the bridge replaces it with the resolved actor ID before entering Core. Explicit Green-API actor links are only inherited from a matching, recent, completed verified link proof; Meta events resolve only to their own canonical verified phone actor. Unverified, mismatched or unavailable identity resolution fails closed. The sender-address parser was corrected to recognise digit-based WhatsApp IDs.
 
 This remains a staged bridge contract, not a live Worker integration. The Worker does not yet invoke the factory, and no Core database binding or production cutover has been performed. The added regression tests have not been run.
