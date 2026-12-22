@@ -73,8 +73,7 @@ export const PROFESSIONAL_WORK_LIFECYCLE = Object.freeze([
     purpose: 'Prepare or carry out approved work through verified tools and authorised people.',
     requiredInputs: [],
     outputs: ['work products', 'activity record', 'exceptions and blockers'],
-    gate: 'Execution requires a verified capability, valid permission and any required explicit approval.',
-    protected: true
+    gate: 'Execution requires a verified capability, valid permission and any required explicit approval.'
   },
   {
     id: 'quality',
@@ -130,7 +129,8 @@ export const PROFESSIONAL_WORK_LIFECYCLE = Object.freeze([
 ]);
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const hasValue = (value) => typeof value === 'string' ? value.trim().length > 0 : Array.isArray(value) && value.length > 0;
+const hasValue = (value) => typeof value === 'string' ? value.trim().length > 0 :
+  (typeof value === 'number' ? Number.isFinite(value) : Array.isArray(value) && value.length > 0);
 
 function taskValue(task, key) {
   if (!isRecord(task)) return undefined;
