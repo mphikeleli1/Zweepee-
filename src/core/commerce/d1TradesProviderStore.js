@@ -5,7 +5,7 @@
  */
 const fail = (code) => ({ ok: false, code });
 const validOwner = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 128;
-const clean = (v, max) => typeof v === 'string' ? v.trim().replace(/\\s+/g, ' ').slice(0, max) : '';
+const clean = (v, max) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '';
 const list = (v, maxItems, maxLength) => Array.isArray(v) && v.length > 0 &&
   v.length <= maxItems && v.every((x) => clean(x, maxLength).length > 0);
 
