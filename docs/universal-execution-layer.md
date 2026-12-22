@@ -196,3 +196,8 @@ The task-completion integration now uses this atomic store method from both the 
 ### Response outbox delivery-only dispatcher
 
 `src/core/transport/responseOutboxDispatcher.js` claims only persisted PENDING outbox entries, checks sender ownership before claiming and sending, sends the stored deterministic response text, and token-fences SENT/UNCERTAIN updates. A provider exception, non-success result, lost ownership after send, or failed SENT persistence is treated as ambiguous; it is never automatically resent. `createWorkerCoreBridge` exposes `deliverPendingResponses(actorId, options)` only when a send function is explicitly injected. It does not execute or recover tasks. The actual authenticated webhook route does not yet inject or call this dispatcher, so delivery is not live. Dispatcher tests are added but unrun.
+
+
+### Authenticated Worker approval callback integration
+
+`src/worker.js` now has an explicit `CORE_V2_APPROVAL_HANDOFF=true` route for opaque `core:v1:approve:` button callbacks. It requires the existing sender lock, inbound claim, Core DB and execution service; it resolves the actor through the Worker bridge, executes only the Core-owned approval/task binding, then dispatches the persisted response. This route is not enabled by default and does not route free text. It currently permits GREEN-API only because the Meta transport adapter does not yet provide a confirmed outbound send receipt. Core DB migrations, including outbox migration 0003, must be applied in an isolated Core DB before enabling the flag. No flag was enabled and no live traffic was changed. The route and integrated flow remain unverified until local tests can run.
