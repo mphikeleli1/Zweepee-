@@ -171,7 +171,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER', 'TRADES_PROVIDER_STATUS', 'TRADES_PROVIDER_RESPOND_TO_EVIDENCE_REQUEST', 'TRADES_PROVIDER_WITHDRAW_LISTING', 'TRADES_PROVIDER_UPDATE_AVAILABILITY', 'TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -180,7 +180,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
-      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE'].includes(task.intent)) {
+      if (['TRADES_JOB_SELECT_PROVIDER', 'TRADES_PROVIDER_INBOX', 'TRADES_PROVIDER_RESPOND_TO_JOB', 'TRADES_JOB_STATUS', 'TRADES_JOB_APPROVE_QUOTE', 'TRADES_PROVIDER_PROPOSE_APPOINTMENT', 'TRADES_JOB_CONFIRM_APPOINTMENT'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -197,6 +197,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const quoteResult = await jobLifecycleStore.getQuote({ actorId, jobId: job.jobId });
           if (!quoteResult.ok) return quoteResult;
           const currentQuote = quoteResult.quote;
+          const appointmentResult = await jobLifecycleStore.getAppointment({ actorId, jobId: job.jobId });
+          if (!appointmentResult.ok) return appointmentResult;
+          const currentAppointment = appointmentResult.appointment;
           const quoteStateText = currentQuote?.status === 'SUBMITTED'
             ? ' A quote is awaiting your decision; the job is not booked.'
             : currentQuote?.status === 'ACCEPTED'
@@ -207,12 +210,18 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                   : response === 'DECLINED' ? ' The provider declined the enquiry; you can select another eligible provider.'
                     : response === 'AWAITING_RESPONSE' ? ' The provider has not responded yet.'
                       : ' No provider response has been recorded yet.';
+          const appointmentText = currentAppointment
+            ? ' Appointment ' + currentAppointment.appointmentId + ' (' + currentAppointment.status + '): ' +
+              currentAppointment.startsAt + ' to ' + currentAppointment.endsAt + ', ' + currentAppointment.location + '.'
+            : '';
           message = 'Job ' + job.jobId + ': ' + job.status + '. Provider response: ' + response + '.' +
-            (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\\n' + currentQuote.quote.quoteDraft : '') +
-            quoteStateText;
+            (currentQuote ? ' Quote ' + currentQuote.quoteId + ' (' + currentQuote.status + '):\n' + currentQuote.quote.quoteDraft : '') +
+            quoteStateText + appointmentText;
           preparedActionRef = { kind: 'TRADES_JOB_STATUS', jobId: job.jobId,
             lifecycleStatus: job.status, providerResponseStatus: response,
             quoteId: currentQuote?.quoteId || null, quoteStatus: currentQuote?.status || 'NONE',
+            appointmentId: currentAppointment?.appointmentId || null,
+            appointmentStatus: currentAppointment?.status || 'NONE',
             externalActionsPerformed: false };
           result = { ok: true, job };
         } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
@@ -252,11 +261,51 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               ' (' + (job.request?.trade || 'trade not specified') + ', ' + (job.request?.location || 'location not specified') + ')').join('\n') +
               '\nReply accept or decline and identify the job reference.'
             : 'You have no new trades job requests awaiting your response.') +
-            (accepted.jobs.length ? '\n\nAccepted jobs ready for a quote:\n' + accepted.jobs.map((job) =>
+            (accepted.jobs.length ? '\n\nAccepted jobs requiring your next step:\n' + accepted.jobs.map((job) =>
               '- ' + job.jobId + ': ' + (job.request?.service || 'service request') +
-              '. Prepare a quote and include this job reference.').join('\n') : '');
+              '. Prepare/revise a quote or propose an appointment for this job reference.').join('\n') : '');
           preparedActionRef = { kind: 'TRADES_PROVIDER_INBOX', pendingCount: result.jobs.length,
             acceptedJobCount: accepted.jobs.length, externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_PROVIDER_PROPOSE_APPOINTMENT') {
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const startsAt = readEntity(task, ['starts_at', 'start_time', 'appointment_start', 'appointment_time']);
+          const endsAt = readEntity(task, ['ends_at', 'end_time', 'appointment_end']);
+          if (!requested || !startsAt || !endsAt) return { ok: false, code: 'TRADES_APPOINTMENT_DETAILS_REQUIRED',
+            message: 'Please provide the accepted job reference, appointment start date/time and end date/time. Use South African local time (UTC+02:00). Nothing has been booked.' };
+          result = await jobLifecycleStore.proposeAppointment({ providerActorId: actorId,
+            jobId: requested, startsAt, endsAt,
+            location: readEntity(task, ['appointment_location', 'location', 'address']) || null });
+          if (!result.ok) return result;
+          message = 'Your appointment proposal ' + result.appointment.appointmentId + ' is saved for job ' +
+            requested + ' at ' + result.appointment.startsAt + ' to ' + result.appointment.endsAt +
+            '. The customer must confirm it. No calendar event or WhatsApp message has been created.';
+          preparedActionRef = { kind: 'TRADES_APPOINTMENT_PROPOSAL', jobId: requested,
+            appointmentId: result.appointment.appointmentId, appointmentStatus: result.appointment.status,
+            externalActionsPerformed: false };
+        } else if (task.intent === 'TRADES_JOB_CONFIRM_APPOINTMENT') {
+          if (found.task.status === 'PREPARED' &&
+              found.task.preparedActionRef?.kind === 'TRADES_APPOINTMENT_DECISION') {
+            return { ok: true, outcome: 'TRADES_APPOINTMENT_RESPONSE_ALREADY_RECORDED',
+              task: found.task, replay: true };
+          }
+          const requested = readEntity(task, ['job_id', 'jobid', 'request_id']);
+          const appointmentId = readEntity(task, ['appointment_id', 'appointmentid']);
+          const decisionValue = readEntity(task, ['decision', 'response', 'action']).toLowerCase();
+          const decision = /^(confirm|confirmed|accept|accepted)$/i.test(decisionValue) ? 'CONFIRM'
+            : /^(decline|declined|reject|rejected)$/i.test(decisionValue) ? 'DECLINE' : null;
+          if (!requested || !appointmentId || !decision) return { ok: false, code: 'TRADES_APPOINTMENT_DECISION_DETAILS_REQUIRED',
+            message: 'Please say confirm or decline and identify the exact job and appointment reference. A plain yes or no is not enough. Nothing has been booked.' };
+          const owned = await jobStore.getOwned(actorId, requested);
+          if (!owned.ok) return owned;
+          if (!owned.job) return fail('TRADES_JOB_NOT_OWNED');
+          result = await jobLifecycleStore.respondToAppointment({ customerActorId: actorId,
+            jobId: requested, appointmentId, decision, expectedVersion: owned.job.version });
+          if (!result.ok) return result;
+          message = decision === 'CONFIRM'
+            ? 'You confirmed appointment ' + appointmentId + '. Job ' + requested + ' is now booked in mrAI. No external calendar event, WhatsApp message or payment was created.'
+            : 'You declined appointment ' + appointmentId + '. The accepted quote remains in place; the provider may propose another time.';
+          preparedActionRef = { kind: 'TRADES_APPOINTMENT_DECISION', jobId: requested,
+            appointmentId, decision, lifecycleStatus: result.job.status, externalActionsPerformed: false };
         } else if (task.intent === 'TRADES_JOB_APPROVE_QUOTE') {
           if (found.task.status === 'PREPARED' &&
               found.task.preparedActionRef?.kind === 'TRADES_JOB_QUOTE_DECISION') {
