@@ -423,3 +423,12 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 ### Profile availability boundary
 
 The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an absent optional professional context, not a global inbound failure. Users without a professional profile must remain able to use other mrAI services. Profile setup and multi-profile selection still need a complete natural-language WhatsApp journey and end-to-end proof.
+
+
+## Implementation slice: encrypted client contact and room-link delivery
+
+- Client WhatsApp member phone numbers remain encrypted at rest using AES-GCM with a key derived from the dedicated `MRAI_CLIENT_PHONE_HASH_SECRET`; HMAC phone hashes remain the lookup key. The raw number is returned only by a narrowly scoped server-side delivery lookup for an active member; member listings continue to expose only opaque hashes.
+- Migration 0092 adds encrypted phone ciphertext to invitation and accepted-link rows. Acceptance carries the encrypted value into the active member link; revocation still removes delivery eligibility.
+- The authenticated professional room-access bridge now resolves the active member's contact server-side, creates a single-use room grant, and sends the link via the existing WhatsApp transport. It requires `MRAI_PUBLIC_BASE_URL` to be a valid HTTPS origin and a configured live send transport. Failed delivery revokes the unused grant.
+- This closes room-link delivery for already-consented, already-linked members. It does not yet implement client document uploads, client conversation routing, or client invitation sending/consent capture.
+- Source only: migration 0092 unapplied; no tests/builds, merge or deployment performed.
