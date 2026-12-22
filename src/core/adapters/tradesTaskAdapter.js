@@ -204,7 +204,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const appointmentResult = await jobLifecycleStore.getAppointment({ actorId, jobId: job.jobId });
           if (!appointmentResult.ok) return appointmentResult;
           const currentAppointment = appointmentResult.appointment;
-          const workHistoryResult = await jobLifecycleStore.getWorkHistory({ actorId, jobId: job.jobId, limit: 40 });
+          const variationResult = await jobLifecycleStore.getVariations({ actorId, jobId: job.jobId });\n          if (!variationResult.ok) return variationResult;\n          const variations = variationResult.variations || [];\n          const variationText = variations.length ? '\\nChange orders:\\n' + variations.map((item) => '- ' + item.variationId + ' (' + item.status + '): ' + item.variation.scopeChange + (item.variation.priceDeltaCents == null ? '' : ' | price change R' + (item.variation.priceDeltaCents / 100).toFixed(2)) + (item.variation.timeImpactDays == null ? '' : ' | time impact ' + item.variation.timeImpactDays + ' days')).join('\\n') : '';\n          const workHistoryResult = await jobLifecycleStore.getWorkHistory({ actorId, jobId: job.jobId, limit: 40 });
           if (!workHistoryResult.ok) return workHistoryResult;
           const workEvents = workHistoryResult.events || [];
           const workHistoryText = workEvents.length
@@ -240,9 +240,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             appointmentId: currentAppointment?.appointmentId || null,
             appointmentStatus: currentAppointment?.status || 'NONE',
             latestCompletionId: latestCompletion?.details?.completionId || null,
-            workEventCount: workEvents.length,
+            workEventCount: workEvents.length, variationCount: variations.length,\n            latestVariationId: variations.length ? variations[variations.length - 1].variationId : null,
             externalActionsPerformed: false };
-          message += workHistoryText;
+          message += variationText + workHistoryText;
           result = { ok: true, job };
         } else if (task.intent === 'TRADES_JOB_SELECT_PROVIDER') {
           const jobs = await jobStore.listOwned(actorId, { limit: 20 });
@@ -344,8 +344,8 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           const jobId=readEntity(task,['job_id','jobid','request_id']),scopeChange=readEntity(task,['scope_change','variation_scope','additional_work']),reason=readEntity(task,['reason','variation_reason','explanation']);
           const rawPrice=readEntity(task,['price_delta','additional_price','price_change']),rawDays=readEntity(task,['time_impact_days','additional_days','schedule_impact_days']);
           let priceDeltaCents=null,timeImpactDays=null;
-          if(rawPrice){if(!/^-?\\d{1,8}(?:\\.\\d{1,2})?$/.test(rawPrice))return{ok:false,code:'TRADES_VARIATION_PRICE_FORMAT_INVALID',message:'State the price change as a plain rand amount, e.g. 1250.00 or -250.00. Nothing changed.'};priceDeltaCents=Math.round(Number(rawPrice)*100);}
-          if(rawDays){if(!/^-?\\d{1,4}$/.test(rawDays))return{ok:false,code:'TRADES_VARIATION_TIME_FORMAT_INVALID',message:'State the schedule impact as a whole number of days. Nothing changed.'};timeImpactDays=Number(rawDays);}
+          if(rawPrice){if(!/^-?\d{1,8}(?:\.\d{1,2})?$/.test(rawPrice))return{ok:false,code:'TRADES_VARIATION_PRICE_FORMAT_INVALID',message:'State the price change as a plain rand amount, e.g. 1250.00 or -250.00. Nothing changed.'};priceDeltaCents=Math.round(Number(rawPrice)*100);}
+          if(rawDays){if(!/^-?\d{1,4}$/.test(rawDays))return{ok:false,code:'TRADES_VARIATION_TIME_FORMAT_INVALID',message:'State the schedule impact as a whole number of days. Nothing changed.'};timeImpactDays=Number(rawDays);}
           if(!jobId||!scopeChange||!reason)return{ok:false,code:'TRADES_JOB_VARIATION_DETAILS_REQUIRED',message:'Give the exact job reference, describe the changed or additional work, and explain why. State price/time impact if applicable. Nothing changed.'};
           const owned=await jobStore.getOwned(actorId,jobId);if(!owned.ok)return owned;if(!owned.job||owned.job.providerActorId!==actorId)return fail('TRADES_JOB_PROVIDER_NOT_ASSIGNED');
           result=await jobLifecycleStore.proposeVariation({providerActorId:actorId,jobId,scopeChange,reason,priceDeltaCents,timeImpactDays,eventId:'trades-variation-submit:'+task.taskId,expectedVersion:owned.job.version});
