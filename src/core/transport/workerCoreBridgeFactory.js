@@ -1,0 +1,180 @@
+/**
+ * Compose Core 2.0 behind the Worker's existing WhatsApp transport boundary.
+ *
+ * Core-owned records use env.CORE_DB. Inbound event identity/result fields are
+ * bound to the Worker's already-claimed env.DB event using its processing token.
+ * No event is re-claimed and no production Worker DB fallback is permitted.
+ */
+import { createCoreV2Runtime } from '../runtime.js';
+import { createWorkerInboundEventBinding } from '../orchestration/workerInboundEventBinding.js';
+import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
+import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
+import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkStore.js';
+import { createCrossDatabaseLegacyHandover } from '../compatibility/crossDatabaseLegacyJourneyHandover.js';
+import { isValidatedInterpretationForMessage } from '../interpretation/validator.js';
+import { createResponseOutboxDispatcher } from './responseOutboxDispatcher.js';
+
+export function createWorkerCoreBridge({
+  env,
+  senderLock,
+  senderPhoneNumber,
+  deliverApplicationPack,
+  executionService = null,
+  capabilityAdapters = {},
+  modalityAdapters = {},
+  interpretInbound = null,
+  previewOnly = false,
+  sendResponseMessage = null
+} = {}) {
+  if (!senderLock?.stub || typeof senderLock.token !== 'string' ||
+      !Number.isSafeInteger(senderLock.fence) || senderLock.fence < 1) {
+    throw new TypeError('A verified Worker sender lock with token and fence is required');
+  }
+  if (!/^\d{7,15}$/.test(senderPhoneNumber || '') || senderLock.phoneNumber !== senderPhoneNumber) {
+    throw new TypeError('An authenticated normalized sender phone number is required');
+  }
+  if (previewOnly !== false &&
+      !(previewOnly === true && env?.APP_ENV === 'preview' &&
+        env?.CORE_V2_PREVIEW_HANDOFF === 'true' &&
+        env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true')) {
+    throw new TypeError('Core preview-only mode requires all preview safety environment guards');
+  }
+  if (!env?.DB || typeof env.DB.prepare !== 'function') {
+    throw new TypeError('The existing Worker D1 binding is required for inbound event binding');
+  }
+  if (!env?.CORE_DB || typeof env.CORE_DB.prepare !== 'function' ||
+      typeof env.CORE_DB.batch !== 'function') {
+    throw new TypeError('A separately provisioned CORE_DB binding is required');
+  }
+
+  const assertWriteOwnership = async () => {
+    if (senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+    const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: senderLock.token })
+    });
+    if (!verified.ok) {
+      senderLock.lost = true;
+      throw new Error('SENDER_LOCK_OWNERSHIP_INVALID');
+    }
+    const current = await verified.json();
+    if (current?.fence !== senderLock.fence) {
+      senderLock.lost = true;
+      throw new Error('SENDER_LOCK_FENCE_MISMATCH');
+    }
+  };
+
+  // Guard the Worker's event-ledger updates with the same sender fence too.
+  // The claim token protects event identity; the Durable Object fence protects
+  // the current sender owner. Both checks are required.
+  const guardedWorkerDb = createOwnershipGuardedD1(env.DB, assertWriteOwnership);
+  const inboundEventStore = createWorkerInboundEventBinding(guardedWorkerDb);
+  const actorLinkStore = createD1WhatsAppActorLinkStore(guardedWorkerDb);
+  const runtime = createCoreV2Runtime({
+    env,
+    deliverApplicationPack,
+    executionService,
+    capabilityAdapters,
+    modalityAdapters,
+    interpretInbound,
+    assertWriteOwnership,
+    inboundEventStore,
+    previewOnly
+  });
+  const bridge = createWhatsAppCoreBridge({ runtime, assertWriteOwnership });
+  const responseDispatcher = typeof sendResponseMessage === 'function'
+    ? createResponseOutboxDispatcher({
+        responseOutbox: runtime.responseOutbox,
+        sendMessage: sendResponseMessage,
+        assertWriteOwnership
+      })
+    : null;
+  // Compose the durable two-database transfer protocol at the factory boundary.
+  // This exposes an explicit API only; it does not enable Worker routing or
+  // initiate a transfer. Callers still need verified identity, claim, source,
+  // and Core journey evidence before prepare() can write anything.
+  const legacyHandover = createCrossDatabaseLegacyHandover({
+    workerDb: env.DB,
+    coreDb: env.CORE_DB,
+    senderPhoneNumber,
+    assertWriteOwnership
+  });
+
+  async function resolveActor({ provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+    if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
+      return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
+    }
+    const suppliedPhone = typeof senderAddress === 'string'
+      ? senderAddress.trim().match(/^(\d{7,15})(?:@c\.us|@s\.whatsapp\.net)?$/)?.[1]
+      : null;
+    if (suppliedPhone !== senderPhoneNumber) {
+      return { ok: false, code: 'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH', retrySafe: true };
+    }
+    try { await assertWriteOwnership(); }
+    catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+    const identity = await actorLinkStore.resolveActorForInbound({
+      provider, messageId: eventId, processingToken: workerClaimToken, senderAddress, now
+    });
+    if (!identity?.ok || identity.address !== senderPhoneNumber + '@c.us') {
+      return identity?.ok
+        ? { ok:false, code:'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH', retrySafe:true }
+        : identity;
+    }
+    return identity;
+  }
+
+  async function handleFrontDoor({
+    frontDoorInterpretation,
+    messageText,
+    ...transport
+  } = {}) {
+    // This is the sole handoff contract for the Worker's existing AI gate.
+    // Do not reinterpret here: only forward its validator-branded envelope,
+    // and only when it is bound to the exact text the Worker interpreted.
+    const envelope = frontDoorInterpretation?.coreEnvelope;
+    if (frontDoorInterpretation?.ok !== true ||
+        !isValidatedInterpretationForMessage(envelope, messageText)) {
+      return { ok:false, code:'CORE_FRONT_DOOR_INTERPRETATION_MISSING_OR_MISMATCHED' };
+    }
+    return handle({
+      ...transport,
+      messageText,
+      validatedInterpretation: envelope
+    });
+  }
+
+  async function handle(input = {}) {
+      if (typeof input.workerClaimToken !== 'string' ||
+          input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
+        return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
+      }
+      const identity = await resolveActor({
+        provider: input.provider,
+        eventId: input.eventId,
+        workerClaimToken: input.workerClaimToken,
+        senderAddress: input.senderAddress,
+        now: typeof input.now === 'function' ? input.now() : Date.now()
+      });
+      if (!identity.ok) return identity;
+      return bridge.handle({
+        ...input,
+        actorId: identity.actorId,
+        authenticatedRecipientPhone: identity.address.replace(/@c\.us$/, ''),
+        receivedAt: identity.receivedAt,
+        workerClaimToken: input.workerClaimToken
+      });
+  }
+
+  return Object.freeze({
+    runtime,
+    legacyHandover,
+    deliverPendingResponses(actorId, options) {
+      if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
+      return responseDispatcher.deliverPending(actorId, options);
+    },
+    resolveActor,
+    handleFrontDoor,
+    handle
+  });
+}
