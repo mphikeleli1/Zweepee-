@@ -46,6 +46,10 @@ export function buildProfessionalResearchKnowledgeBrief(record = {}, query = '',
     publishedAt: source.publishedAt ?? null, effectiveFrom: source.effectiveFrom || null,
     effectiveTo: source.effectiveTo || null,
     verificationStatus: source.verificationStatus || 'NOT_INDEPENDENTLY_VERIFIED',
+    sourceProviderId: source.sourceProviderId || null,
+    sourceToolId: source.sourceToolId || null,
+    sourceProviderIds: Array.isArray(source.sourceProviderIds) ? source.sourceProviderIds : [],
+    sourceToolIds: Array.isArray(source.sourceToolIds) ? source.sourceToolIds : [],
     currentness: sourceCurrentness(source, now), matchScore: score(source)
   })).filter((item) => !queryTokens.length || item.matchScore > 0)
     .sort((a, b) => b.matchScore - a.matchScore || (b.publishedAt || 0) - (a.publishedAt || 0))
