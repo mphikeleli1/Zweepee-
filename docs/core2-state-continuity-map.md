@@ -231,3 +231,16 @@ pending-question state from the durable active journey, using task-version
 compare-and-swap. A mismatch or failed write remains a retryable reconciliation
 failure. The runtime regression test asserts that recovery reconciles once and
 does not advance the journey again. Tests are not run.
+
+
+### Application-pack recovery reconciliation
+
+Employment capability routing also owns the application-pack and application-
+answer-correction journeys. Their recovery path delegates to the application
+journey adapter rather than treating them as ordinary candidate-profile
+onboarding. It restores the exact active question from the durable journey,
+finalizes an already-recorded approval/decline or correction stage from its
+persisted stage data, and preserves the explicit NOT_SUBMITTED boundary for a
+prepared application pack. It does not re-interpret or re-apply the confirmed
+answer. Regression coverage for stale application-pack task state has been
+added; it remains unrun.
