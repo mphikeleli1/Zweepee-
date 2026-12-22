@@ -177,7 +177,11 @@ export function resolveIndustrialPsychologyWorkSystem({ profession, specialisati
     matched: true,
     system: INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM,
     selectedPracticeArea: area,
-    specialisationRecognised: !s || Boolean(area) || INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.practiceSpecialisations.some((item) => normalise(item) === s),
+    specialisationRecognised: !s || Boolean(area) ||
+      INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.aliases.some((alias) => normalise(alias) === s) ||
+      INDUSTRIAL_PSYCHOLOGY_WORK_SYSTEM.practiceSpecialisations.some((item) =>
+        normalise(item) === s || normalise(item).includes(s) || s.includes(normalise(item))
+      ),
     executionAuthority: 'NONE'
   };
 }
