@@ -17,6 +17,14 @@ const readEntity = (task, names) => {
     : null;
   return typeof found?.value === 'string' ? found.value.trim().slice(0, 240) : '';
 };
+const readEntityValues = (task, names, max = 3000) => {
+  const values = Array.isArray(task?.entities)
+    ? task.entities.filter((item) => names.includes(String(item?.type || '').toLowerCase()))
+      .map((item) => typeof item?.value === 'string' ? item.value.trim() : '')
+      .filter(Boolean)
+    : [];
+  return values.join('\\n').slice(0, max);
+};
 const clean = (value, max = 240) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 
 const QUOTE_QUESTIONS = Object.freeze(TRADES.problems[0].questions.filter((item) => item.optional !== true));
@@ -173,7 +181,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
           customer: entity(['customer']),
           job: entity(['job', 'service']),
           location: entity(['location']),
-          items: entity(['items', 'materials']),
+          items: readEntityValues(task, ['items', 'materials']),
           valid: entity(['valid', 'validity']),
           extra: entity(['notes', 'extra'])
         };
