@@ -60,7 +60,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
         const active = Array.isArray(context.activeProfessionalWork)
           ? context.activeProfessionalWork.filter((item) => item?.status === 'PREPARED') : [];
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
-        if (active.length !== 1) {
+        const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
+        const matching = workReference
+          ? active.filter((item) => String(item.task || '').toLocaleLowerCase().includes(workReference))
+          : active;
+        const selected = active.length === 1 ? active[0] : matching.length === 1 ? matching[0] : null;
+        if (!selected) {
           return fail(active.length > 1
             ? 'PROFESSIONAL_WORK_SELECTION_REQUIRED'
             : 'PROFESSIONAL_WORKSTREAM_REQUIRED', {
@@ -70,7 +75,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
                 : 'Which professional project or workstream should I add this to?'
             });
         }
-        const target = await getTask(taskStore, actorId, active[0].taskId);
+        const target = await getTask(taskStore, actorId, selected.taskId);
         if (!target.ok || target.task.status !== 'PREPARED' ||
             target.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
             target.task.preparedActionRef.actorId !== actorId) {
@@ -114,7 +119,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
             break;
           case 'UPDATE_ACTION':
             commandResult = await this.updateProfessionalAction({
-              ...input, actionId: entity('product_id') || entity('operation'),
+              ...input, actionId: entity('action_id'),
               status: (entity('status') || '').toUpperCase(),
               note: entity('notes') || entity('description')
             });
