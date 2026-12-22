@@ -94,9 +94,23 @@ export function createWorkerCoreBridge({
   // Browser room grants are stored beside the verified member identity, not in Core task data.
   const professionalClientRoomAccessStore = createProfessionalClientRoomAccessStore({ db: guardedWorkerDb });
   let tradesNotificationQueue = null;
-  const queueTradesNotification = (input) => tradesNotificationQueue
-    ? tradesNotificationQueue.queueForTaskResult(input)
-    : Promise.resolve({ ok: false, code: 'TRADES_NOTIFICATION_QUEUE_NOT_READY' });
+  let responseDispatcher = null;
+  const queueTradesNotification = async (input) => {
+    if (!tradesNotificationQueue) return { ok: false, code: 'TRADES_NOTIFICATION_QUEUE_NOT_READY' };
+    const queued = await tradesNotificationQueue.queueForTaskResult(input);
+    if (!queued?.ok || !queued.queued || !responseDispatcher ||
+        typeof queued.recipientActorId !== 'string') return queued;
+    // The initiating sender's verified lock remains active while the durable
+    // outbox sends the notice to the other, independently verified recipient.
+    const delivery = await responseDispatcher.deliverPending(queued.recipientActorId, {
+      now: Number.isSafeInteger(input?.now) ? input.now : Date.now()
+    });
+    return {
+      ...queued,
+      delivery: delivery?.ok ? 'DISPATCHED' : 'QUEUED_PENDING',
+      deliveryResult: delivery
+    };
+  };
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -129,7 +143,7 @@ export function createWorkerCoreBridge({
   if (previewOnly && sendResponseMessage !== null) {
     throw new TypeError('Preview-only Core bridge cannot enable external response delivery');
   }
-  const responseDispatcher = !previewOnly && typeof sendResponseMessage === 'function'
+  responseDispatcher = !previewOnly && typeof sendResponseMessage === 'function'
     ? createResponseOutboxDispatcher({
         responseOutbox: runtime.responseOutbox,
         sendMessage: sendResponseMessage,
