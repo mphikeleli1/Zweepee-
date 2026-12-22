@@ -114,6 +114,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
     const location = clean(data.location);
     const urgency = clean(data.urgency, 80);
     if (!service || !location || !urgency) return fail('TRADES_INTAKE_REQUIRED_FIELDS_MISSING');
+    const matches = providerStore && trade && !/^not sure$/i.test(trade)
+      ? await providerStore.listVerified({ trade, location, limit: 10 })
+      : { ok: true, providers: [] };
     const brief = {
       kind: 'TRADES_SERVICE_REQUEST',
       requestId: 'trades-' + task.taskId,
@@ -313,6 +316,11 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
       if (!/^(yes|i agree|agree)$/i.test(clean(data.publicListingConsent, 12))) {
         return fail('TRADES_PROVIDER_PUBLIC_LISTING_CONSENT_REQUIRED');
       }
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_ALREADY_SAVED', task: found.task, replay: true };
+      }
       const registered = await providerStore.register(actorId, {
         businessName: clean(data.businessName, 160), trade: clean(data.trade, 120),
         specialisations: parseProviderList(data.specialisations),
@@ -322,11 +330,6 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         publicListingConsent: true
       });
       if (!registered.ok) return registered;
-      const found = await getTask(taskStore, actorId, task.taskId);
-      if (!found.ok) return found;
-      if (found.task.status === 'PREPARED') {
-        return { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_ALREADY_SAVED', task: found.task, replay: true };
-      }
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version,
         nextStatus: 'PREPARED', patch: { preparedActionRef: {
