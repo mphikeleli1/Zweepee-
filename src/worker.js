@@ -1576,6 +1576,98 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
+          if (env.CORE_V2_WHATSAPP_ENABLED === 'true') {
+            const clientPhone = normalizeVerifiedWhatsAppSender(sender);
+            if (!clientPhone || !senderLock || !inboundEventClaim?.token || !inboundMessageId ||
+                !env.CORE_DB || !executionService ||
+                typeof env.MRAI_CLIENT_PHONE_HASH_SECRET !== 'string' ||
+                env.MRAI_CLIENT_PHONE_HASH_SECRET.length < 32) {
+              await transportAdapter.sendMessage(sender,{text:'Secure client document submission is not available right now. I have not saved this file.'});
+              return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-blocked',reason:'CLIENT_DOCUMENT_ROUTE_NOT_CONFIGURED'}),{headers:{'Content-Type':'application/json'}});
+            }
+            let clientBridge;
+            let relationships;
+            try {
+              clientBridge = createWorkerCoreBridge({
+                env,senderLock,senderPhoneNumber:clientPhone,executionService,
+                capabilityAdapters:{},modalityAdapters:{},previewOnly:false,
+                sendResponseMessage:(to,payload)=>transportAdapter.sendMessage(to,payload),
+                sendInteractiveApproval:(to,payload)=>transportAdapter.sendInteractiveButtonsReply(to,payload)
+              });
+              relationships = await clientBridge.resolveProfessionalClientWhatsAppRelationships({
+                provider:providerType,eventId:inboundMessageId,
+                workerClaimToken:inboundEventClaim.token,senderAddress:sender
+              });
+            } catch (_) {
+              relationships = {ok:false,code:'CLIENT_RELATIONSHIP_LOOKUP_UNAVAILABLE'};
+            }
+            if (!relationships?.ok) {
+              await transportAdapter.sendMessage(sender,{text:'I could not verify the client engagement securely. I have not saved this file. Please try again.'});
+              return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-blocked',reason:relationships?.code || 'CLIENT_RELATIONSHIP_LOOKUP_UNAVAILABLE'}),{headers:{'Content-Type':'application/json'}});
+            }
+            if (relationships.relationships.length > 1) {
+              await transportAdapter.sendMessage(sender,{text:'This WhatsApp number is linked to more than one client engagement. I have not saved the file. Please open the correct engagement room or ask your professional which engagement to use.'});
+              return await inboundResponse(JSON.stringify({success:true,handled:'client-document-engagement-ambiguous'}),{headers:{'Content-Type':'application/json'}});
+            }
+            if (relationships.relationships.length === 1) {
+              const relationship = relationships.relationships[0];
+              const authorised = await clientBridge.authorizeProfessionalClientWhatsAppAction({
+                actorId:relationship.actor_id,workTaskId:relationship.work_task_id,
+                clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
+                permission:'UPLOAD_DOCUMENTS',provider:providerType,
+                eventId:inboundMessageId,workerClaimToken:inboundEventClaim.token
+              });
+              if (!authorised?.ok) {
+                await transportAdapter.sendMessage(sender,{text:'Your current client-team role does not allow document uploads. The file has not been saved.'});
+                return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-denied',reason:authorised?.code}),{headers:{'Content-Type':'application/json'}});
+              }
+              if (!env?.MRAI_VAULT_BUCKET?.put || !env?.DB?.prepare || !env?.VAULT_DATA_ENCRYPTION_KEY) {
+                await transportAdapter.sendMessage(sender,{text:'The encrypted professional document Vault is unavailable. I have not saved this file.'});
+                return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-blocked',reason:'VAULT_NOT_CONFIGURED'}),{headers:{'Content-Type':'application/json'}});
+              }
+              await markWhatsAppInboundEventPhase(env.DB,providerType,inboundMessageId,inboundEventClaim.token,'SIDE_EFFECT');
+              inboundPhase = 'SIDE_EFFECT';
+              const clientSubmissionVault = createEncryptedVaultStore({
+                db:env.DB,bucket:env.MRAI_VAULT_BUCKET,
+                encryptionSecret:env.VAULT_DATA_ENCRYPTION_KEY
+              });
+              const uploaded = await saveWhatsAppDocumentToVault({
+                vaultStore:clientSubmissionVault,actorId:relationship.actor_id,
+                media:greenMessage.media
+              });
+              if (!uploaded?.ok) {
+                const uploadMessage = uploaded?.code === 'VAULT_DOCUMENT_TOO_LARGE'
+                  ? 'That document is larger than 10 MB. Nothing was saved.'
+                  : 'I could not safely store that document. Nothing was added to the professional inbox.';
+                await transportAdapter.sendMessage(sender,{text:uploadMessage});
+                return await inboundResponse(JSON.stringify({success:true,handled:'client-document-upload-failed',reason:uploaded?.code}),{headers:{'Content-Type':'application/json'}});
+              }
+              const recorded = await clientBridge.recordProfessionalClientDocumentSubmission({
+                provider:providerType,eventId:inboundMessageId,
+                workerClaimToken:inboundEventClaim.token,senderAddress:sender,
+                vaultItemId:uploaded.item.itemId,fileName:uploaded.item.fileName,
+                contentType:uploaded.item.contentType,size:uploaded.item.size
+              });
+              if (!recorded?.ok) {
+                await clientSubmissionVault.delete(relationship.actor_id,uploaded.item.itemId);
+                await transportAdapter.sendMessage(sender,{text:'I could not attach the file to the correct engagement. I have removed the unlinked upload; nothing was added to the professional inbox.'});
+                return await inboundResponse(JSON.stringify({success:true,handled:'client-document-record-failed',reason:recorded?.code}),{headers:{'Content-Type':'application/json'}});
+              }
+              let confirmationDelivery = 'UNCERTAIN';
+              try {
+                const receipt = await transportAdapter.sendMessage(sender,{
+                  text:'Your document has been securely added to the professional’s encrypted Vault and the correct engagement inbox. It has not yet been reviewed.'
+                });
+                if (receipt?.success === true) confirmationDelivery = 'SENT';
+              } catch (_) {}
+              return await inboundResponse(JSON.stringify({
+                success:true,handled:'client-document-submitted',
+                submissionId:recorded.entry?.submissionId || null,
+                documentReference:uploaded.item.itemId,
+                confirmationDelivery
+              }),{headers:{'Content-Type':'application/json'}});
+            }
+          }
           const vaultCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = vaultCvState.step === 'AWAITING_CV_UPLOAD';
