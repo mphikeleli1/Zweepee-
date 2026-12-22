@@ -868,6 +868,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!professionalProfiles) return Promise.resolve({ ok: false, code: 'PROFESSIONAL_PROFILE_STORE_NOT_CONFIGURED' });
       return professionalProfiles.activate(input);
     },
+    saveProfessionalWorkProduct(input) {
+      return professionalWork.saveWorkProduct(input);
+    },
+    listProfessionalWork(input) {
+      return professionalWork.list(input);
+    },
+    resumeProfessionalWork(input) {
+      return professionalWork.resume(input);
+    },
+    recordProfessionalWorkProgress(input) {
+      return professionalWork.advance(input);
+    },
     validateProfessionalProfile(profile, expected = {}) {
       return validateProfessionalProfile(profile, expected);
     },
