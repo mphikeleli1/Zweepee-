@@ -21,11 +21,14 @@ export class ExternalAgentInteropAdapter {
         userLocation
       });
 
+      const inventoryConfigured = Array.isArray(this.matchingEngine?.discovery?.registry) &&
+        this.matchingEngine.discovery.registry.some((agent) => agent && (!agent.status || agent.status === 'ACTIVE'));
       return {
         protocol: protocol || 'OPEN_AGENT_PROTOCOL_V1',
         senderAgentId,
         myaiAgentId: 'myai_network_node',
-        status: 'SUCCESS',
+        status: matches.length ? 'MATCHES_FOUND' :
+          inventoryConfigured ? 'NO_MATCHES' : 'NO_CONNECTED_INVENTORY',
         zeroAdBias: true,
         matches: matches.map(m => ({
           sellerAgentId: m.sellerAgent.id,
