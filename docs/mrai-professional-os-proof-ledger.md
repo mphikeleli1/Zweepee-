@@ -237,3 +237,15 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Added actor + workstream scoped revocation so a professional can invalidate outstanding links without retaining the bearer secret.
 - Token claims use a conditional D1 update, so expiry, revocation and the configured submission limit are enforced atomically under concurrent requests.
 - This remains an isolated foundation: no issue action or public submission route is connected yet. The route must bridge the Worker token record to Core using the existing verified actor/workstream boundary and must use an idempotent submission receipt before document upload.
+
+
+### Secure client intake token operations connected to the existing Core/Worker boundary
+
+- The Worker Core bridge constructs the intake token store on the existing ownership-guarded Worker D1 connection. Token records remain Worker-owned; professional client and engagement records remain Core-owned.
+- The Core runtime injects the token store into the existing professional work adapter. No second database, token service or Vault was introduced.
+- Added actor/workstream-scoped issuance and revocation methods. Issuance verifies that the exact client and engagement exist in the authenticated professional's saved work record, that the engagement belongs to that client, and that consent has not been declined or withdrawn.
+- The raw bearer token is returned only to the authenticated professional in the operation result; only token hashes are persisted.
+- This is an internal service connection only. Natural-language actions, a public client form/route, submission receipts, document upload into Vault and client consent capture remain outstanding. No usable client link is delivered yet.
+- Source integration was re-fetched and inspected after the commits. No tests/builds/migrations/merges/deployments were run. Migration 0087 remains unapplied.
+
+**Status: TOKEN STORE CONNECTED TO GUARDED CORE SERVICE API — NOT A COMPLETE CLIENT INTAKE FLOW; NOT RUNTIME OR PRODUCTION VERIFIED.**
