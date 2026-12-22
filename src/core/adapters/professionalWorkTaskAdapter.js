@@ -25,12 +25,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
     const allowed = new Set(['projects', 'actions', 'decisions', 'meetings', 'knowledge',
       'researchSources', 'handovers', 'qualityReviews', 'practiceOperations', 'toolRuns',
-      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'clientDocuments', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
+      'changeRequests', 'clientRecords', 'procurementRecords', 'engagementRecords', 'serviceActivities', 'billingRecords', 'clientInteractions', 'clientDocuments', 'clientDecisionAcknowledgements', 'documentRecords', 'voiceNotes', 'clientSharedItems']);
     const idFields = {
       projects: 'projectId', actions: 'actionId', decisions: 'decisionId',
       meetings: 'meetingId', knowledge: 'knowledgeId', researchSources: 'sourceId',
       handovers: 'handoverId', practiceOperations: 'operationId', toolRuns: 'toolRunId',
-      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', clientDocuments: 'submissionId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
+      changeRequests: 'changeId', clientRecords: 'clientRef', procurementRecords: 'recordId', engagementRecords: 'recordId', serviceActivities: 'activityId', billingRecords: 'recordId', clientInteractions: 'interactionId', clientDocuments: 'submissionId', clientDecisionAcknowledgements: 'acknowledgementId', documentRecords: 'recordId', voiceNotes: 'noteId', clientSharedItems: 'shareId', qualityReviews: null
     };
     if (!allowed.has(register) || !isRecord(entry)) return fail('PROFESSIONAL_REGISTER_ENTRY_INVALID');
     const updated = await updatePreparedTaskRecord(taskStore, {
@@ -2819,6 +2819,48 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_CONSENT_RECORDED', task: updated.task }
         : updated;
+    },
+
+    async recordClientDecisionAcknowledgement({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, decisionReference, decisionOutcome, messageText, now = Date.now() } = {}) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(clientRef || '') ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(engagementId || '') ||
+          !/^[a-f0-9]{64}$/.test(memberId || '') || memberRole !== 'CLIENT_DECISION_MAKER' ||
+          !['GREEN_API','META_WEBHOOK'].includes(provider) ||
+          typeof inboundMessageId !== 'string' || !inboundMessageId.trim() || inboundMessageId.length > 256 ||
+          typeof decisionReference !== 'string' || !decisionReference.trim() || decisionReference.length > 180 ||
+          !['ACKNOWLEDGE','DECLINE','CLARIFICATION'].includes(decisionOutcome) ||
+          typeof messageText !== 'string' || !messageText.trim() || messageText.length > 5000) {
+        return fail('PROFESSIONAL_CLIENT_DECISION_ACKNOWLEDGEMENT_INVALID');
+      }
+      const found = await getTask(taskStore,actorId,taskId);
+      if (!found.ok) return found;
+      const work = found.task.preparedActionRef;
+      if (found.task.status !== 'PREPARED' || found.task.capabilityId !== this.capabilityId ||
+          found.task.intent !== 'WORK_ASSISTANT' || work?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          work.actorId !== actorId) return fail('PROFESSIONAL_CLIENT_DECISION_WORKSTREAM_NOT_AVAILABLE');
+      const client = (work.clientRecords || []).find((item)=>item.clientRef===clientRef && item.consentStatus==='CONSENTED');
+      const engagement = (work.engagementRecords || []).find((item)=>item.engagementId===engagementId && item.clientReference===clientRef);
+      if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_DECISION_RELATIONSHIP_NOT_ACTIVE');
+      const normalise = (value) => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+      const decisions = (work.clientSharedItems || []).filter((item)=>
+        item.clientRef===clientRef && item.engagementId===engagementId &&
+        item.itemType==='DECISION' && item.visibility==='CLIENT_VISIBLE' && !item.revokedAt &&
+        (item.shareId===decisionReference || normalise(item.title)===normalise(decisionReference)));
+      if (decisions.length !== 1) return fail(decisions.length
+        ? 'PROFESSIONAL_CLIENT_DECISION_REFERENCE_AMBIGUOUS'
+        : 'PROFESSIONAL_CLIENT_DECISION_NOT_SHARED');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(provider+':'+inboundMessageId)));
+      const stableId = Array.from(digest.slice(0,20),(byte)=>byte.toString(16).padStart(2,'0')).join('');
+      return appendRegister({actorId,taskId,expectedVersion:found.task.version,
+        register:'clientDecisionAcknowledgements',
+        entry:{
+          acknowledgementId:'clientack-'+stableId,clientReference:clientRef,engagementId,
+          shareId:decisions[0].shareId,decisionTitle:decisions[0].title,
+          decisionOutcome,messageText:messageText.trim(),senderMemberId:memberId,
+          senderRole:memberRole,provider,inboundMessageId,
+          status:'CLIENT_RESPONSE_RECORDED',verificationStatus:'NOT_INDEPENDENTLY_VERIFIED',
+          professionalApprovalGranted:false,professionalDecisionChanged:false
+        },now});
     },
 
     async recordClientDocumentSubmission({ actorId, taskId, clientRef, engagementId, memberId, memberRole, provider, inboundMessageId, vaultItemId, fileName, contentType, size, now = Date.now() } = {}) {
