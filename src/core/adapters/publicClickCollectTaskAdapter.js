@@ -63,7 +63,7 @@ export function resolvePublicClickCollectOperation(task) {
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
       journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate'].includes(journey.data?.awaiting)) return null;
-  const max = journey.data.awaiting === 'merchant' ? 120 : 240;
+  const max = journey.data.awaiting === 'merchant' || journey.data.awaiting === 'item' ? 160 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
@@ -88,14 +88,14 @@ export function createPublicClickCollectTaskAdapter({
     const awaiting = !merchant ? 'merchant' : !area ? 'area' : !address ? 'address' : (task.intent === 'FOOD_GROCERY_ORDER' && !value(task, 'item') && !value(task, 'product') && !value(task, 'food_item') ? 'item' : 'merchant');
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
-      actorId, journeyId, taskId: task.taskId, capability: capabilityId,
+      actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
       currentQuestion: questionFor(awaiting),
       data: { adapter: ADAPTER, merchant, area, address, item: value(task, 'item') || value(task, 'product') || value(task, 'food_item'), awaiting }
     }, now);
     if (!journey.ok && journey.code === 'JOURNEY_ALREADY_EXISTS') {
       journey = await getJourney(journeyStore, actorId, journeyId);
       if (journey.ok && (journey.journey.taskId !== task.taskId ||
-          journey.journey.capability !== capabilityId || journey.journey.data?.adapter !== ADAPTER)) {
+          journey.journey.capability !== task.capabilityId || journey.journey.data?.adapter !== ADAPTER)) {
         return fail('CLICK_COLLECT_JOURNEY_IDENTITY_CONFLICT');
       }
     }
@@ -238,10 +238,10 @@ export function createPublicClickCollectTaskAdapter({
         return checked;
       }
       if (!checked.discovery.collectionAddress) return fail('MERCHANT_PICKUP_ADDRESS_NOT_VERIFIED', { retrySafe: true });
-      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: address, items: [{ category: checked.discovery.category || 'General Retail', name: 'Merchant collection' }], totalWeightKg: 2 });
+      const quoteResult = await courier.getQuotes({ pickupLocation: checked.discovery.collectionAddress, dropoffLocation: address, items: [{ category: checked.discovery.category || 'General Retail', name: checked.discovery.selectedItem?.name || 'Merchant collection' }], totalWeightKg: checked.discovery.selectedItem ? 1 : 2 });
       const quote = quoteResult?.cheapestQuote;
       if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId || !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) || Date.parse(quote.expiresAt) <= now) return fail(quoteResult?.errorCode || 'LIVE_MERCHANT_DELIVERY_QUOTE_UNAVAILABLE', { retrySafe: true });
-      checked.discovery.delivery = { deliveryAddress: address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
+      checked.discovery.delivery = { deliveryAddress: address, courier: { providerId: quote.providerId, providerName: quote.providerName, providerQuoteId: quote.providerQuoteId, rawQuoteCents: quote.rawQuoteCents, etaMinutes: quote.etaMinutes, expiresAt: quote.expiresAt, isLive: true }, ...(checked.discovery.selectedItem ? { pricing: calculateFoodDeliveryPrice({ foodSubtotalCents: checked.discovery.selectedItem.priceCents, courierQuoteCents: quote.rawQuoteCents }) } : {}), orderStatus: 'NOT_CREATED', paymentStatus: 'NOT_STARTED', deliveryStatus: 'NOT_BOOKED' };
       const saved = await transitionTask(taskStore, {
         actorId, taskId: task.taskId, expectedVersion: found.task.version, nextStatus: 'PREPARED',
         patch: { preparedActionRef: { kind: 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL', discovery: checked.discovery } }
