@@ -111,6 +111,25 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
         return { ok: true, outcome: 'TRADES_PROVIDER_LISTING_WITHDRAWN', publicListingConsent: false };
       } catch (_) { return fail('TRADES_PROVIDER_CONSENT_WITHDRAWAL_FAILED'); }
     },
+    async setAvailability(actorId, availabilityStatus) {
+      if (!validOwner(actorId) ||
+          !['AVAILABLE', 'LIMITED', 'UNAVAILABLE'].includes(availabilityStatus)) {
+        return fail('TRADES_PROVIDER_AVAILABILITY_INPUT_INVALID');
+      }
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      try {
+        const result = await db.prepare(`
+          UPDATE core_trades_providers
+          SET availability_status=?, updated_at=?
+          WHERE actor_id=?
+        `).bind(availabilityStatus, timestamp, actorId).run();
+        const changed = Number(result?.meta?.changes || 0);
+        if (changed !== 1) return fail('TRADES_PROVIDER_NOT_FOUND');
+        return { ok: true, outcome: 'TRADES_PROVIDER_AVAILABILITY_UPDATED',
+          availabilityStatus, updatedAt: timestamp };
+      } catch (_) { return fail('TRADES_PROVIDER_AVAILABILITY_UPDATE_FAILED'); }
+    },
     async getOwned(actorId) {
       if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
       const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
