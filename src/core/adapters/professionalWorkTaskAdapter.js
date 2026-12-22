@@ -235,13 +235,27 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
               sourceType: entity('source_type') || 'USER_SUPPLIED'
             });
             break;
-          case 'CREATE_HANDOVER':
+          case 'CREATE_HANDOVER': {
+            if (!task.workProductDraft) return fail('PROFESSIONAL_HANDOVER_DRAFT_REQUIRED');
             commandResult = await this.createHandover({
               ...input, handoverId: makeId('handover'),
               recipient: entity('recipient'),
-              summary: entity('notes') || entity('description') || task.evidence?.map((item) => item.text).join(' ')
+              summary: task.workProductDraft.content
             });
+            if (commandResult.ok) {
+              commandResult = await this.saveWorkProduct({
+                actorId, taskId: target.task.taskId,
+                expectedVersion: commandResult.task.version,
+                productId: makeId('handoverdoc'),
+                sourceCommandTaskId: task.taskId,
+                title: task.workProductDraft.title,
+                type: 'HANDOVER',
+                content: task.workProductDraft.content,
+                evidence: (task.evidence || []).map((item) => ({ description: item.text }))
+              });
+            }
             break;
+          }
           case 'QUALITY_REVIEW': {
             const latest = target.task.preparedActionRef.workProducts?.slice(-1)[0];
             if (!latest) return fail('PROFESSIONAL_WORK_PRODUCT_NOT_FOUND');
