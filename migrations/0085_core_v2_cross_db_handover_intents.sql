@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS core_v2_legacy_handover_intents (
   processing_token TEXT NOT NULL,
   source_version INTEGER NOT NULL,
   source_hash TEXT NOT NULL CHECK (length(source_hash)=64),
+  source_payload TEXT NOT NULL,
   core_journey_id TEXT NOT NULL,
   core_task_id TEXT NOT NULL,
   core_record_json TEXT NOT NULL,
