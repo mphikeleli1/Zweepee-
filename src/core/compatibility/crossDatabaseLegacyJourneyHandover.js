@@ -146,8 +146,21 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
         AND status='PROCESSING' LIMIT 1`)
       .bind(intent.provider,intent.message_id,intent.processing_token).first();
     if (!source || !event) return {ok:false,code:'CROSS_DB_SOURCE_OR_EVENT_NOT_RECOVERABLE',retrySafe:true};
-    if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '')) {
+    if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '') ||
+        await hash(intent.source_payload) !== intent.source_hash) {
       return {ok:false,code:'CROSS_DB_INTENT_CORRUPT'};
+    }
+    let storedCoreRecord;
+    try { storedCoreRecord = JSON.parse(intent.core_record_json); }
+    catch (_) { return {ok:false,code:'CROSS_DB_CORE_RECORD_CORRUPT'}; }
+    if (!storedCoreRecord || storedCoreRecord.schemaVersion !== 1 ||
+        storedCoreRecord.actorId !== intent.actor_id ||
+        storedCoreRecord.journeyId !== intent.core_journey_id ||
+        storedCoreRecord.taskId !== intent.core_task_id ||
+        storedCoreRecord.status !== 'ACTIVE' || storedCoreRecord.version !== 1 ||
+        storedCoreRecord.createdAt !== intent.core_created_at ||
+        storedCoreRecord.updatedAt !== intent.core_updated_at) {
+      return {ok:false,code:'CROSS_DB_CORE_RECORD_CORRUPT'};
     }
     const recordHash = await hash(intent.core_record_json);
     const receiptHash = await hash(JSON.stringify({
