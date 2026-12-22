@@ -269,3 +269,43 @@ test('sender lease loss after approval consumption can safely resume exact appro
   assert.equal(replay.outcome, 'VERIFIED_SUCCESS');
   assert.equal(service.executes, 1);
 });
+
+
+test('task execution claim is durably acknowledged before the provider call', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const prepared = await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-before-provider',
+    approvalId: 'approval-before-provider', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  let claimed = false;
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1',
+    taskId: 'task-before-provider', executionId: prepared.execution.id,
+    approvalId: 'approval-before-provider', now: 200,
+    onExecutionClaim: async () => { claimed = true; return { ok: true }; }
+  });
+  assert.equal(result.outcome, 'VERIFIED_SUCCESS');
+  assert.equal(claimed, true);
+  assert.equal(service.executes, 1);
+});
+
+test('provider execution is blocked when durable task claim fails', async () => {
+  const service = executionService();
+  const approvalStore = memoryApprovalStore();
+  const prepared = await prepareCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1', taskId: 'task-claim-fail',
+    approvalId: 'approval-claim-fail', expiresAt: 500, provider: 'google-workspace',
+    domain: 'email', action: 'send', input: {}, now: 100
+  });
+  const result = await executeCoreAction({
+    executionService: service, approvalStore, actorId: 'wa:1',
+    taskId: 'task-claim-fail', executionId: prepared.execution.id,
+    approvalId: 'approval-claim-fail', now: 200,
+    onExecutionClaim: async () => ({ ok: false, code: 'TASK_STORE_UNAVAILABLE' })
+  });
+  assert.equal(result.code, 'TASK_STORE_UNAVAILABLE');
+  assert.equal(result.retryAllowed, false);
+  assert.equal(service.executes, 0);
+});
