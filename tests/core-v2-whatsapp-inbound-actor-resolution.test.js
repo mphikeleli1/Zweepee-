@@ -26,7 +26,7 @@ function fakeDb(event, linkedActor = null, metaProof = null) {
 }
 
 test('a signed Meta inbound event resolves to its canonical phone actor', async () => {
-  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1 });
+  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, updated_at: 1700000000000 });
   const store = createD1WhatsAppActorLinkStore(db);
   const result = await store.resolveActorForInbound({
     provider: 'META_WEBHOOK',
@@ -39,6 +39,12 @@ test('a signed Meta inbound event resolves to its canonical phone actor', async 
   assert.equal(result.actorId, '27820000000');
   assert.equal(result.canonicalPhoneActor, true);
   assert.equal(result.linked, false);
+  assert.equal(result.verified, true);
+  assert.equal(result.identityVersion, '1700000000000');
+  assert.equal(result.verified, true);
+  assert.equal(result.channel, 'WHATSAPP');
+  assert.equal(result.identityVersion, '1700000000000');
+  assert.equal(result.address, '27820000000@c.us');
   assert.equal(db.calls.length, 1);
 });
 
