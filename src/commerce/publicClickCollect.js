@@ -338,7 +338,7 @@ const verifiedBranch = (branch, evidence, fallbackEvidenceId = '', expectedHost 
   const evidenceId = String(branch?.evidenceId || fallbackEvidenceId || '').trim();
   let evidenceUrl;
   try { evidenceUrl = new URL(String(evidence?.finalUrl || '')); } catch { return null; }
-  const host = String(expectedHost || '').toLowerCase().replace(/\\.$/, '');
+  const host = String(expectedHost || '').toLowerCase().replace(/\.$/, '');
   if (!name || name.length > 160 || !address || address.length > 240 ||
       evidence?.branchVerified !== true || !isPublicHttps(evidenceUrl.toString()) ||
       !isRegistrablePublicHostname(evidenceUrl.hostname) ||
@@ -482,7 +482,8 @@ export class AnyPublicBusinessAdapter {
         area: String(area || '').trim()
       });
       const branch = verifiedBranch(result?.branch, result?.evidence,
-        'browser-run-branch:' + candidateUrl.hostname.toLowerCase() + ':' + String(result?.checkedAt || Date.now()));
+        'browser-run-branch:' + candidateUrl.hostname.toLowerCase() + ':' + String(result?.checkedAt || Date.now()),
+        candidateUrl.hostname.toLowerCase());
       const requestedBusiness = String(query || '').trim();
       const observedBusiness = String(result?.evidence?.businessName || '').trim();
       if (!result?.ok || !result.evidence?.collectionVisible ||
