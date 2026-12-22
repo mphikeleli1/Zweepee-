@@ -229,24 +229,80 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       item.readOnly === true && item.requiresApproval === false);
     if (providerId) candidates = candidates.filter((item) => item.providerId === providerId);
     if (toolId) candidates = candidates.filter((item) => item.toolId === toolId);
-    if (candidates.length !== 1) {
-      return { ok: false, code: candidates.length
-        ? 'PROFESSIONAL_RESEARCH_PROVIDER_SELECTION_REQUIRED'
-        : 'PROFESSIONAL_RESEARCH_PROVIDER_NOT_CONNECTED' };
+    if (!candidates.length) {
+      return { ok: false, code: 'PROFESSIONAL_RESEARCH_PROVIDER_NOT_CONNECTED',
+        sourceStatuses: discovery.connections || [] };
     }
-    const selected = candidates[0];
-    const invoked = await professionalToolRegistry.run({
-      actorId, providerId: selected.providerId, toolId: selected.toolId,
-      input: { query, jurisdiction, topic, limit }
-    });
-    if (!invoked.ok) return invoked;
-    if (!invoked.result || !Array.isArray(invoked.result.results)) {
-      return { ok: false, code: 'PROFESSIONAL_RESEARCH_PROVIDER_RESULT_INVALID' };
+
+    // Research is federated across every eligible connected read-only source.
+    // A failed source must not erase successful results from other sources.
+    const outcomes = await Promise.allSettled(candidates.map(async (selected) => {
+      const invoked = await professionalToolRegistry.run({
+        actorId, providerId: selected.providerId, toolId: selected.toolId,
+        input: { query, jurisdiction, topic, limit }
+      });
+      if (!invoked.ok) return { ok: false, providerId: selected.providerId,
+        toolId: selected.toolId, code: invoked.code || 'PROVIDER_SEARCH_FAILED' };
+      if (!invoked.result || !Array.isArray(invoked.result.results)) {
+        return { ok: false, providerId: selected.providerId,
+          toolId: selected.toolId, code: 'PROFESSIONAL_RESEARCH_PROVIDER_RESULT_INVALID' };
+      }
+      return { ok: true, providerId: selected.providerId, toolId: selected.toolId,
+        providerReceipt: invoked.providerReceipt || null, results: invoked.result.results };
+    }));
+
+    const sourceStatuses = [];
+    const collected = [];
+    for (let index = 0; index < outcomes.length; index += 1) {
+      const outcome = outcomes[index];
+      const selected = candidates[index];
+      const value = outcome.status === 'fulfilled' ? outcome.value : {
+        ok: false, providerId: selected.providerId, toolId: selected.toolId,
+        code: 'PROFESSIONAL_RESEARCH_PROVIDER_EXECUTION_FAILED'
+      };
+      sourceStatuses.push({ providerId: selected.providerId, toolId: selected.toolId,
+        status: value.ok ? 'SEARCH_COMPLETED' : 'SEARCH_FAILED',
+        ...(value.code ? { code: value.code } : {}),
+        resultCount: value.ok ? value.results.length : 0 });
+      if (!value.ok) continue;
+      for (const item of value.results) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        collected.push({ ...item, sourceProviderId: selected.providerId,
+          sourceToolId: selected.toolId });
+      }
+    }
+
+    // Deduplicate repeated URLs while retaining every source that returned them.
+    const unique = [];
+    const byIdentity = new Map();
+    for (const item of collected) {
+      const identity = typeof item.url === 'string' && item.url.trim()
+        ? item.url.trim().toLowerCase().replace(/#.*$/, '')
+        : [String(item.title || '').trim().toLowerCase(),
+          String(item.publisher || '').trim().toLowerCase()].join('|');
+      if (!identity || identity === '|') continue;
+      const existing = byIdentity.get(identity);
+      if (existing) {
+        if (!existing.sourceProviderIds.includes(item.sourceProviderId)) {
+          existing.sourceProviderIds.push(item.sourceProviderId);
+        }
+        if (!existing.sourceToolIds.includes(item.sourceToolId)) {
+          existing.sourceToolIds.push(item.sourceToolId);
+        }
+        continue;
+      }
+      const merged = { ...item, sourceProviderIds: [item.sourceProviderId],
+        sourceToolIds: [item.sourceToolId] };
+      byIdentity.set(identity, merged);
+      unique.push(merged);
     }
     return {
-      ok: true, providerId: selected.providerId, toolId: selected.toolId,
-      results: invoked.result.results.slice(0, limit),
-      providerReceipt: invoked.providerReceipt || null
+      ok: true, results: unique.slice(0, limit),
+      sourceStatuses, searchedSourceCount: sourceStatuses.filter((item) =>
+        item.status === 'SEARCH_COMPLETED').length,
+      failedSourceCount: sourceStatuses.filter((item) =>
+        item.status === 'SEARCH_FAILED').length,
+      externalSearchPerformed: sourceStatuses.some((item) => item.status === 'SEARCH_COMPLETED')
     };
   };
   const searchTradesSuppliers = async ({ actorId, query, location, currency = 'ZAR', limit = 12,
