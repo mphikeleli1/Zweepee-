@@ -112,6 +112,14 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
       .bind(intentId).first();
     if (!intent) return {ok:false,code:'CROSS_DB_INTENT_NOT_FOUND'};
     if (intent.status === 'RECOVERY_REQUIRED') return {ok:false,code:'CROSS_DB_RECOVERY_REQUIRED'};
+    const source = await workerDb.prepare(`SELECT 1 AS ok FROM mrai_journey_state
+      WHERE phone_number=? AND journey_owner='TRANSFER_PENDING' AND updated_at=? AND state_json=? LIMIT 1`)
+      .bind(intent.phone_number,intent.source_version,intent.source_payload).first();
+    const event = await workerDb.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
+      WHERE provider=? AND message_id=? AND processing_token=? AND identity_verified=1
+        AND status IN ('PROCESSING','RECOVERY_REQUIRED') LIMIT 1`)
+      .bind(intent.provider,intent.message_id,intent.processing_token).first();
+    if (!source || !event) return {ok:false,code:'CROSS_DB_SOURCE_OR_EVENT_NOT_RECOVERABLE',retrySafe:true};
     if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '')) {
       return {ok:false,code:'CROSS_DB_INTENT_CORRUPT'};
     }
@@ -193,7 +201,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, assertWrit
         guard(workerDb),
         workerDb.prepare(`UPDATE whatsapp_inbound_events
           SET core_actor_id=?,core_message_hash=?,core_updated_at=?
-          WHERE provider=? AND message_id=? AND status='PROCESSING'
+          WHERE provider=? AND message_id=? AND status IN ('PROCESSING','RECOVERY_REQUIRED')
             AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?)
             AND (core_actor_id IS NULL OR core_actor_id=?)
             AND (core_message_hash IS NULL OR core_message_hash=?)
