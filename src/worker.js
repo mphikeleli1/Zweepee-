@@ -1514,7 +1514,7 @@ const worker = {
               await transportAdapter.sendMessage(sender, { text: (purpose === 'SETUP'
                 ? 'Before I can save your private document, set a six-digit Vault PIN on this secure page.'
                 : 'Before I can save your private document, unlock your Vault on this secure page.') +
-                '\n' + link.toString() + '\\nThen send the document again.' });
+                '\n' + link.toString() + '\nThen send the document again.' });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'vault-upload-requires-pin', purpose }), { headers: { 'Content-Type': 'application/json' } });
             }
             const vaultStore = createEncryptedVaultStore({
