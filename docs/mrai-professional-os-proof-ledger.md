@@ -170,3 +170,12 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Client and mandate references are now derived from the stable professional workstream ID rather than the individual inbound command ID, so a repeated intake request can detect and reuse the same records.
 - Client intake is limited to a minimal label/reference and draft mandate. It does not collect identity documents, sensitive client details, or imply consent. Consent remains NOT_RECORDED unless explicitly supplied.
 - Added a WhatsApp response test for draft mandate and consent boundaries. Test authored, not run.
+
+
+## Implementation slice: work-to-income intelligence
+
+- Growth intelligence now surfaces explicitly recorded billable time that has no invoice draft linked to the same client and engagement, including an estimate only when duration, hourly rate and currency were all recorded.
+- It also surfaces unissued invoice drafts awaiting review and user-reported payments awaiting reconciliation.
+- The operating dashboard exposes potentially unbilled billable activities, invoice-draft count and unreconciled payment count.
+- No invoice is issued, no payment is reconciled, no client is contacted and no profit/cash position is claimed. Profitability remains NOT_ASSESSED until complete, verified cost and revenue data is connected.
+- Added test coverage for unbilled time and invoice-draft signals; tests authored, not run.
