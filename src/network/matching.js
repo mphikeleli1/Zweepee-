@@ -61,8 +61,13 @@ export class AgentMatchingEngine {
       category
     });
 
+    const inventoryConfigured = Array.isArray(this.discovery?.registry) &&
+      this.discovery.registry.some((agent) => agent && (!agent.status || agent.status === 'ACTIVE'));
+
     return {
       vertical: 'COMMERCE',
+      status: standardMatches.length ? 'MATCHES_FOUND' :
+        inventoryConfigured ? 'NO_MATCHES' : 'NO_CONNECTED_INVENTORY',
       matched: standardMatches
     };
   }
