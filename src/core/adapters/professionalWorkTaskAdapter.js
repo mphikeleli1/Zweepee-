@@ -1682,7 +1682,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         }, now
       });
       if (!linked.ok) {
-        const rollback = await professionalVaultStore.delete(actorId, stored.item.itemId).catch(() => ({ ok: false }));
+        const rollback = await professionalVaultStore.delete(authorization.vaultOwnerId, stored.item.itemId).catch(() => ({ ok: false }));
         return fail('PROFESSIONAL_VAULT_UPLOAD_LINK_FAILED', {
           vaultItemId: stored.item.itemId, rollbackCompleted: rollback?.ok === true,
           orphanedVaultItemPossible: rollback?.ok !== true
