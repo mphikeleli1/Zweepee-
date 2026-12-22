@@ -193,16 +193,23 @@ export function createCoreMediaCustodyAdapter({
     }
     const mediaRef = clean(content.mediaRef, MAX_MEDIA_REF);
     if (!mediaRef) return fail('MEDIA_CUSTODY_REFERENCE_INVALID');
-    const purpose = await resolvePurpose({ actorId, envelope });
+    let purpose;
+    try { purpose = await resolvePurpose({ actorId, envelope }); }
+    catch (_) { return fail('MEDIA_CUSTODY_WORKFLOW_PURPOSE_UNAVAILABLE'); }
     if (!purpose?.ok || !clean(purpose.purpose, 96) ||
         !CATEGORIES.has(String(purpose.category || '').toUpperCase())) {
       return fail('MEDIA_CUSTODY_WORKFLOW_PURPOSE_REQUIRED');
     }
 
-    const consent = await authorizeConsent({
-      actorId, provider, eventId, purpose: purpose.purpose,
-      workflowRef: clean(purpose.workflowRef, 180) || null
-    });
+    let consent;
+    try {
+      consent = await authorizeConsent({
+        actorId, provider, eventId, purpose: purpose.purpose,
+        workflowRef: clean(purpose.workflowRef, 180) || null
+      });
+    } catch (_) {
+      return fail('MEDIA_CUSTODY_CONSENT_CHECK_UNAVAILABLE');
+    }
     if (!consent?.ok || !clean(consent.consentId, 180)) {
       return fail('MEDIA_CUSTODY_EXPLICIT_CONSENT_REQUIRED');
     }
