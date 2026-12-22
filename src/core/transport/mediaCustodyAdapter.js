@@ -33,18 +33,29 @@ export function createVaultMediaCustodyStore({ vaultStore, encryptionSecret } = 
     async putOnce(input = {}) {
       const key = await sourceEventKey(input.provider, input.eventId, encryptionSecret);
       const description = 'Inbound media purpose: ' + String(input.purpose || '').slice(0, 96);
+      const custody = {
+        purpose: String(input.purpose || '').slice(0, 96),
+        consentId: String(input.consentId || '').slice(0, 180),
+        workflowRef: input.workflowRef || null,
+        provider: input.provider
+      };
       const saved = await vaultStore.put(input.actorId, {
         category: input.category,
         fileName: input.fileName,
         contentType: input.contentType,
         bytes: input.bytes,
         description,
+        custody,
         sourceEventKey: key
       });
       if (!saved?.ok || !saved.item) return saved || { ok: false, code: 'VAULT_MEDIA_WRITE_FAILED' };
       if (saved.item.category !== input.category || saved.item.contentType !== input.contentType ||
           saved.item.fileName !== input.fileName || saved.item.description !== description ||
-          saved.item.size !== input.bytes?.byteLength) {
+          saved.item.size !== input.bytes?.byteLength ||
+          saved.item.custody?.purpose !== custody.purpose ||
+          saved.item.custody?.consentId !== custody.consentId ||
+          saved.item.custody?.workflowRef !== custody.workflowRef ||
+          saved.item.custody?.provider !== custody.provider) {
         return { ok: false, code: 'MEDIA_CUSTODY_SOURCE_EVENT_CONFLICT' };
       }
       return {
