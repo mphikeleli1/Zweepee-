@@ -196,7 +196,97 @@ export function createPublicClickCollectTaskAdapter({
     } catch (_) { return fail('MERCHANT_DISCOVERY_PENDING', { retrySafe: true }); }
   }
 
+  async function prepareOrder({ actorId, taskId, basket, orderId, idempotencyKey, now = Date.now() } = {}) {
+    if (!universalMerchantOrders || typeof universalMerchantOrders.createPreparedOrder !== 'function') {
+      return fail('UNIVERSAL_MERCHANT_ORDER_STORE_UNAVAILABLE');
+    }
+    if (typeof actorId !== 'string' || !actorId.trim() || typeof taskId !== 'string' || !taskId.trim() ||
+        !Array.isArray(basket) || basket.length < 1 || basket.length > 100) {
+      return fail('MERCHANT_ORDER_SELECTION_INVALID');
+    }
+    const found = await getTask(taskStore, actorId, taskId);
+    if (!found.ok) return found;
+    const task = found.task;
+    const prepared = task.preparedActionRef;
+    if (task.status !== 'PREPARED' || prepared?.kind !== 'VERIFIED_PUBLIC_CLICK_COLLECT_CHANNEL' ||
+        !prepared.discovery?.businessVerified || prepared.discovery.fulfilment !== 'CLICK_AND_COLLECT') {
+      return fail('VERIFIED_MERCHANT_PREPARATION_REQUIRED');
+    }
+    const discoveryRecord = prepared.discovery;
+    const delivery = discoveryRecord.delivery;
+    const quote = delivery?.courier;
+    if (!quote || quote.isLive !== true || !quote.providerId || !quote.providerQuoteId ||
+        !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(Date.parse(quote.expiresAt)) ||
+        Date.parse(quote.expiresAt) <= now) return fail('LIVE_COURIER_QUOTE_EXPIRED_OR_INVALID', { retrySafe: true });
+    if (!discoveryRecord.collectionAddress || !delivery.deliveryAddress) {
+      return fail('VERIFIED_COLLECTION_AND_DELIVERY_ADDRESSES_REQUIRED');
+    }
+    const catalogue = Array.isArray(discoveryRecord.catalogue) ? discoveryRecord.catalogue : [];
+    const normalisedBasket = [];
+    for (const selection of basket) {
+      const itemId = String(selection?.itemId || '').trim();
+      const quantity = selection?.quantity;
+      if (!itemId || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99) {
+        return fail('MERCHANT_ORDER_SELECTION_INVALID');
+      }
+      const match = catalogue.find((entry) => String(entry?.id || entry?.itemId || '') === itemId);
+      if (!match || match.available === false || match.priceStatus === 'STALE' ||
+          !Number.isSafeInteger(match.priceCents) || match.priceCents <= 0) {
+        return fail('MERCHANT_ITEM_NOT_CURRENTLY_VERIFIED', { itemId });
+      }
+      const lineTotalCents = match.priceCents * quantity;
+      if (!Number.isSafeInteger(lineTotalCents)) return fail('MERCHANT_ORDER_AMOUNT_INVALID');
+      normalisedBasket.push({
+        itemId, name: String(match.name || match.itemName || '').trim().slice(0, 160),
+        quantity, unitPriceCents: match.priceCents, lineTotalCents
+      });
+    }
+    if (normalisedBasket.some((item) => !item.name)) return fail('MERCHANT_ITEM_IDENTITY_INVALID');
+    const goodsSubtotalCents = normalisedBasket.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0) return fail('MERCHANT_ORDER_AMOUNT_INVALID');
+    // Generic retail pricing does not inherit the food-only margin schedule.
+    // Until a universal fee policy is configured, the customer pays only the
+    // verified goods subtotal plus the live courier quote.
+    const platformMarginCents = 0;
+    const courierAmountCents = quote.rawQuoteCents;
+    const customerTotalCents = goodsSubtotalCents + courierAmountCents;
+    if (!Number.isSafeInteger(customerTotalCents) || customerTotalCents <= 0) return fail('MERCHANT_ORDER_AMOUNT_INVALID');
+    const generatedOrderId = orderId || ('morder-' + crypto.randomUUID());
+    const generatedIdempotencyKey = idempotencyKey || ('merchant-order-' + crypto.randomUUID());
+    const payload = {
+      actorId, taskId, merchantId: discoveryRecord.businessId || null,
+      merchantName: String(discoveryRecord.businessName || '').trim(),
+      merchantCategory: String(discoveryRecord.category || 'General Retail').trim(),
+      branchId: discoveryRecord.branch?.id || null,
+      branchName: discoveryRecord.branch?.name || null,
+      collectionAddress: discoveryRecord.collectionAddress,
+      deliveryAddress: delivery.deliveryAddress,
+      fulfilmentMethod: 'CLICK_AND_COLLECT',
+      basket: normalisedBasket, goodsSubtotalCents,
+      courierProviderId: quote.providerId, courierQuoteId: quote.providerQuoteId,
+      courierAmountCents, courierQuoteExpiresAt: Date.parse(quote.expiresAt),
+      platformMarginCents, customerTotalCents, currency: 'ZAR'
+    };
+    let payloadHash;
+    try {
+      const canonical = JSON.stringify(payload, Object.keys(payload).sort());
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+      payloadHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    } catch (_) { return fail('MERCHANT_ORDER_HASH_FAILED'); }
+    const created = await universalMerchantOrders.createPreparedOrder({
+      ...payload, orderId: generatedOrderId, idempotencyKey: generatedIdempotencyKey, payloadHash
+    }, now);
+    if (!created.ok) return created;
+    return {
+      ok: true, outcome: 'UNIVERSAL_MERCHANT_ORDER_PREPARED',
+      order: created.order, replay: created.replay === true,
+      approvalRequired: true, paymentStatus: 'NOT_STARTED',
+      merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
+    };
+  }
+
   return Object.freeze({
+    prepareOrder,
     capabilityId,
     capabilityIds: Object.freeze(['commerce.food', 'commerce.retail']),
     supportedIntents: Object.freeze([...supportedIntents]),
