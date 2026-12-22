@@ -105,6 +105,7 @@ function safeJourneyContext(activeJourney) {
 
 function safeProfessionalWorkContext(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const source = value.ok === true && value.context && typeof value.context === 'object' ? value.context : value;
   const allowed = [
     'profession', 'specialisation', 'professionalDomain', 'professionalDomainStatus',
     'professionalWorkspaceStatus', 'professionalSpecialistStatus', 'taskContext',
@@ -115,7 +116,7 @@ function safeProfessionalWorkContext(value) {
   ];
   const safe = {};
   for (const key of allowed) {
-    if (value[key] !== undefined) safe[key] = value[key];
+    if (source[key] !== undefined) safe[key] = source[key];
   }
   const serialized = JSON.stringify(safe);
   if (serialized.length <= 14000) return safe;
