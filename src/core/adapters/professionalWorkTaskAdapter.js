@@ -194,6 +194,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 columns: entity('columns'),
                 rows: entity('rows')
               };
+            } else if (toolId === 'professional.document_assemble') {
+              toolInput = {
+                title: entity('title'),
+                documentType: entity('document_type') || 'PROFESSIONAL_DOCUMENT',
+                sections: entity('sections')
+              };
             } else {
               return fail('PROFESSIONAL_TOOL_NOT_FOUND');
             }
@@ -202,24 +208,52 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             }
             const toolResult = nativeTools.run({ toolId, input: toolInput });
             if (!toolResult.ok) return toolResult;
-            commandResult = await appendRegister({
-              actorId, taskId: input.taskId, expectedVersion: input.expectedVersion,
-              register: 'toolRuns',
-              entry: {
-                toolRunId: makeId('toolrun'), toolId,
-                toolVersion: toolResult.toolVersion, input: toolInput,
-                result: toolResult.result ?? Object.fromEntries(
-                  Object.entries(toolResult).filter(([key]) =>
-                    !['ok', 'toolId', 'toolVersion', 'provenance', 'professionalSignOff'].includes(key))
-                ),
-                dimension: toolResult.dimension || null,
-                provenance: toolResult.provenance,
-                status: 'COMPLETED', professionalSignOff: false
-              }, now
-            });
-            if (commandResult.ok) {
-              commandResult.outcome = 'PROFESSIONAL_NATIVE_TOOL_COMPLETED';
-              commandResult.toolResult = toolResult;
+            if (toolId === 'professional.document_assemble') {
+              const saved = await this.saveWorkProduct({
+                ...input,
+                productId: makeId('document'),
+                sourceCommandTaskId: task.taskId,
+                title: toolResult.title,
+                type: toolResult.documentType,
+                content: toolResult.content,
+                requestContext: []
+              });
+              if (!saved.ok) return saved;
+              const logged = await appendRegister({
+                actorId, taskId: input.taskId, expectedVersion: saved.task.version,
+                register: 'toolRuns',
+                entry: {
+                  toolRunId: makeId('toolrun'), toolId,
+                  toolVersion: toolResult.toolVersion, input: toolInput,
+                  result: { title: toolResult.title, sectionCount: toolResult.sectionCount,
+                    characterCount: toolResult.characterCount, productId: saved.product?.productId || null },
+                  provenance: toolResult.provenance, status: 'COMPLETED',
+                  professionalSignOff: false
+                }, now
+              });
+              commandResult = logged.ok
+                ? { ...saved, task: logged.task, toolResult, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED' }
+                : logged;
+            } else {
+              commandResult = await appendRegister({
+                actorId, taskId: input.taskId, expectedVersion: input.expectedVersion,
+                register: 'toolRuns',
+                entry: {
+                  toolRunId: makeId('toolrun'), toolId,
+                  toolVersion: toolResult.toolVersion, input: toolInput,
+                  result: toolResult.result ?? Object.fromEntries(
+                    Object.entries(toolResult).filter(([key]) =>
+                      !['ok', 'toolId', 'toolVersion', 'provenance', 'professionalSignOff'].includes(key))
+                  ),
+                  dimension: toolResult.dimension || null,
+                  provenance: toolResult.provenance,
+                  status: 'COMPLETED', professionalSignOff: false
+                }, now
+              });
+              if (commandResult.ok) {
+                commandResult.outcome = 'PROFESSIONAL_NATIVE_TOOL_COMPLETED';
+                commandResult.toolResult = toolResult;
+              }
             }
             break;
           }
