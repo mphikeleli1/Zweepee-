@@ -235,17 +235,35 @@ export class CloudflareBrowserRunBridge {
         }
         const blocks = await page.locator('script[type="application/ld+json"]').allTextContents().catch(() => []);
         const nodes = [];
+        const locations = [];
         const walk = value => {
           if (!value || typeof value !== 'object') return;
           if (Array.isArray(value)) { for (const item of value) walk(item); return; }
           const type = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
           if (type.some(item => ['Product', 'MenuItem'].includes(String(item)))) nodes.push(value);
+          if (type.some(item => ['LocalBusiness','Store','Pharmacy','Restaurant','GroceryStore','HardwareStore','ElectronicsStore','ClothingStore','Florist','PetStore','DepartmentStore'].includes(String(item)))) locations.push(value);
           if (value['@graph']) walk(value['@graph']);
           if (value.itemListElement) walk(value.itemListElement);
         };
         for (const block of blocks.slice(0, 30)) {
           try { walk(JSON.parse(block)); } catch {}
         }
+        const normaliseAddress = address => {
+          if (typeof address === 'string') return address.trim();
+          if (!address || typeof address !== 'object') return '';
+          return [address.streetAddress,address.addressLocality,address.addressRegion,address.postalCode,address.addressCountry]
+            .filter(part => typeof part === 'string' && part.trim()).join(', ');
+        };
+        const branchRecords = locations.map(location => ({
+          name: String(location.name || '').trim(),
+          address: normaliseAddress(location.address),
+          id: String(location.branchCode || location.identifier || location['@id'] || '').trim()
+        })).filter(location => location.name && location.address);
+        const matchedBranch = branchRecords.find(location =>
+          location.address.toLowerCase().includes(expectedArea) ||
+          (location.name.toLowerCase().includes(expectedArea) && pageText.includes(expectedArea))
+        );
+        if (!matchedBranch) return { ok: false, code: 'EXACT_BRANCH_ADDRESS_NOT_VERIFIED' };
         const items = [];
         const seen = new Set();
         for (const node of nodes) {
@@ -264,8 +282,11 @@ export class CloudflareBrowserRunBridge {
           if (items.length >= 500) break;
         }
         return { ok: true, currency: 'ZAR', checkedAt: Date.now(), items,
+          branchVerified: true,
+          branch: { id: matchedBranch.id || null, name: matchedBranch.name, address: matchedBranch.address },
           evidence: { finalUrl: page.url(), title: title.slice(0, 180), collectionVisible: true,
-            branch: __BRANCH__.slice(0, 120) } };
+            branchVerified: true, branchName: matchedBranch.name.slice(0, 120),
+            branchAddress: matchedBranch.address.slice(0, 240), branchEvidenceType: 'PUBLIC_JSON_LD_LOCAL_BUSINESS' } };
       }`;
       const result = await this.run(script, {
         url: url.toString(), host, brand: String(businessName || ''), branch: String(branch || ''), area: String(area || '')
