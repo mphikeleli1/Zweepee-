@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -531,6 +531,48 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
               '\nThis is a price-only comparison within each currency. It does not establish best value. Check specifications, VAT, delivery, warranty and validity. No supplier has been selected and no order has been placed.';
             preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_COMPARISON', jobId, rfqId,
               quotationCount: quotations.length, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT') {
+            if (!professionalWork || typeof professionalWork.recordProcurement !== 'function') return fail('TRADES_PROFESSIONAL_PROCUREMENT_NOT_CONFIGURED');
+            const rfqId = readEntity(task, ['rfq_reference', 'procurement_id', 'rfq_id']);
+            const quotationId = readEntity(task, ['quotation_reference', 'quotation_id', 'procurement_record_id']);
+            if (!rfqId || !quotationId) return { ok: false, code: 'TRADES_SUPPLIER_RFQ_PO_REFERENCES_REQUIRED',
+              message: 'Give the exact RFQ reference and the exact saved supplier quotation record reference. No purchase-order draft has been created.' };
+            const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
+              ? work.task.preparedActionRef.procurementRecords.filter((item) =>
+                  item.procurementId === rfqId && item.relatedReference === jobId && item.scopeReference === scopeReference)
+              : [];
+            const requisition = records.find((item) => item.procurementType === 'REQUISITION' && item.recordId === rfqId);
+            const quotation = records.find((item) => item.procurementType === 'QUOTATION' &&
+              item.recordId === quotationId && item.status === 'RECEIVED');
+            if (!requisition || !quotation || !quotation.supplier || !Number.isFinite(quotation.amount) ||
+                !/^[A-Z]{3}$/.test(String(quotation.currency || '').toUpperCase())) {
+              return fail('TRADES_SUPPLIER_RFQ_SELECTED_QUOTATION_NOT_FOUND_OR_INCOMPLETE');
+            }
+            const existingDraft = records.find((item) => item.procurementType === 'PURCHASE_ORDER_DRAFT' &&
+              typeof item.notes === 'string' && item.notes.includes('selectedQuotationRecordId=' + quotationId));
+            if (existingDraft) return { ok: true, outcome: 'TRADES_SUPPLIER_RFQ_PO_DRAFT_ALREADY_EXISTS',
+              rfqId, quotationId, purchaseOrderDraft: existingDraft, replay: true,
+              externalActionsPerformed: false };
+            const poDraftId = 'trades-po-draft-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const savedDraft = await professionalWork.recordProcurement({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId: poDraftId, procurementId: rfqId, procurementType: 'PURCHASE_ORDER_DRAFT',
+              title: quotation.title, description: quotation.description || null,
+              supplier: quotation.supplier, amount: quotation.amount, currency: quotation.currency,
+              quantity: quotation.quantity, unit: quotation.unit || null,
+              scopeReference, relatedReference: jobId, status: 'DRAFT',
+              notes: 'Provider-selected quotation for internal draft only. selectedQuotationRecordId=' + quotationId +
+                '. Not approved, not issued, not sent to supplier. Supplier quotation is provider-reported and not independently verified.'
+            });
+            if (!savedDraft.ok) return savedDraft;
+            result = { ok: true, rfqId, quotationId, purchaseOrderDraft: savedDraft.entry,
+              workstreamTaskId: work.task.taskId, jobId, privateToProvider: true,
+              externalActionsPerformed: false };
+            message = 'Internal purchase-order draft ' + poDraftId + ' prepared from supplier quotation ' +
+              quotationId + ' (' + quotation.supplier + ', ' + quotation.currency + ' ' + quotation.amount +
+              '). It is not approved, issued or sent. Confirm the supplier quotation, scope, VAT, delivery, warranty and terms before any authorised purchase.';
+            preparedActionRef = { kind: 'TRADES_SUPPLIER_RFQ_PO_DRAFT', jobId, rfqId, quotationId,
+              purchaseOrderDraftId: poDraftId, workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_PROCUREMENT_STATUS') {
             const records = Array.isArray(work.task.preparedActionRef.procurementRecords)
  Array.isArray(work.task.preparedActionRef.procurementRecords)
