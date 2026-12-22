@@ -29,7 +29,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/employment/professionalCareer.js', 'src/employment/readinessPack.js', 'src/employment/leverApplicationAdapter.js', 'src/employment/leverCredentials.js', 'src/commerce/saSubmissionChannels.js', 'src/commerce/submissionPartnerAdapter.js', 'src/core/adapters/applicationPackJourney.js'],
     ['tests/employment-professional-career.test.js', 'tests/core-v2-application-pack-journey.test.js', 'tests/lever-application-adapter.test.js', 'tests/submission-channels.test.js', 'tests/submission-partner-adapter.test.js']),
   entry('education.profile_and_application_domain', 'Separate guardian, learner and tertiary-student profiles with an application lifecycle contract', ['EDUCATION_APPLICATION'],
-    ['src/education/domain.js', 'src/education/d1EducationStore.js'],
+    ['src/education/domain.js', 'src/education/d1EducationStore.js', 'migrations-education/0001_secure_education_records.sql', 'src/core/runtime.js'],
     ['tests/education-domain.test.js', 'tests/education-d1-store.test.js'],
     'ACTION_SPECIFIC_WHEN_WRITING', 'PHASE_1_OR_LATER'),
   entry('food.restaurant_discovery', 'Restaurant discovery and intent handling', ['FOOD_GROCERY_ORDER'],
