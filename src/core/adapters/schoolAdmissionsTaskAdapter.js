@@ -18,6 +18,7 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const clean = (value, max = 160) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const normalize = (value) => clean(value, 240).toLowerCase().replace(/\s+/g, ' ');
 const QUESTION_STEPS = Object.freeze([
+  { key: 'learnerLabel', question: 'To keep children separate without collecting a child’s name here, give this learner a simple label such as Child 1 or Child 2. Reuse the same label for this learner in future.' },
   { key: 'province', question: 'Which province must the public school be in? Reply with the province name.' },
   { key: 'academicYear', question: 'Which school year are you applying for? Enter the year, for example 2027.' },
   { key: 'grade', question: 'Which grade does the learner need: Grade R or Grade 1–12? Enter the grade only.' },
@@ -89,7 +90,11 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
       return fail('GUARDIAN_AUTHORITY_CONFIRMATION_REQUIRED');
     }
 
-    const learnerProfileId = 'school-learner-' + task.taskId;
+    const learnerLabel = clean(data.answers.learnerLabel, 48);
+    if (!learnerLabel || !/^[a-zA-Z0-9 -]+$/.test(learnerLabel)) return fail('SCHOOL_ADMISSIONS_LEARNER_LABEL_INVALID');
+    const learnerSlug = learnerLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36);
+    if (!learnerSlug) return fail('SCHOOL_ADMISSIONS_LEARNER_LABEL_INVALID');
+    const learnerProfileId = 'school-learner-' + learnerSlug;
     const guardianProfileId = 'school-guardian-' + actorId.slice(-32);
     const existingGuardian = await educationStore.getProfile(actorId, guardianProfileId);
     if (!existingGuardian) {
@@ -105,11 +110,13 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
     if (!existingLearner) {
       const learner = await educationStore.createProfile(actorId, {
         profileId: learnerProfileId, profileType: 'LEARNER',
-        displayName: 'Learner profile ' + year + ' Grade ' + grade,
+        displayName: learnerLabel,
         guardianProfileId, guardianAuthorityConfirmed: true,
         guardianConsentAt: timestamp, createdAt: timestamp
       });
       if (!learner.ok) return learner;
+    } else if (existingLearner.profileType !== 'LEARNER' || existingLearner.guardianProfileId !== guardianProfileId) {
+      return fail('SCHOOL_ADMISSIONS_LEARNER_PROFILE_CONFLICT');
     }
     const applicationId = 'school-application-' + task.taskId;
     let application = await educationStore.getApplication(actorId, applicationId);
