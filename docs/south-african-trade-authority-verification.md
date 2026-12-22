@@ -44,7 +44,7 @@ Verification results are time-limited. Core stores the validity deadline and pub
 
 A successful review now records the external verifier ID, whether the route was a statutory authority or contracted partner, the authority/partner reference and the check timestamp on the provider profile and append-only review audit. Provider status and customer shortlist records can expose the verification route without presenting a partner check as statutory registration. Existing verification evidence remains attributed to the external issuer/partner; mrAI stores the result and expiry but does not certify the provider.
 
-Migration `0020_core_trades_verification_provenance.sql` adds these audit fields. It is source-only and has not been applied.
+Migration `0020_core_trades_verification_provenance.sql` adds the verifier and route audit fields; migration `0022_core_trades_verified_scopes.sql` stores exact verified scopes. Both are source-only and have not been applied.
 
 ## What is not connected yet
 
@@ -66,7 +66,7 @@ A configured authority connector must not return a positive result merely becaus
 - `checkedAt`: a valid timestamp no later than the current time
 - `validUntil`: a future expiry/recheck deadline
 - `authorityId`, `attestationId`, `authorityReference`, and evidence references
-- The connector must preserve the exact issuer-confirmed scope in `verifiedScopes` where the source provides it.
+- The connector must return a non-empty `verifiedScopes` list containing the exact trade or specialisation being advertised. The provider is not discoverable for a scope that the external verifier did not explicitly confirm.
 
 The runtime rejects missing issuer confirmation, scope mismatch, stale checks, missing authority references, expired results, actor mismatch, or profile-version mismatch. For non-statutory trade categories, the contracted verification partner must return its own partner ID, attestation, evidence references, scope match and expiry. An internal staff member cannot replace external confirmation by simply approving a document.
 
