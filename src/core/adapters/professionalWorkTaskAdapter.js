@@ -18,7 +18,7 @@ import { buildProfessionalResearchKnowledgeBrief } from '../profession/professio
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
+export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = null, professionalToolRegistry = null, searchProfessionalResearch = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
   if (!taskStore) throw new TypeError('Core task store is required');
 
   const appendRegister = async ({ actorId, taskId, expectedVersion, register, entry, now = Date.now() } = {}) => {
@@ -270,6 +270,52 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         switch (action) {
           case 'RUN_PROFESSIONAL_TOOL': {
             const toolId = entity('tool_id');
+            const providerId = entity('provider_id') || 'mrai';
+            if (providerId !== 'mrai') {
+              const externalToolId = entity('external_tool_id') || toolId;
+              if (!professionalToolRegistry || typeof professionalToolRegistry.list !== 'function' ||
+                  typeof professionalToolRegistry.run !== 'function') {
+                return fail('PROFESSIONAL_TOOL_REGISTRY_NOT_CONFIGURED');
+              }
+              const discovery = await professionalToolRegistry.list({ actorId });
+              if (!discovery.ok) return discovery;
+              const descriptor = discovery.tools.find((item) =>
+                item.providerId === providerId && item.toolId === externalToolId);
+              if (!descriptor) return fail('PROFESSIONAL_EXTERNAL_TOOL_NOT_AVAILABLE');
+              if (descriptor.readOnly !== true || descriptor.requiresApproval !== false) {
+                return fail('PROFESSIONAL_EXTERNAL_ACTION_REQUIRES_SEPARATE_APPROVAL_WORKFLOW', {
+                  providerId, toolId: externalToolId, noExternalActionStarted: true
+                });
+              }
+              const externalInput = Object.fromEntries((task.entities || [])
+                .filter((item) => item && typeof item.type === 'string' &&
+                  !['tool_id', 'provider_id', 'external_tool_id'].includes(item.type))
+                .map((item) => [item.type, item.value]));
+              const invoked = await professionalToolRegistry.run({
+                actorId, providerId, toolId: externalToolId, input: externalInput
+              });
+              if (!invoked.ok) return invoked;
+              const logged = await appendRegister({
+                actorId, taskId: input.taskId, expectedVersion: input.expectedVersion,
+                register: 'toolRuns',
+                entry: {
+                  toolRunId: makeId('toolrun'), toolId: externalToolId, providerId,
+                  outcome: invoked.outcome || 'PROFESSIONAL_EXTERNAL_TOOL_EXECUTED',
+                  providerReceipt: invoked.providerReceipt || null,
+                  authorizationReceipt: invoked.authorizationReceipt || null,
+                  readOnly: true, requiresApproval: false,
+                  externalActionStarted: true
+                }
+              });
+              if (!logged.ok) return logged;
+              commandResult = {
+                ok: true, outcome: 'PROFESSIONAL_EXTERNAL_READ_ONLY_TOOL_COMPLETED',
+                providerId, toolId: externalToolId, result: invoked.result ?? null,
+                providerReceipt: invoked.providerReceipt || null,
+                sideEffects: false, professionalSignOff: false
+              };
+              break;
+            }
             let toolInput;
             if (toolId === 'professional.calculator') {
               toolInput = { expression: entity('expression') };
