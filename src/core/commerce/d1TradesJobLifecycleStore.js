@@ -90,11 +90,9 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
     const tradeMatch = trade && norm(provider.trade) === trade;
     const specialisationMatch = specialisation && Array.isArray(specialisations) &&
       specialisations.some((item) => norm(item) === specialisation);
-    const areaKey = (value) => norm(String(value).normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
-    const requestedAreas = String(request.location || '').split(',').map(areaKey).filter(Boolean);
+    const requestedAreas = locationComponents(request.location);
     const declaredAreas = Array.isArray(areas)
-      ? areas.flatMap((area) => String(area).split(',')).map(areaKey).filter(Boolean)
+      ? areas.flatMap((area) => locationComponents(area))
       : [];
     const locationMatch = declaredAreas.some((area) => requestedAreas.includes(area));
     return Boolean((tradeMatch || specialisationMatch) && locationMatch);
@@ -783,4 +781,5 @@ export function createD1TradesJobLifecycleStore(db, { now = () => Date.now() } =
       } catch (_) { return fail('TRADES_APPOINTMENT_RESPONSE_FAILED'); }
     }
   });
-}
+}import { locationComponents, normaliseLocality } from '../location/localityMatching.js';
+
