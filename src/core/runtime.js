@@ -120,7 +120,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     ? createProfessionalAuthorityService({ provider: professionalAuthorityProvider })
     : null;
   const resolveProfessionalContextForActor = resolveProfessionalWorkContext || (professionalProfiles
-    ? ({ actorId, message }) => professionalProfiles.resolve({ actorId, task: { purpose: message } })
+    ? async ({ actorId, message }) => {
+        const resolved = await professionalProfiles.resolve({ actorId, task: { purpose: message } });
+        // A user who has not created a professional profile must still be able
+        // to use every other mrAI capability. Profile absence is not a system error.
+        if (!resolved.ok && resolved.code === 'PROFESSIONAL_PROFILE_NOT_CONFIGURED') return null;
+        return resolved;
+      }
     : null);
   if (inboundEventStore !== null && (!inboundEventStore ||
       typeof inboundEventStore.claim !== 'function' ||
