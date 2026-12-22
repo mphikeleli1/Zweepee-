@@ -177,7 +177,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
       'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
       'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
       'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
+      'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -192,7 +192,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
           'TRADES_JOB_PROPOSE_VARIATION', 'TRADES_JOB_REVIEW_VARIATION',
           'TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS',
           'TRADES_SUPPLIER_DISCOVER', 'TRADES_SUPPLIER_COMPARE',
-          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+          'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
         if (!jobStore || !jobLifecycleStore) return fail('TRADES_JOB_LIFECYCLE_NOT_CONFIGURED');
         let result = null;
         let message = '';
@@ -359,9 +359,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             '. The customer must review and explicitly accept, request changes or raise a dispute. The job is not marked complete yet; no notification was sent.';
           preparedActionRef = { kind: 'TRADES_JOB_COMPLETION_SUBMISSION', jobId: requested,
             completionId: result.completion.completionId, lifecycleStatus: result.job.status, externalActionsPerformed: false };
-        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
+        } else if (['TRADES_JOB_RECORD_PROCUREMENT', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARE', 'TRADES_SUPPLIER_RFQ_RECORD_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARE', 'TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORD', 'TRADES_SUPPLIER_INVOICE_RECORD', 'TRADES_SUPPLIER_RECONCILE', 'TRADES_JOB_ASSIGN_CREW', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SCHEDULE_CREW', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_CANCEL_CREW_SHIFT', 'TRADES_JOB_ALLOCATE_CREW_TASK', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_RECORD_CUSTOMER_INVOICE', 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_RECORD_LABOUR', 'TRADES_JOB_RECORD_EXPENSE', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(task.intent)) {
           if (found.task.status === 'PREPARED' &&
-              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_CREW_TASK_ALLOCATED', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
+              ['TRADES_JOB_PROCUREMENT_RECORD', 'TRADES_JOB_PROCUREMENT_STATUS', 'TRADES_SUPPLIER_RFQ_PREPARED', 'TRADES_SUPPLIER_RFQ_RESPONSE', 'TRADES_SUPPLIER_RFQ_COMPARISON', 'TRADES_SUPPLIER_RFQ_PO_DRAFT', 'TRADES_SUPPLIER_DELIVERY_RECORDED', 'TRADES_SUPPLIER_INVOICE_RECORDED', 'TRADES_SUPPLIER_RECONCILIATION', 'TRADES_JOB_CREW_ASSIGNED', 'TRADES_JOB_CREW_SUMMARY', 'TRADES_JOB_SHIFT_SCHEDULED', 'TRADES_JOB_CREW_SCHEDULE_SUMMARY', 'TRADES_JOB_SHIFT_CANCELLED', 'TRADES_JOB_CREW_TASK_ALLOCATED', 'TRADES_JOB_CREW_TASK_SUMMARY', 'TRADES_JOB_CUSTOMER_INVOICE_DRAFTED', 'TRADES_JOB_CUSTOMER_PAYMENT_RECORDED', 'TRADES_JOB_BILLING_SUMMARY', 'TRADES_JOB_LABOUR_RECORDED', 'TRADES_JOB_EXPENSE_RECORDED', 'TRADES_JOB_PROFITABILITY_SUMMARY'].includes(found.task.preparedActionRef?.kind)) {
             return { ok: true, outcome: 'TRADES_JOB_PROCUREMENT_ALREADY_RECORDED', task: found.task, replay: true };
           }
           const jobId = readEntity(task, ['job_id', 'jobid', 'request_id']);
@@ -612,6 +612,115 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
                 '. These are internal assignments, not proof of acceptance or completion.'
               : 'No individual crew work items are allocated to job ' + jobId + '.';
             preparedActionRef = { kind: 'TRADES_JOB_CREW_TASK_SUMMARY', jobId,
+              workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_RECORD_CUSTOMER_INVOICE') {
+            if (!professionalWork || typeof professionalWork.recordBilling !== 'function') return fail('TRADES_PROFESSIONAL_BILLING_NOT_CONFIGURED');
+            const amountText = readEntity(task, ['amount', 'invoice_amount', 'total']);
+            const currency = readEntity(task, ['currency']);
+            const dueDate = readEntity(task, ['due_date', 'invoice_due_date']);
+            const title = readEntity(task, ['title', 'description']) || 'Customer invoice draft for Trades job ' + jobId;
+            const invoiceReference = readEntity(task, ['invoice_reference', 'invoice_number']) ||
+              'trades-customer-invoice-ref-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-32);
+            const amount = Number(amountText);
+            if (!amountText || !Number.isFinite(amount) || amount <= 0 ||
+                !/^[A-Za-z]{3}$/.test(currency) || !dueDate ||
+                !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)) {
+              return { ok: false, code: 'TRADES_CUSTOMER_INVOICE_DETAILS_REQUIRED',
+                message: 'Give the exact invoice amount, three-letter currency, and due date (YYYY-MM-DD). The amount will not be inferred from the quote. Nothing was drafted.' };
+            }
+            const billing = Array.isArray(work.task.billingRecords) ? work.task.billingRecords : [];
+            if (billing.some((item) => item.relatedReference === jobId &&
+                item.billingType === 'INVOICE_DRAFT' && item.invoiceReference === invoiceReference)) {
+              return { ok: false, code: 'TRADES_CUSTOMER_INVOICE_REFERENCE_ALREADY_USED',
+                message: 'That invoice reference is already used for this job. Give a different exact invoice reference. Nothing new was drafted.' };
+            }
+            const recordId = 'trades-customer-invoice-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const taxText = readEntity(task, ['tax_amount', 'vat_amount']);
+            const taxAmount = taxText ? Number(taxText) : null;
+            const draft = await professionalWork.recordBilling({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId, billingType: 'INVOICE_DRAFT', title, invoiceReference, amount,
+              taxAmount, currency: currency.toUpperCase(), dueDate, relatedReference: jobId,
+              notes: 'Trades job customer invoice draft. Job reference=' + jobId +
+                '; accepted quote reference=' + quoteResult.quote.quoteId +
+                '. User-entered amount; not issued, tax-validated or independently verified.'
+            });
+            if (!draft.ok) return draft;
+            result = { ok: true, invoice: draft.entry, jobId, issued: false,
+              taxValidated: false, externalActionsPerformed: false };
+            message = 'Saved customer invoice draft ' + invoiceReference + ' for job ' + jobId +
+              ' for ' + currency.toUpperCase() + ' ' + amount.toFixed(2) +
+              ', due ' + dueDate + '. It has not been issued or sent, and no payment was collected.';
+            preparedActionRef = { kind: 'TRADES_JOB_CUSTOMER_INVOICE_DRAFTED', jobId,
+              invoiceRecordId: recordId, invoiceReference, workstreamTaskId: work.task.taskId,
+              externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_RECORD_CUSTOMER_PAYMENT') {
+            if (!professionalWork || typeof professionalWork.recordBilling !== 'function') return fail('TRADES_PROFESSIONAL_BILLING_NOT_CONFIGURED');
+            const invoiceReference = readEntity(task, ['invoice_reference', 'invoice_number']);
+            const amountText = readEntity(task, ['amount', 'payment_amount']);
+            const currency = readEntity(task, ['currency']);
+            const paymentReference = readEntity(task, ['payment_reference', 'transaction_reference', 'reference']);
+            const amount = Number(amountText);
+            const billing = Array.isArray(work.task.billingRecords) ? work.task.billingRecords : [];
+            const invoice = billing.find((item) => item.relatedReference === jobId &&
+              item.billingType === 'INVOICE_DRAFT' && item.invoiceReference === invoiceReference);
+            if (!invoiceReference || !invoice || !amountText || !Number.isFinite(amount) || amount <= 0 ||
+                !/^[A-Za-z]{3}$/.test(currency) || String(invoice.currency).toUpperCase() !== currency.toUpperCase()) {
+              return { ok: false, code: 'TRADES_CUSTOMER_PAYMENT_DETAILS_INVALID',
+                message: 'Give the exact saved customer invoice reference, payment amount and matching currency. No payment was processed or recorded.' };
+            }
+            const priorPayments = billing.filter((item) => item.relatedReference === jobId &&
+              item.billingType === 'PAYMENT_RECEIPT' && item.invoiceReference === invoiceReference &&
+              String(item.currency).toUpperCase() === currency.toUpperCase());
+            const alreadyReported = priorPayments.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+            if (alreadyReported + amount > Number(invoice.amount) + 0.000001) {
+              return { ok: false, code: 'TRADES_CUSTOMER_PAYMENT_EXCEEDS_INVOICE',
+                message: 'That payment would make user-reported receipts exceed the invoice amount. Check the figures first. Nothing was recorded.' };
+            }
+            const recordId = 'trades-customer-payment-' + String(task.taskId).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+            const receipt = await professionalWork.recordBilling({
+              actorId, taskId: work.task.taskId, expectedVersion: work.task.version,
+              recordId, billingType: 'PAYMENT_RECEIPT',
+              title: 'User-reported customer payment for Trades job ' + jobId,
+              invoiceReference, amount, currency: currency.toUpperCase(), paymentReference,
+              relatedReference: jobId,
+              notes: 'User-reported payment receipt only. Not independently verified, bank-reconciled or confirmed as cleared.'
+            });
+            if (!receipt.ok) return receipt;
+            result = { ok: true, receipt: receipt.entry, jobId, invoiceReference,
+              totalPreviouslyReported: alreadyReported, totalNowReported: alreadyReported + amount,
+              paymentReconciled: false, externalActionsPerformed: false };
+            message = 'Recorded a user-reported payment of ' + currency.toUpperCase() + ' ' +
+              amount.toFixed(2) + ' against invoice ' + invoiceReference +
+              '. It has not been bank-reconciled or confirmed as cleared.';
+            preparedActionRef = { kind: 'TRADES_JOB_CUSTOMER_PAYMENT_RECORDED', jobId,
+              invoiceReference, paymentRecordId: recordId, workstreamTaskId: work.task.taskId,
+              externalActionsPerformed: false };
+          } else if (task.intent === 'TRADES_JOB_BILLING_SUMMARY') {
+            const billing = Array.isArray(work.task.billingRecords) ? work.task.billingRecords : [];
+            const invoices = billing.filter((item) => item.relatedReference === jobId && item.billingType === 'INVOICE_DRAFT');
+            const payments = billing.filter((item) => item.relatedReference === jobId && item.billingType === 'PAYMENT_RECEIPT');
+            const summary = invoices.map((invoice) => {
+              const receipts = payments.filter((item) => item.invoiceReference === invoice.invoiceReference &&
+                String(item.currency).toUpperCase() === String(invoice.currency).toUpperCase());
+              const reportedPaid = receipts.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+              return { invoiceReference: invoice.invoiceReference, amount: invoice.amount,
+                currency: invoice.currency, dueDate: invoice.dueDate, status: invoice.status,
+                issued: invoice.invoiceIssued === true, userReportedPayments: reportedPaid,
+                userReportedBalance: Math.max(0, Number(invoice.amount) - reportedPaid),
+                paymentReconciled: false };
+            });
+            result = { ok: true, jobId, invoices: summary, unallocatedPayments:
+              payments.filter((item) => !invoices.some((invoice) => invoice.invoiceReference === item.invoiceReference)),
+              paymentVerification: 'NOT_INDEPENDENTLY_VERIFIED', externalActionsPerformed: false };
+            message = summary.length
+              ? 'Billing records for job ' + jobId + ': ' + summary.map((item) =>
+                  'invoice ' + item.invoiceReference + ' — ' + item.currency + ' ' + item.amount +
+                  '; user-reported payments ' + item.userReportedPayments +
+                  '; user-reported balance ' + item.userReportedBalance + '; ' + item.status).join('; ') +
+                '. These are draft and user-reported figures only; invoices have not been issued and payments are not reconciled.'
+              : 'No customer invoice drafts are recorded for job ' + jobId + '.';
+            preparedActionRef = { kind: 'TRADES_JOB_BILLING_SUMMARY', jobId,
               workstreamTaskId: work.task.taskId, externalActionsPerformed: false };
           } else if (task.intent === 'TRADES_JOB_RECORD_LABOUR') {
             if (!professionalWork || typeof professionalWork.recordServiceActivity !== 'function') return fail('TRADES_PROFESSIONAL_TIME_TRACKING_NOT_CONFIGURED');
