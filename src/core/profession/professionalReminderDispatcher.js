@@ -84,6 +84,9 @@ export async function dispatchProfessionalReminders({
     WHERE status='SENDING' AND side_effect_started_at IS NOT NULL AND side_effect_started_at<=?`)
     .bind(now,now-10*60*1000).run();
   await coreDb.prepare(`UPDATE mrai_professional_reminder_outbox
+    SET status='PENDING',claim_token=NULL,claim_expires_at=NULL,failure_code='CLAIM_EXPIRED',updated_at=?
+    WHERE status='CLAIMED' AND claim_expires_at IS NOT NULL AND claim_expires_at<=?`).bind(now,now).run();
+  await coreDb.prepare(`UPDATE mrai_professional_reminder_outbox
     SET status='PENDING',updated_at=?
     WHERE status='SCHEDULED' AND scheduled_at<=?`).bind(now,now).run();
 
