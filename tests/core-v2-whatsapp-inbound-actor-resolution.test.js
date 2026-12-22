@@ -26,7 +26,7 @@ function fakeDb(event, linkedActor = null, metaProof = null) {
 }
 
 test('a signed Meta inbound event resolves to its canonical phone actor', async () => {
-  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, updated_at: 1700000000000 });
+  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, received_at: 1700000000000 });
   const store = createD1WhatsAppActorLinkStore(db);
   const result = await store.resolveActorForInbound({
     provider: 'META_WEBHOOK',
@@ -47,7 +47,7 @@ test('a signed Meta inbound event resolves to its canonical phone actor', async 
 });
 
 test('a Green-API inbound event resolves to the canonical phone actor without a prior link', async () => {
-  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, updated_at: 1700000000000 });
+  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, received_at: 1700000000000 });
   const store = createD1WhatsAppActorLinkStore(db);
   const result = await store.resolveActorForInbound({
     provider: 'GREEN_API',
@@ -68,7 +68,7 @@ test('a Green-API inbound event resolves to the canonical phone actor without a 
 
 
 test('a verified Green-API sender inherits only its matching explicit actor link', async () => {
-  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, updated_at: 1700000000000 }, 'actor:linked-7');
+  const db = fakeDb({ actor_id: '27820000000', identity_verified: 1, received_at: 1700000000000 }, 'actor:linked-7');
   const store = createD1WhatsAppActorLinkStore(db);
   const result = await store.resolveActorForInbound({
     provider: 'GREEN_API',
@@ -86,7 +86,7 @@ test('a verified Green-API sender inherits only its matching explicit actor link
 test('a verified Meta canonical actor resolves only from its own completed fenced event', async () => {
   const db = fakeDb(null, null, {
     verified_sender: '27820000000',
-    proof_updated_at: 1700000000000
+    proof_received_at: 1700000000000
   });
   const store = createD1WhatsAppActorLinkStore(db);
   const result = await store.resolveRecipient({
