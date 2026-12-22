@@ -540,3 +540,10 @@ The route requires `CORE_V2_WHATSAPP_ENABLED=true`, `CORE_DB`, a 32+ character `
 ### Migration target correction
 
 The earlier root-level `migrations/0091_mrai_professional_profiles.sql` and `migrations/0093_mrai_professional_reminder_outbox.sql` files were removed to prevent accidental application to Worker D1. Their canonical replacements are `migrations/core/0006_mrai_professional_profiles.sql` and `migrations/core/0007_mrai_professional_reminder_outbox.sql` for the separate Core D1 chain.
+
+
+## Implementation slice: secure professional-to-client document sharing
+
+- Added `SHARE_CLIENT_DOCUMENT` to the professional WORK_ASSISTANT action path. It requires one consented client and exact engagement, a document already linked to that engagement, and the professional Vault PIN/consent/action-approval gate.
+- The client room receives only a `downloadAvailable` flag and share reference, never the Vault owner ID or raw Vault item ID. The document remains encrypted in the professional Vault.
+- The Worker room download endpoint still needs to be wired before this action is usable end-to-end. Source only; no tests/builds or deployment.
