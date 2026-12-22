@@ -336,9 +336,10 @@ export function createWorkerCoreBridge({
           }
         }
         let roomLink = null;
-        if (operation === 'ACCEPT' && response.memberId && env.MRAI_PUBLIC_BASE_URL) {
+        const configuredPublicBaseUrl = env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL;
+        if (operation === 'ACCEPT' && response.memberId && configuredPublicBaseUrl) {
           try {
-            const base = new URL(env.MRAI_PUBLIC_BASE_URL);
+            const base = new URL(configuredPublicBaseUrl);
             if (base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash) {
               grant = await professionalClientRoomAccessStore.issue({
                 actorId:response.actorId,workTaskId:response.workTaskId,
@@ -431,12 +432,12 @@ export function createWorkerCoreBridge({
       }
       const roomRequest = result?.startedTask?.result;
       if (result?.ok && roomRequest?.outcome === 'PROFESSIONAL_CLIENT_ROOM_INVITATION_REQUESTED') {
-        if (previewOnly || typeof sendResponseMessage !== 'function' || !env.MRAI_PUBLIC_BASE_URL) {
+        if (previewOnly || typeof sendResponseMessage !== 'function' || !(env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL)) {
           return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_NOT_CONFIGURED' };
         }
         let base;
         try {
-          base = new URL(env.MRAI_PUBLIC_BASE_URL);
+          base = new URL(env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL);
           if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) throw new Error('INVALID_BASE_URL');
         } catch (_) { return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_PUBLIC_URL_NOT_CONFIGURED' }; }
         const listed = await runtime.listProfessionalClientTeamMembers({
@@ -621,7 +622,7 @@ export function createWorkerCoreBridge({
       }
       let base;
       try {
-        base = new URL(env.MRAI_PUBLIC_BASE_URL);
+        base = new URL(env.MRAI_PUBLIC_BASE_URL || env.MRAI_PUBLIC_URL);
         if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
           throw new Error('INVALID_PUBLIC_BASE_URL');
         }
