@@ -302,6 +302,69 @@ export function createWorkerCoreBridge({
         }
       }
 
+      const clientDecisionTasks = input.validatedInterpretation?.tasks || [];
+      if (clientDecisionTasks.length === 1 &&
+          clientDecisionTasks[0]?.intent === 'CLIENT_DECISION_ACKNOWLEDGEMENT') {
+        if (previewOnly || !professionalClientWhatsAppIdentityStore ||
+            typeof sendResponseMessage !== 'function') {
+          return {ok:false,code:'CLIENT_DECISION_RESPONSE_NOT_CONFIGURED'};
+        }
+        const task = clientDecisionTasks[0];
+        const value = (type) => task.entities.find((item)=>item.type===type)?.value || null;
+        const operation = String(value('operation') || '').toUpperCase();
+        const decisionReference = value('decision_reference');
+        if (!['ACKNOWLEDGE','DECLINE','CLARIFICATION'].includes(operation) ||
+            typeof decisionReference !== 'string' || !decisionReference.trim()) {
+          return {ok:false,code:'CLIENT_DECISION_RESPONSE_INVALID'};
+        }
+        const relationships = await professionalClientWhatsAppIdentityStore.resolveClientRelationships({
+          senderPhone:senderPhoneNumber,provider:input.provider,messageId:input.eventId,
+          processingToken:input.workerClaimToken,
+          now:typeof input.now==='function'?input.now():Date.now()
+        });
+        if (!relationships?.ok) return relationships;
+        if (relationships.relationships.length !== 1) {
+          await assertWriteOwnership();
+          const sent = await sendResponseMessage(senderPhoneNumber,{text:'I need to identify one exact client engagement before recording this response. Please contact your professional to clarify which engagement applies.'});
+          return sent?.success===true
+            ? {ok:true,outcome:'CLIENT_DECISION_ENGAGEMENT_SELECTION_REQUIRED'}
+            : {ok:false,code:'CLIENT_DECISION_CLARIFICATION_DELIVERY_UNCERTAIN'};
+        }
+        const relationship = relationships.relationships[0];
+        const authorised = await professionalClientWhatsAppIdentityStore.authorizeMemberAction({
+          senderPhone:senderPhoneNumber,provider:input.provider,messageId:input.eventId,
+          processingToken:input.workerClaimToken,actorId:relationship.actor_id,
+          workTaskId:relationship.work_task_id,clientRef:relationship.client_ref,
+          engagementId:relationship.engagement_id,permission:'ACKNOWLEDGE_CLIENT_DECISIONS',
+          now:typeof input.now==='function'?input.now():Date.now()
+        });
+        if (!authorised?.ok) {
+          await assertWriteOwnership();
+          const sent = await sendResponseMessage(senderPhoneNumber,{text:'Your current client-team role does not allow responding to shared decisions. Please contact the client lead or professional.'});
+          return sent?.success===true ? {ok:true,outcome:'CLIENT_DECISION_PERMISSION_DENIED'} : authorised;
+        }
+        await assertWriteOwnership();
+        let recorded;
+        try {
+          recorded = await runtime.recordProfessionalClientDecisionAcknowledgement({
+            actorId:relationship.actor_id,taskId:relationship.work_task_id,
+            clientRef:relationship.client_ref,engagementId:relationship.engagement_id,
+            memberId:relationship.memberId,memberRole:relationship.memberRole,
+            provider:input.provider,inboundMessageId:input.eventId,
+            decisionReference,decisionOutcome:operation,messageText:input.messageText,
+            now:typeof input.now==='function'?input.now():Date.now()
+          });
+        } catch (_) { recorded={ok:false,code:'CLIENT_DECISION_RECORD_UNAVAILABLE'}; }
+        if (!recorded?.ok) return recorded;
+        await assertWriteOwnership();
+        const sent = await sendResponseMessage(senderPhoneNumber,{
+          text:'Your response has been recorded against the shared decision. It is your acknowledgement only; it does not change or approve the professional’s decision. The professional can review your response in the engagement record.'
+        });
+        return sent?.success===true
+          ? {ok:true,outcome:'CLIENT_DECISION_RESPONSE_RECORDED',decisionOutcome:operation}
+          : {ok:false,code:'CLIENT_DECISION_CONFIRMATION_UNCERTAIN',recorded:true};
+      }
+
       const invitationTasks = input.validatedInterpretation?.tasks || [];
       if (invitationTasks.length === 1 &&
           invitationTasks[0]?.intent === 'CLIENT_WHATSAPP_INVITATION_RESPONSE') {
