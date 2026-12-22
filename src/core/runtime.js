@@ -49,8 +49,11 @@ import { createProfessionalAuthorityService } from './profession/professionalAut
 import { createProfessionalNativeTools } from './profession/professionalNativeTools.js';
 import { createProfessionalExternalToolGateway } from './profession/professionalExternalToolGateway.js';
 import { createProfessionalToolRegistry } from './profession/professionalToolRegistry.js';
+import { createProfessionalVaultAccessAuthorizer } from './profession/professionalVaultAccess.js';
+import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
+import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -92,6 +95,24 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const professionalProfiles = professionalProfileStore
     ? createProfessionalProfileService({ store: professionalProfileStore })
     : null;
+  const vaultPinGuard = professionalVaultPinGuard || (
+    env?.DB?.prepare && env?.VAULT_DATA_ENCRYPTION_KEY
+      ? createVaultPinGuard({ db: env.DB, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY })
+      : null
+  );
+  const vaultStore = professionalVaultStore || (
+    env?.DB?.prepare && env?.MRAI_VAULT_BUCKET && env?.VAULT_DATA_ENCRYPTION_KEY
+      ? createEncryptedVaultStore({
+          db: env.DB, bucket: env.MRAI_VAULT_BUCKET,
+          encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY
+        })
+      : null
+  );
+  const vaultAccessAuthorizer = authorizeProfessionalVaultAccess || createProfessionalVaultAccessAuthorizer({
+    pinGuard: vaultPinGuard,
+    verifyConsent: verifyProfessionalVaultConsent,
+    verifyActionApproval: verifyProfessionalVaultActionApproval
+  });
   const professionalAuthority = professionalAuthorityProvider
     ? createProfessionalAuthorityService({ provider: professionalAuthorityProvider })
     : null;
@@ -201,7 +222,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   };
   const professionalWork = createProfessionalWorkTaskAdapter({
     taskStore, nativeTools: professionalNativeTools, searchProfessionalResearch,
-    professionalVaultStore, authorizeProfessionalVaultAccess
+    professionalVaultStore: vaultStore, authorizeProfessionalVaultAccess: vaultAccessAuthorizer
   });
 
   if (!modalityAdapters || typeof modalityAdapters !== 'object' || Array.isArray(modalityAdapters)) {
