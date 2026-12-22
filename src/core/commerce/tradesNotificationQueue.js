@@ -28,7 +28,7 @@ function notificationText(intent, result, jobId) {
       return 'A customer selected your Trades profile for job ' + jobId +
         '. Please review your Trades inbox and respond there. No booking has been made.';
     case 'TRADES_JOB_CANCEL':
-      return result?.result?.cancellation?.actorRole === 'PROVIDER'
+      return (result?.result?.cancellation?.actorRole || result?.cancellation?.actorRole) === 'PROVIDER'
         ? 'The tradesperson cancelled their assignment on job ' + jobId +
           ' before work started. Please review the job record and next steps in mrAI. No payment or refund was processed.'
         : 'The customer cancelled job ' + jobId +
