@@ -788,7 +788,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       return this.prepareUniversalMerchantOrder({
         actorId: input.actorId, taskId: input.taskId,
-        basket: journey.data.selectedBasket, now: input.now
+        basket: journey.data.selectedBasket,
+        orderId: input.orderId, idempotencyKey: input.idempotencyKey,
+        now: input.now
       });
     },
     getUniversalMerchantCourierPerformance(input = {}) {
