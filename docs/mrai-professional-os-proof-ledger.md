@@ -153,3 +153,13 @@ Voice notes preserve the transcript only; raw audio is not stored by this regist
 - Extended encrypted Vault validation to accept UTF-8 Markdown (.md) and plain text (.txt) files in addition to its existing supported formats.
 - Text files are checked for valid UTF-8, non-empty content and embedded NUL bytes before encryption; all existing owner-scoped encryption and metadata protection remain in force.
 - Added a Vault round-trip test for Markdown and rejection test for invalid UTF-8. Test authored, not run.
+
+
+## Implementation slice: natural-language client intake
+
+- Added START_CLIENT_INTAKE through the shared professional-work action contract.
+- Requires an explicit client label and engagement purpose; asks for clarification rather than creating incomplete or guessed client/mandate records.
+- Creates an actor-owned client record and a linked draft mandate, preserving stated scope/deliverable only. Consent defaults to NOT_RECORDED; no contract or client acceptance is implied.
+- Uses deterministic references derived from the inbound task to make retries idempotent for this intake command. If the second record cannot be written after client creation, returns an explicit partial/recovery result rather than claiming success.
+- WhatsApp renderer reports the client reference, draft mandate and consent status.
+- Client-facing secure intake links, document requests and automated follow-up are not yet implemented. Tests are not run; dedicated intake tests remain required.
