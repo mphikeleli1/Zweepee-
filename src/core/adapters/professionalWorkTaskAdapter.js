@@ -2694,7 +2694,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       const engagement = (work.engagementRecords || []).find(item =>
         item.engagementId === engagementId && item.clientReference === clientRef);
       if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_TEAM_RELATIONSHIP_MISMATCH');
-      return professionalClientWhatsAppIdentityStore.listMembers({ actorId, clientRef, engagementId });
+      return professionalClientWhatsAppIdentityStore.listMembers({ actorId, workTaskId:taskId, clientRef, engagementId });
     },
 
     async revokeClientTeamMember({ actorId, taskId, clientRef, engagementId, memberId, now = Date.now() } = {}) {
@@ -2712,7 +2712,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         item.engagementId === engagementId && item.clientReference === clientRef);
       if (!client || !engagement) return fail('PROFESSIONAL_CLIENT_TEAM_RELATIONSHIP_MISMATCH');
       return professionalClientWhatsAppIdentityStore.revokeMember({
-        actorId, clientRef, engagementId, memberId, now
+        actorId, workTaskId:taskId, clientRef, engagementId, memberId, now
       });
     },
 
