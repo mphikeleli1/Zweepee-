@@ -2451,12 +2451,12 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
       try {
         const issued = await professionalClientWhatsAppIdentityStore.issueInvitation({
           actorId, workTaskId: taskId, clientRef, engagementId, clientPhone,
-          consentVersion, ttlMs
+          consentVersion, memberRole, ttlMs
         });
         if (!issued.ok) return issued;
         return {
           ok: true, outcome: 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED',
-          token: issued.token, expiresAt: issued.expiresAt, consentVersion,
+          token: issued.token, expiresAt: issued.expiresAt, consentVersion, memberRole: issued.memberRole,
           clientReference: clientRef, engagementId,
           deliveryStatus: 'NOT_SENT',
           consentRequired: true
