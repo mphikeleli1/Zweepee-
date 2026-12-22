@@ -43,6 +43,23 @@ const validateQuoteAnswer = (item, value) => {
   return typeof item.validate === 'function' ? item.validate(value) : null;
 };
 
+const PROVIDER_QUESTIONS = Object.freeze([
+  { key: 'businessName', text: 'What is your registered business or trading name?', maxLength: 160 },
+  { key: 'trade', text: 'What is your main trade or service?', maxLength: 120 },
+  { key: 'specialisations', text: 'Which specialisations do you handle? List the main ones.', maxLength: 600 },
+  { key: 'serviceAreas', text: 'Which suburbs or towns do you serve? List the areas.', maxLength: 600 },
+  { key: 'experience', text: 'Briefly describe your experience and the type of work you take on.', maxLength: 500 },
+  { key: 'credentialClaims', text: 'List relevant qualifications, registrations, licences or insurance you hold. Say “none” if none apply; we will not treat claims as verified.', maxLength: 600 },
+  { key: 'publicListingConsent', text: 'Do you explicitly agree to have your business name, trade and service areas listed publicly after verification? Reply yes or no.', maxLength: 12 }
+]);
+const providerQuestionFor = (index) => {
+  const item = PROVIDER_QUESTIONS[index];
+  return item ? { questionId: 'trades-provider:' + item.key, text: item.text,
+    answerContract: { type: 'free_text', maxLength: item.maxLength } } : null;
+};
+const parseProviderList = (value) => clean(value, 600).split(/[,;\\n]+/)
+  .map((part) => part.trim()).filter(Boolean).slice(0, 30);
+
 const QUESTION_ORDER = Object.freeze([
   { key: 'service', text: 'What work do you need done? Please describe the problem or job.', maxLength: 600 },
   { key: 'trade', text: 'Which trade is needed, if you know? For example plumber, electrician, builder, solar technician or handyman. You can say “not sure”.', maxLength: 120 },
@@ -139,7 +156,7 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
 
   return Object.freeze({
     capabilityId: 'commerce.trades',
-    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE']),
+    supportedIntents: Object.freeze(['TRADES_HIRE', 'TRADES_QUOTE', 'TRADES_PROVIDER_REGISTER']),
 
     async start({ actorId, task, professionalWorkContext = null, inboundPayload = null, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -152,6 +169,47 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         return { ok: true, outcome: task.intent === 'TRADES_QUOTE'
           ? 'TRADES_QUOTE_DRAFT_ALREADY_PREPARED' : 'TRADES_REQUEST_ALREADY_PREPARED',
           task: found.task, replay: true };
+      }
+      if (task.intent === 'TRADES_PROVIDER_REGISTER') {
+        if (!providerStore) return fail('TRADES_PROVIDER_REGISTRATION_NOT_CONFIGURED');
+        const journeyId = 'trades-provider-' + task.taskId;
+        const existingProvider = await getJourney(journeyStore, actorId, journeyId);
+        if (existingProvider.ok) {
+          const journey = existingProvider.journey;
+          if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+              journey.data?.adapter !== ADAPTER || journey.data?.mode !== 'PROVIDER_REGISTER') {
+            return fail('TRADES_PROVIDER_JOURNEY_IDENTITY_CONFLICT');
+          }
+          if (journey.status !== 'ACTIVE') return fail('TRADES_PROVIDER_JOURNEY_NOT_ACTIVE');
+          const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_RESUMED', task: synced.task, journey, replay: true }
+            : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        const entity = (names) => readEntity(task, names);
+        const data = {
+          adapter: ADAPTER, mode: 'PROVIDER_REGISTER',
+          businessName: entity(['business_name', 'business']),
+          trade: entity(['trade']),
+          specialisations: readEntityValues(task, ['specialisation', 'specialization']),
+          serviceAreas: readEntityValues(task, ['service_area', 'location', 'areas_served']),
+          experience: entity(['experience']),
+          credentialClaims: readEntityValues(task, ['qualification', 'registration', 'licence', 'license', 'insurance']),
+          publicListingConsent: entity(['public_listing_consent', 'consent'])
+        };
+        const index = PROVIDER_QUESTIONS.findIndex((item) => !clean(data[item.key], item.maxLength) ||
+          (item.key === 'publicListingConsent' && !/^(yes|i agree|agree)$/i.test(clean(data[item.key], 12))));
+        if (index < 0) return this.prepareProvider({ actorId, task, data, now });
+        const currentQuestion = providerQuestionFor(index);
+        const created = await createJourney(journeyStore, {
+          actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+          currentQuestion, data: { ...data, adapter: ADAPTER, mode: 'PROVIDER_REGISTER', stepIndex: index }
+        }, now);
+        if (!created.ok) return created;
+        const synced = await syncTaskQuestion(actorId, task.taskId, currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_INFORMATION_REQUIRED', task: synced.task, journey: created.journey }
+          : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
       }
       if (task.intent === 'TRADES_QUOTE') {
         const journeyId = 'trades-quote-' + task.taskId;
@@ -246,6 +304,44 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
         : fail('TRADES_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
     },
 
+    async prepareProvider({ actorId, task, data, now = Date.now(), journey = null } = {}) {
+      if (!providerStore || !actorId || task?.actorId !== actorId ||
+          task.intent !== 'TRADES_PROVIDER_REGISTER' || task.capabilityId !== this.capabilityId ||
+          data?.adapter !== ADAPTER || data?.mode !== 'PROVIDER_REGISTER') {
+        return fail('INVALID_TRADES_PROVIDER_REGISTRATION');
+      }
+      if (!/^(yes|i agree|agree)$/i.test(clean(data.publicListingConsent, 12))) {
+        return fail('TRADES_PROVIDER_PUBLIC_LISTING_CONSENT_REQUIRED');
+      }
+      const registered = await providerStore.register(actorId, {
+        businessName: clean(data.businessName, 160), trade: clean(data.trade, 120),
+        specialisations: parseProviderList(data.specialisations),
+        serviceAreas: parseProviderList(data.serviceAreas),
+        experience: clean(data.experience, 500),
+        credentialClaims: parseProviderList(data.credentialClaims),
+        publicListingConsent: true
+      });
+      if (!registered.ok) return registered;
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED') {
+        return { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_ALREADY_SAVED', task: found.task, replay: true };
+      }
+      const saved = await transitionTask(taskStore, {
+        actorId, taskId: task.taskId, expectedVersion: found.task.version,
+        nextStatus: 'PREPARED', patch: { preparedActionRef: {
+          kind: 'TRADES_PROVIDER_REGISTRATION', verificationStatus: 'PENDING_REVIEW',
+          publicListingConsent: true, publicListingStatus: 'HIDDEN_UNTIL_VERIFIED',
+          externalActionsPerformed: false
+        } }
+      }, now);
+      return saved.ok
+        ? { ok: true, outcome: 'TRADES_PROVIDER_REGISTERED_PENDING_VERIFICATION',
+            task: saved.task, journey,
+            message: 'Your provider profile is saved privately. It is awaiting verification and is not visible to customers yet.' }
+        : fail('TRADES_PROVIDER_TASK_PERSISTENCE_PENDING', { retrySafe: true, reason: saved.code });
+    },
+
     async prepareQuote({ actorId, task, data, now = Date.now(), journey = null } = {}) {
       if (!actorId || task?.actorId !== actorId || task.intent !== 'TRADES_QUOTE' ||
           task.capabilityId !== this.capabilityId || data?.adapter !== ADAPTER || data?.mode !== 'QUOTE') {
@@ -292,6 +388,43 @@ export function createTradesTaskAdapter({ taskStore, journeyStore } = {}) {
       if (!taskResult.ok) return taskResult;
       const schema = resolveTradesIntakeAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('TRADES_ANSWER_REJECTED');
+      if (journey.data.mode === 'PROVIDER_REGISTER') {
+        const providerItem = PROVIDER_QUESTIONS[journey.data.stepIndex];
+        if (!providerItem || journey.currentQuestion.questionId !== 'trades-provider:' + providerItem.key) {
+          return fail('TRADES_PROVIDER_QUESTION_STATE_MISMATCH');
+        }
+        const providerAnswer = clean(answer, providerItem.maxLength);
+        if (providerItem.key === 'publicListingConsent' && !/^(yes|i agree|agree|no)$/i.test(providerAnswer)) {
+          return { ok: false, code: 'TRADES_PROVIDER_CONSENT_ANSWER_INVALID',
+            message: 'Please answer yes or no so I can record your listing choice clearly.' };
+        }
+        if (providerItem.key === 'publicListingConsent' && /^no$/i.test(providerAnswer)) {
+          return { ok: false, code: 'TRADES_PROVIDER_LISTING_CONSENT_DECLINED',
+            message: 'I will not publish or register a public listing without your explicit consent. No profile has been submitted.' };
+        }
+        const providerData = { ...journey.data, [providerItem.key]: providerAnswer };
+        if (providerItem.key === 'specialisations') providerData.specialisations = providerAnswer;
+        if (providerItem.key === 'serviceAreas') providerData.serviceAreas = providerAnswer;
+        if (providerItem.key === 'credentialClaims') providerData.credentialClaims = providerAnswer;
+        const nextIndex = PROVIDER_QUESTIONS.findIndex((item, index) =>
+          index > journey.data.stepIndex && !clean(providerData[item.key], item.maxLength));
+        const nextQuestion = nextIndex >= 0 ? providerQuestionFor(nextIndex) : null;
+        const advanced = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: providerAnswer,
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion, nextData: { ...providerData, stepIndex: nextIndex >= 0 ? nextIndex : PROVIDER_QUESTIONS.length }
+        }, now);
+        if (!advanced.ok) return advanced;
+        if (nextQuestion) {
+          const synced = await syncTaskQuestion(actorId, journey.taskId, nextQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TRADES_PROVIDER_REGISTRATION_INFORMATION_REQUIRED',
+                task: synced.task, journey: advanced.journey }
+            : fail('TRADES_PROVIDER_TASK_SYNC_PENDING', { retrySafe: true, reason: synced.code });
+        }
+        return this.prepareProvider({ actorId, task: taskResult.task, data: providerData, now, journey: advanced.journey });
+      }
       if (journey.data.mode === 'QUOTE') {
         const quoteItem = QUOTE_QUESTIONS[journey.data.stepIndex];
         if (!quoteItem || journey.currentQuestion.questionId !== 'trades-quote:' + quoteItem.key) {
