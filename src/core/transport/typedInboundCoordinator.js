@@ -22,6 +22,7 @@ export async function coordinateTypedInboundEvent({
   eventStore,
   modalityAdapters = {},
   adapterContext = {},
+  workerClaimToken = null,
   now = () => Date.now()
 } = {}) {
   if (!envelope || envelope.schemaVersion !== '2.0' ||
@@ -31,6 +32,9 @@ export async function coordinateTypedInboundEvent({
       !Number.isSafeInteger(envelope.receivedAt) || envelope.receivedAt < 0 ||
       !envelope.content || !TYPES.has(envelope.content.type)) {
     return fail('INVALID_TYPED_INBOUND_ENVELOPE');
+  }
+  if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
+    return fail('WORKER_INBOUND_CLAIM_REQUIRED', { retrySafe: true });
   }
   const adapter = modalityAdapters[envelope.content.type];
   if (!adapter || typeof adapter.handle !== 'function' ||
@@ -50,7 +54,7 @@ export async function coordinateTypedInboundEvent({
   const message = '[typed:' + envelope.content.type + ']';
   const messageHash = await sha256(envelope);
   const claimed = await eventStore.claim({
-    provider, eventId, actorId, messageHash, message,
+    provider, eventId, actorId, messageHash, workerClaimToken, message,
     payload: envelope, eventTimestamp: receivedAt, now: now()
   });
   if (!claimed?.ok) return claimed || fail('INBOUND_EVENT_CLAIM_FAILED');
