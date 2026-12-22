@@ -459,9 +459,9 @@ export function createTradesTaskAdapter({ taskStore, journeyStore, providerStore
             const matchingAssignments = assignments.filter((item) =>
               assignmentId ? item.resourceId === assignmentId :
                 memberName && String(item.name || '').trim().toLocaleLowerCase() === memberName.toLocaleLowerCase());
-            if (!workDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(workDate) ||
-                !startTime || !/^\\d{2}:\\d{2}$/.test(startTime) ||
-                !endTime || !/^\\d{2}:\\d{2}$/.test(endTime) ||
+            if (!workDate || !/^\d{4}-\d{2}-\d{2}$/.test(workDate) ||
+                !startTime || !/^\d{2}:\d{2}$/.test(startTime) ||
+                !endTime || !/^\d{2}:\d{2}$/.test(endTime) ||
                 matchingAssignments.length !== 1) {
               return { ok: false, code: 'TRADES_CREW_SCHEDULE_DETAILS_REQUIRED',
                 message: matchingAssignments.length > 1
