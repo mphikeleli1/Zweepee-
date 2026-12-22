@@ -87,17 +87,17 @@ export function createProfessionalClientRoomAccessStore({ db, now = () => Date.n
       }
     },
 
-    async revokeGrant({ actorId,clientRef,engagementId,memberId,token,now:at=now() } = {}) {
-      if (![actorId,clientRef,engagementId].every(value => typeof value === 'string' && ID.test(value)) ||
+    async revokeGrant({ actorId,workTaskId,clientRef,engagementId,memberId,token,now:at=now() } = {}) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(value => typeof value === 'string' && ID.test(value)) ||
           !HASH.test(memberId || '') || typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(token) || !validTime(at)) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_GRANT_REVOKE_INVALID' };
       }
       try {
         const grantHash = await digest(token);
         const result = await db.prepare(`UPDATE mrai_professional_client_room_access SET revoked_at=?
-          WHERE grant_hash=? AND actor_id=? AND client_ref=? AND engagement_id=?
+          WHERE grant_hash=? AND actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=?
             AND member_phone_hash=? AND consumed_at IS NULL AND revoked_at IS NULL`)
-          .bind(at,grantHash,actorId,clientRef,engagementId,memberId).run();
+          .bind(at,grantHash,actorId,workTaskId,clientRef,engagementId,memberId).run();
         return Number(result?.meta?.changes || 0) === 1
           ? { ok:true,revoked:true }
           : { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_GRANT_NOT_FOUND' };
@@ -133,15 +133,15 @@ export function createProfessionalClientRoomAccessStore({ db, now = () => Date.n
       }
     },
 
-    async revokeMember({ actorId,clientRef,engagementId,memberId,now:at=now() } = {}) {
-      if (![actorId,clientRef,engagementId].every(value => typeof value === 'string' && ID.test(value)) ||
+    async revokeMember({ actorId,workTaskId,clientRef,engagementId,memberId,now:at=now() } = {}) {
+      if (![actorId,workTaskId,clientRef,engagementId].every(value => typeof value === 'string' && ID.test(value)) ||
           !HASH.test(memberId || '') || !validTime(at)) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_REVOKE_INPUT_INVALID' };
       }
       try {
         await db.prepare(`UPDATE mrai_professional_client_room_access SET revoked_at=?,session_hash=NULL
-          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND member_phone_hash=? AND revoked_at IS NULL`)
-          .bind(at,actorId,clientRef,engagementId,memberId).run();
+          WHERE actor_id=? AND work_task_id=? AND client_ref=? AND engagement_id=? AND member_phone_hash=? AND revoked_at IS NULL`)
+          .bind(at,actorId,workTaskId,clientRef,engagementId,memberId).run();
         return { ok:true,revoked:true };
       } catch (_) {
         return { ok:false,code:'PROFESSIONAL_CLIENT_ROOM_REVOKE_UNAVAILABLE',retrySafe:true };
