@@ -54,6 +54,20 @@ export function createD1ResponseOutbox(db) {
       return { ok: true, outboxId, created: false, status: existing.status };
     },
 
+    async listPending(actorId, limit = 10) {
+      if (typeof actorId !== 'string' || !actorId.trim() ||
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 25) {
+        return fail('INVALID_RESPONSE_OUTBOX_LIST');
+      }
+      const result = await db.prepare(`
+        SELECT outbox_id,provider,inbound_event_id,task_id,execution_id,created_at
+        FROM ${TABLE} WHERE actor_id=? AND status='PENDING'
+        ORDER BY created_at ASC LIMIT ?
+      `).bind(actorId,limit).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      return { ok: true, items: rows };
+    },
+
     async claim(outboxId, now = Date.now()) {
       if (typeof outboxId !== 'string' || !outboxId || !Number.isSafeInteger(now) || now < 0) {
         return fail('INVALID_RESPONSE_OUTBOX_CLAIM');
