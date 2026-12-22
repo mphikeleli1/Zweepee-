@@ -178,3 +178,8 @@ not a read-then-write sequence. Finalisation and release both require the exact
 claim token. An expired claim can be reclaimed; a worker whose lease was replaced
 cannot change the execution. Recovery is unavailable on stores that do not
 implement all three lease operations.
+
+
+## Durable WhatsApp response outbox
+
+Core 2.0 now has a separate response-outbox schema and D1 store contract for task-result notifications. An outbox item is immutable and uniquely keyed by actor, provider, inbound event and task; it binds the exact execution ID, authenticated recipient, response text and response hash. Delivery uses a token-fenced PENDING → SENDING → SENT lifecycle. A failed or expired SENDING lease becomes UNCERTAIN, never automatically PENDING: WhatsApp does not provide a uniform provider-side idempotency guarantee, so retrying after an ambiguous send could duplicate a user-facing confirmation. This outbox is a persistence foundation only; it is not yet connected to task completion or the authenticated Worker sender path. The migration is not applied, and no live delivery is enabled.
