@@ -1608,7 +1608,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         });
       }
       return coordinateTypedInboundEvent({
-        envelope, eventStore, modalityAdapters, now
+        envelope, eventStore, modalityAdapters, workerClaimToken, now
       });
     }
   };
