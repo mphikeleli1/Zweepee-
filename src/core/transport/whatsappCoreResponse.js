@@ -85,7 +85,7 @@ function professionalWorkListText(result) {
     const work = record.workSystem || {};
     const label = text(work.task?.summary, 120) || text(work.profession, 120) || 'Professional workstream';
     return (index + 1) + '. ' + label + ' — ' + text(record.state, 40);
-  }).join('\\n').slice(0, 1200);
+  }).join('\n').slice(0, 1200);
 }
 
 /**
@@ -105,7 +105,7 @@ export function renderWhatsAppCoreOutcome(result) {
   const workList = professionalWorkListText(result);
   if (result.ok === true) {
     if (workList) {
-      return { text: 'Your professional workstreams:\\n' + workList, handled: true, outcome, retrySafe: false };
+      return { text: 'Your professional workstreams:\n' + workList, handled: true, outcome, retrySafe: false };
     }
     if (dashboard) {
       return { text: 'Your professional work overview:\n' + dashboard, handled: true, outcome, retrySafe: false };
