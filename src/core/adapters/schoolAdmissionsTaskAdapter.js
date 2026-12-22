@@ -149,7 +149,7 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
       const created = await educationStore.createApplication(actorId, {
         applicationId, ownerActorId: actorId, subjectProfileId: learnerProfileId,
         providerId: province === 'Gauteng' ? 'GAUTENG_DEPARTMENT_OF_EDUCATION' : 'PROVINCIAL_EDUCATION_DEPARTMENT',
-        institutionId: preferredSchool === 'NOT SURE' ? 'SCHOOL_NOT_SELECTED' : preferredSchool,
+        institutionId: normalize(preferredSchool) === 'not sure' ? 'SCHOOL_NOT_SELECTED' : preferredSchool,
         applicationType: alreadyApplied === 'yes' ? 'EXISTING_APPLICATION_FOLLOW_UP' : 'PUBLIC_SCHOOL_ADMISSION',
         academicYear: year, createdAt: timestamp
       });
@@ -166,6 +166,9 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
       ? {
           route: 'GDE_2027_LATE_APPLICATION_WINDOW',
           officialUrl: 'https://www.gdeadmissions.gov.za/',
+          exploreSchoolsUrl: 'https://www.gdeadmissions.gov.za/explore-schools/',
+          admissionsCalendarUrl: 'https://www.gdeadmissions.gov.za/admissions-phases/',
+          nationalAdmissionsGuidanceUrl: 'https://www.education.gov.za/Informationfor/Parents/SchoolAdmissions/tabid/597/Default.aspx',
           deadline: '2027-01-31',
           restrictions: [
             'This late window is only for new Grade 1 and Grade 8 applications for the 2027 school year.',
@@ -179,6 +182,9 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
         ? {
             route: 'GDE_EXISTING_2027_APPLICATION',
             officialUrl: 'https://www.gdeadmissions.gov.za/',
+            exploreSchoolsUrl: 'https://www.gdeadmissions.gov.za/explore-schools/',
+            admissionsCalendarUrl: 'https://www.gdeadmissions.gov.za/admissions-phases/',
+            nationalAdmissionsGuidanceUrl: 'https://www.education.gov.za/Informationfor/Parents/SchoolAdmissions/tabid/597/Default.aspx',
             restrictions: [
               'Do not create a second late application for a learner who already applied in the main 2027 cycle.',
               'Use the existing application account to check status, outstanding documents, placement or transfer offers.',
@@ -188,7 +194,9 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
           }
         : {
             route: 'PROVINCIAL_PROCESS_REQUIRES_CURRENT_VERIFICATION',
-            officialUrl: 'https://www.gov.za/about-government/government-system/provincial-government',
+            officialUrl: 'https://www.education.gov.za/AboutUs/ProvincialDepartments.aspx',
+            nationalAdmissionsGuidanceUrl: 'https://www.education.gov.za/Informationfor/Parents/SchoolAdmissions/tabid/597/Default.aspx',
+            districtDirectoryUrl: 'https://www.education.gov.za/Informationfor/EducationDistricts.aspx',
             restrictions: [
               'The current application window, grade coverage, school availability and submission rules must be checked with the relevant provincial education department.',
               'The preferred school has not been independently verified for public status, grade offering, capacity or application availability.'
@@ -204,7 +212,7 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
       academicYear: year,
       grade,
       area,
-      preferredSchool: preferredSchool === 'NOT SURE' ? null : preferredSchool,
+      preferredSchool: normalize(preferredSchool) === 'not sure' ? null : preferredSchool,
       guidance,
       status: 'DRAFT_NOT_SUBMITTED',
       sensitiveDocumentsCollected: false,
