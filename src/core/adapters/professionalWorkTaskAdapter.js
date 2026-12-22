@@ -654,6 +654,45 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           case 'LIST_VAULT_DOCUMENTS':
             commandResult = await this.listProfessionalVaultDocuments({ actorId, limit: 50 });
             break;
+          case 'EXPORT_WORK_PRODUCT_TO_VAULT': {
+            const productId = entity('product_id');
+            const format = String(entity('export_format') || 'markdown').trim().toLowerCase();
+            if (!productId || !['markdown', 'text'].includes(format)) {
+              return fail('PROFESSIONAL_WORK_PRODUCT_EXPORT_DETAILS_REQUIRED');
+            }
+            const products = target.task.preparedActionRef.workProducts || [];
+            const product = products.find((item) => item.productId === productId);
+            if (!product || typeof product.content !== 'string' || !product.content.trim()) {
+              return fail('PROFESSIONAL_WORK_PRODUCT_NOT_FOUND');
+            }
+            const extension = format === 'markdown' ? 'md' : 'txt';
+            const safeTitle = String(product.title || 'professional-work-product')
+              .normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-')
+              .replace(/^-+|-+$/g, '').slice(0, 90) || 'professional-work-product';
+            const prefix = format === 'markdown' ? '# DRAFT — ' : 'DRAFT — ';
+            const draftContent = prefix + product.title + '\n\n' + product.content +
+              '\n\n---\nDraft only. Not professionally approved, signed or issued.\n';
+            const bytes = new TextEncoder().encode(draftContent);
+            commandResult = await this.uploadProfessionalVaultDocument({
+              actorId, taskId: target.task.taskId, expectedVersion: target.task.version,
+              fileName: safeTitle + '.' + extension,
+              contentType: format === 'markdown' ? 'text/markdown' : 'text/plain',
+              category: 'OTHER', bytes,
+              description: 'Explicitly exported professional work-product draft ' + productId,
+              workProductId: productId,
+              clientReference: product.clientReference || null,
+              engagementId: product.engagementId || null,
+              classification: product.classification || 'INTERNAL'
+            });
+            if (commandResult.ok) {
+              commandResult = { ...commandResult,
+                outcome: 'PROFESSIONAL_WORK_PRODUCT_EXPORTED_TO_VAULT',
+                productId, productVersion: product.version,
+                draftOnly: true, professionalSignOff: false
+              };
+            }
+            break;
+          }
           case 'LINK_VAULT_DOCUMENT':
             commandResult = await this.linkProfessionalVaultDocument({
               ...input, vaultItemId: entity('vault_item_id'),
