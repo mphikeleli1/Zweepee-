@@ -328,6 +328,11 @@ export function createSchoolAdmissionsTaskAdapter({ taskStore, journeyStore, edu
       const task = await getTask(taskStore, actorId, journey.taskId);
       if (!task.ok) return task;
       if (task.task.status === 'PREPARED') return { ok: true, outcome: 'SCHOOL_ADMISSIONS_DRAFT_ALREADY_PREPARED', task: task.task, replay: true };
+      if (task.task.status === 'WAITING_FOR_USER_INPUT') {
+        // Profile/application writes are actor-scoped and idempotently re-read
+        // by their stable IDs before creation, so a task-state failure can resume.
+        return prepare(actorId, task.task, journey.data, timestamp);
+      }
       return fail('SCHOOL_ADMISSIONS_RECONCILIATION_REQUIRES_MANUAL_REVIEW');
     }
   });
