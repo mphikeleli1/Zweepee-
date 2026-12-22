@@ -172,3 +172,6 @@ Contract tests have been added in `tests/cross-database-legacy-handover.test.js`
 ### Ownership-fence schema dependency
 
 Schema reconciliation found that migration `0079_legacy_journey_ownership_fence.sql` allowed only `LEGACY` and `CORE`, while the cross-database protocol needs `TRANSFER_PENDING` to stop legacy writers between Worker intent creation and Core commit. Migration `0086_legacy_journey_transfer_pending_owner.sql` rebuilds the checkpoint table with the three-state constraint while preserving all existing rows and recreating its indexes. The Worker-side handover intent table is created by `0085_core_v2_cross_db_handover_intents.sql`; therefore the sorted Worker migration sequence applies 0085 before 0086. Neither migration has been applied. The coordinator remains staged and must not be wired until the complete migration replay and failure/recovery tests pass.
+
+
+The coordinator now also requires `plan.automaticTransferAllowed === true`; a merely valid inventory is insufficient. A regression test covers a `heavyweightJourney` manual-review field and asserts the coordinator performs zero database writes. Identity validation uses the canonical verified WhatsApp address format returned by the actor-link store for both Green API and Meta identities. These are code-level safeguards only; the test remains unexecuted.
