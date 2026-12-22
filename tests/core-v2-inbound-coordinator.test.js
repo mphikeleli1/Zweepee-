@@ -953,3 +953,42 @@ test('Core universal inbound gate dispatches retail through verified open-world 
   assert.equal(result.startedTask.discovery.catalogue[0].priceCents, 1999);
   assert.equal(result.startedTask.orderSubmissionEnabled, false);
 });
+
+
+test('stale Worker claim recovery prefers the exact persisted prepared answer over reinterpreting free text', async () => {
+  const preparedAnswer = {
+    code: 'VALIDATED_JOURNEY_ANSWER',
+    journeyId: 'journey-cv',
+    questionId: 'question-4',
+    expectedJourneyVersion: 4,
+    answer: 'Sandton',
+    evidence: { start: 0, end: 7, text: 'Sandton' },
+    inboundEventId: 'GREEN_API:provider-message-123'
+  };
+  let recoveredPayload = null;
+  const eventStore = {
+    async claim() {
+      return {
+        ok: true, claimed: true, recovery: true, token: 'recovery-token',
+        previousResult: null, preparedResult: preparedAnswer,
+        message: 'Sandton', eventTimestamp: 1000, payload: null
+      };
+    },
+    async complete({ result }) {
+      assert.equal(result.ok, true);
+      return { ok: true };
+    },
+    async markRecoveryRequired() { throw new Error('must not remain pending'); }
+  };
+  const result = await coordinateInboundMessage({
+    ...base, eventStore, message: 'Sandton',
+    journeyStore: journeyStore(activeJourney()), taskStore: taskStore(),
+    recoverInboundEvent: async ({ previousResult }) => {
+      recoveredPayload = previousResult;
+      return { ok: true, outcome: 'INBOUND_EVENT_ANSWER_RECOVERED' };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.recovered, true);
+  assert.deepEqual(recoveredPayload, preparedAnswer);
+});
