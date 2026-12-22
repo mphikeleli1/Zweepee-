@@ -23,7 +23,7 @@ const readEntityValues = (task, names, max = 3000) => {
       .map((item) => typeof item?.value === 'string' ? item.value.trim() : '')
       .filter(Boolean)
     : [];
-  return values.join('\\n').slice(0, max);
+  return values.join('\n').slice(0, max);
 };
 const clean = (value, max = 240) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 
