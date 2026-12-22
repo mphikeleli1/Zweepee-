@@ -164,6 +164,79 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
           ? { ok: true, outcome: 'PROFESSIONAL_WORK_LISTED', tasks: listed.tasks, task: receipt.task }
           : fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING', { retrySafe: true, reason: receipt.code });
       }
+      if (['ENABLE_REMINDERS', 'DISABLE_REMINDERS', 'SHOW_REMINDER_PLAN'].includes(action)) {
+        const selected = task.workTargetTaskId
+          ? active.find((item) => item.taskId === task.workTargetTaskId) || null
+          : active.length === 1 ? active[0] : null;
+        if (!selected) {
+          return saveClarification(active.length > 1
+            ? 'Which professional project or workstream should receive these reminders?'
+            : 'Which professional project or workstream should I set reminders for?');
+        }
+        const target = await getTask(taskStore, actorId, selected.taskId);
+        if (!target.ok || target.task.status !== 'PREPARED' ||
+            target.task.capabilityId !== this.capabilityId ||
+            target.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+            target.task.preparedActionRef.actorId !== actorId) {
+          return fail('PROFESSIONAL_WORK_TARGET_NOT_AVAILABLE', { retrySafe: true });
+        }
+
+        let preference = target.task.preparedActionRef.reminderPreference || null;
+        let updatedTarget = target.task;
+        if (action !== 'SHOW_REMINDER_PLAN') {
+          const changed = await this.setReminderPreference({
+            actorId, taskId: target.task.taskId, expectedVersion: target.task.version,
+            enabled: action === 'ENABLE_REMINDERS',
+            consentConfirmed: action === 'ENABLE_REMINDERS',
+            leadTimesMs: [24 * 60 * 60 * 1000, 60 * 60 * 1000, 0],
+            timeZone: 'Africa/Johannesburg', now
+          });
+          if (!changed.ok) return changed;
+          preference = changed.preference;
+          updatedTarget = changed.task;
+        }
+        const reminderPlan = await this.getReminderPlan({
+          actorId, taskId: updatedTarget.taskId, now
+        });
+        if (!reminderPlan.ok) return reminderPlan;
+
+        const receipt = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED',
+          patch: { preparedActionRef: {
+            kind: 'PROFESSIONAL_WORK_COMMAND_RECEIPT',
+            actorId, taskId: task.taskId, targetTaskId: updatedTarget.taskId,
+            action,
+            resultOutcome: action === 'ENABLE_REMINDERS'
+              ? 'PROFESSIONAL_REMINDERS_ENABLED'
+              : action === 'DISABLE_REMINDERS'
+                ? 'PROFESSIONAL_REMINDERS_DISABLED' : 'PROFESSIONAL_REMINDER_PLAN_READY',
+            reminderPreference: preference,
+            reminderPlan,
+            recordedAt: now,
+            externalActionsPerformed: false,
+            professionalApprovalGranted: false,
+            professionalSignOffGranted: false
+          } }
+        }, now);
+        if (!receipt.ok) return fail('PROFESSIONAL_WORK_COMMAND_RECEIPT_PENDING',
+          { retrySafe: true, reason: receipt.code });
+        return {
+          ok: true,
+          outcome: action === 'ENABLE_REMINDERS'
+            ? 'PROFESSIONAL_REMINDERS_ENABLED'
+            : action === 'DISABLE_REMINDERS'
+              ? 'PROFESSIONAL_REMINDERS_DISABLED' : 'PROFESSIONAL_REMINDER_PLAN_READY',
+          preference, reminderPlan, deliveryStatus: 'NOT_SCHEDULED',
+          message: action === 'ENABLE_REMINDERS'
+            ? 'WhatsApp reminder preference saved. Automatic delivery is not yet connected.'
+            : action === 'DISABLE_REMINDERS'
+              ? 'WhatsApp reminders disabled. No future reminder candidates will be planned.'
+              : 'Here is the current reminder plan. These are candidates, not scheduled messages.',
+          task: receipt.task
+        };
+      }
+
       if (action !== 'START_WORK' && active.length > 0) {
         const entity = (name) => task.entities?.find((item) => item.type === name)?.value || null;
         const workReference = entity('work_reference')?.toLocaleLowerCase() || null;
