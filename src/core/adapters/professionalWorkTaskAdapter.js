@@ -8,6 +8,7 @@
 import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/taskManager.js';
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
 import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
+import { buildProfessionalDailyBriefing, buildProfessionalOpportunitySignals } from '../profession/professionalGrowthIntelligence.js';
 import { buildProfessionalWorkLifecycle, transitionProfessionalWorkStage } from '../profession/professionalWorkLifecycle.js';
 import { buildProfessionalOperatingDashboard, reviewProfessionalWorkProduct } from '../profession/professionalWorkOperations.js';
 import { buildProfessionalResearchKnowledgeBrief } from '../profession/professionalResearchKnowledge.js';
@@ -1221,6 +1222,28 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
         return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
       }
       return buildProfessionalOperatingDashboard(found.task.preparedActionRef);
+    },
+
+    async getDailyBriefing({ actorId, taskId, now = Date.now() } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      return buildProfessionalDailyBriefing(found.task.preparedActionRef, { now });
+    },
+
+    async getGrowthOpportunities({ actorId, taskId, now = Date.now(), horizonDays = 14 } = {}) {
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok) return found;
+      if (found.task.capabilityId !== this.capabilityId ||
+          found.task.preparedActionRef?.kind !== 'UNIVERSAL_PROFESSIONAL_WORK_RECORD' ||
+          found.task.preparedActionRef.actorId !== actorId) {
+        return fail('PROFESSIONAL_WORK_TASK_NOT_FOUND');
+      }
+      return buildProfessionalOpportunitySignals(found.task.preparedActionRef, { now, horizonDays });
     },
 
     async getResearchKnowledgeBrief({ actorId, taskId, query = '', limit = 12, now = Date.now() } = {}) {
