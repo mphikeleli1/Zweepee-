@@ -130,6 +130,48 @@ export function createD1TradesProviderStore(db, { now = () => Date.now() } = {})
           availabilityStatus, updatedAt: timestamp };
       } catch (_) { return fail('TRADES_PROVIDER_AVAILABILITY_UPDATE_FAILED'); }
     },
+    async getVerificationProgress(actorId) {
+      if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
+      const timestamp = now();
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) return fail('TRADES_PROVIDER_CLOCK_INVALID');
+      try {
+        const row = await db.prepare(`
+          SELECT p.business_name,p.trade,p.verification_status,p.verification_valid_until,
+            p.public_listing_consent,p.availability_status,
+            (SELECT a.decision FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decision,
+            (SELECT a.decided_at FROM core_trades_provider_verification_audit a
+              WHERE a.actor_id=p.actor_id ORDER BY a.decided_at DESC LIMIT 1) AS latest_decided_at
+          FROM core_trades_providers p WHERE p.actor_id=? LIMIT 1
+        `).bind(actorId).first();
+        if (!row) return { ok: true, provider: null };
+        const expired = row.verification_status === 'VERIFIED' &&
+          (!Number.isFinite(row.verification_valid_until) || row.verification_valid_until <= timestamp);
+        const status = expired ? 'REVERIFICATION_REQUIRED'
+          : row.latest_decision === 'MORE_EVIDENCE_REQUIRED' ? 'MORE_EVIDENCE_REQUIRED'
+            : row.verification_status === 'VERIFIED' ? 'VERIFIED_CURRENT'
+              : row.verification_status === 'REJECTED' || row.latest_decision === 'REJECTED'
+                ? 'NOT_APPROVED' : row.verification_status === 'PENDING_REVIEW'
+                  ? 'AWAITING_INDEPENDENT_REVIEW' : 'STATUS_REQUIRES_SUPPORT';
+        const publicListingStatus = row.public_listing_consent !== 1 ? 'CONSENT_NOT_ACTIVE'
+          : status === 'VERIFIED_CURRENT' && ['AVAILABLE', 'LIMITED'].includes(row.availability_status)
+            ? 'ELIGIBLE_FOR_PUBLIC_SEARCH' : 'NOT_CURRENTLY_DISCOVERABLE';
+        return {
+          ok: true,
+          provider: {
+            businessName: row.business_name,
+            trade: row.trade,
+            verificationStatus: status,
+            verificationValidUntil: row.verification_valid_until,
+            lastReviewOutcome: row.latest_decision || null,
+            lastReviewedAt: row.latest_decided_at || null,
+            publicListingConsent: row.public_listing_consent === 1,
+            publicListingStatus,
+            availabilityStatus: row.availability_status
+          }
+        };
+      } catch (_) { return fail('TRADES_PROVIDER_VERIFICATION_PROGRESS_UNAVAILABLE'); }
+    },
     async getOwned(actorId) {
       if (!validOwner(actorId)) return fail('TRADES_PROVIDER_OWNER_REQUIRED');
       const row = await db.prepare(`SELECT * FROM core_trades_providers WHERE actor_id=? LIMIT 1`).bind(actorId).first();
