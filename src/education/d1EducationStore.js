@@ -54,6 +54,16 @@ export function createD1EducationStore(db, encryptionSecret) {
   }
 
   return Object.freeze({
+    async healthCheck() {
+      try {
+        await db.prepare('SELECT profile_id FROM education_profiles LIMIT 0').all();
+        await db.prepare('SELECT application_id FROM education_applications LIMIT 0').all();
+        return { ok: true, schemaVersion: 1 };
+      } catch (_) {
+        return { ok: false, code: 'EDUCATION_SCHEMA_NOT_READY' };
+      }
+    },
+
     async createProfile(ownerActorId, input) {
       const owner = actor(ownerActorId);
       if (!owner || !input || typeof input !== 'object') return { ok: false, code: 'EDUCATION_OWNER_REQUIRED' };
