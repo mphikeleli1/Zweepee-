@@ -34,8 +34,9 @@ import { createUniversalMerchantOrderStore } from './commerce/universalMerchantO
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
+import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -76,6 +77,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   });
   const universalMerchantCheckout = createUniversalMerchantCheckoutCoordinator({
     orderStore: universalMerchantOrders, merchantAdapter: merchantOrderAdapter, assertWriteOwnership
+  });
+  const universalMerchantCourier = createUniversalMerchantCourierCoordinator({
+    orderStore: universalMerchantOrders, courierAdapter: merchantCourierAdapter, assertWriteOwnership
   });
   const merchantOrderApprovalAdapter = createUniversalMerchantOrderApprovalAdapter({
     approvalStore, orderStore: universalMerchantOrders, assertWriteOwnership
@@ -525,6 +529,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         approvalExpiresAt: expiresAt, paymentStatus: 'NOT_STARTED',
         merchantSubmissionStatus: 'NOT_STARTED', courierBookingStatus: 'NOT_BOOKED'
       };
+    },
+    bookUniversalMerchantCourier(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantCourier.bookOrRecover(input);
     },
     submitUniversalMerchantOrder(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
