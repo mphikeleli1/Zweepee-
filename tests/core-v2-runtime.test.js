@@ -8,7 +8,7 @@ test('Core 2.0 runtime composes isolated D1 stores and employment task adapters'
     batch() { return Promise.resolve([]); }
   };
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } }
+    env: { CORE_DB: db, AI: { async run() { return { response: '{}' }; } } }
   });
   assert.equal(typeof runtime.coordinateInbound, 'function');
   assert.equal(typeof runtime.journeyStore.listByActor, 'function');
