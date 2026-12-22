@@ -137,7 +137,8 @@ export function buildUniversalProfessionalWorkSystem(context = {}, task = {}) {
     status: 'NOT_STARTED',
     owner: null,
     inputs: [],
-    evidenceRequired: true,
+    evidenceRequired: source.evidence.length > 0,
+    evidenceRequirements: Object.freeze(source.evidence),
     evidence: [],
     output: source.deliverables[index] || null,
     acceptanceChecks: [
