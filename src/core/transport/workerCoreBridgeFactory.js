@@ -8,6 +8,7 @@
 import { createCoreV2Runtime } from '../runtime.js';
 import { createWorkerInboundEventBinding } from '../orchestration/workerInboundEventBinding.js';
 import { createWhatsAppCoreBridge } from './whatsappCoreBridge.js';
+import { createOwnershipGuardedD1 } from './ownershipGuardedDatabase.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -48,7 +49,11 @@ export function createWorkerCoreBridge({
     }
   };
 
-  const inboundEventStore = createWorkerInboundEventBinding(env.DB);
+  // Guard the Worker's event-ledger updates with the same sender fence too.
+  // The claim token protects event identity; the Durable Object fence protects
+  // the current sender owner. Both checks are required.
+  const guardedWorkerDb = createOwnershipGuardedD1(env.DB, assertWriteOwnership);
+  const inboundEventStore = createWorkerInboundEventBinding(guardedWorkerDb);
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
