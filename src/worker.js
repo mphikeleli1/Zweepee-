@@ -1688,6 +1688,15 @@ const worker = {
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
         const activeJourneyContexts = [];
+        if (s.pendingDocumentIntake?.vaultItemId) {
+          activeJourneyContexts.push({
+            type: 'private-encrypted-vault-document',
+            journeyLabel: 'Recently uploaded private Vault document',
+            currentQuestion: 'The user has a document stored in their encrypted personal Vault. Exact Vault item reference: ' +
+              String(s.pendingDocumentIntake.vaultItemId).slice(0, 180) +
+              '. The file contents have not been read. If the user asks to link this document to professional work, use this exact vault item reference. Linking does not share or submit the file.'
+          });
+        }
         if (s.onboardingStep && s.onboardingStep !== 'ONBOARDING_COMPLETED') {
           const onboardingQuestions = {
             ONBOARDING_AWAITING_NAME: 'What name should mrAI use for the user profile?',
