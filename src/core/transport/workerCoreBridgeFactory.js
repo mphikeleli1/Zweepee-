@@ -88,7 +88,7 @@ export function createWorkerCoreBridge({
       return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
     }
     const suppliedPhone = typeof senderAddress === 'string'
-      ? senderAddress.trim().match(/^(\\d{7,15})(?:@c\\.us|@s\\.whatsapp\\.net)?$/)?.[1]
+      ? senderAddress.trim().match(/^(\d{7,15})(?:@c\.us|@s\.whatsapp\.net)?$/)?.[1]
       : null;
     if (suppliedPhone !== senderPhoneNumber) {
       return { ok: false, code: 'WHATSAPP_SENDER_LOCK_IDENTITY_MISMATCH', retrySafe: true };
