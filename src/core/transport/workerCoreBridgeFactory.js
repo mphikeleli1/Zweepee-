@@ -308,7 +308,7 @@ export function createWorkerCoreBridge({
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
-      const clientInvitation = result?.result;
+      const clientInvitation = result?.startedTask?.result;
       if (result?.ok && clientInvitation?.outcome === 'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_CREATED') {
         const recipient = clientInvitation.deliveryRecipient;
         const token = clientInvitation.token;
@@ -325,8 +325,12 @@ export function createWorkerCoreBridge({
           });
           if (receipt?.success !== true) throw new Error('CLIENT_INVITATION_SEND_NOT_CONFIRMED');
           const { token: _token, deliveryRecipient: _recipient, ...safeCommandResult } = clientInvitation;
-          return { ...result, result: { ...safeCommandResult, deliveryStatus:'SENT',
-            deliveryMessageId:receipt.messageId || null } };
+          const safeStartedTask = { ...result.startedTask, result:safeCommandResult };
+          const safeStartedTasks = (result.startedTasks || []).map((item) =>
+            item.taskId === result.startedTask.taskId
+              ? { ...item, result:safeStartedTask } : item);
+          return { ...result, startedTask:safeStartedTask, startedTasks:safeStartedTasks,
+            invitationDelivery:{ status:'SENT', messageId:receipt.messageId || null } };
         } catch (_) {
           await professionalClientWhatsAppIdentityStore.revokeInvitation({ actorId:identity.actorId,token });
           return { ok:false,code:'CLIENT_INVITATION_DELIVERY_FAILED',retrySafe:true };
