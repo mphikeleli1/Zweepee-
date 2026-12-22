@@ -100,3 +100,11 @@ A provider can ask for the status of their own registration through the shared W
 The response distinguishes: no decision recorded yet, more evidence requested, currently verified, verification expired/reverification required, and not approved. It also reports the provider's public-listing consent, declared availability and whether the profile currently meets the stored discovery conditions. It does not expose reviewer identities, private review notes, evidence references, or another provider's information.
 
 A pending profile is described as having no independent decision recorded; the message does not imply that a reviewer is actively working on it. mrAI reports the status held in its records and does not itself certify a trade or qualification.
+
+## Provider response to an evidence request
+
+When the latest independent-review decision for the authenticated provider is `MORE_EVIDENCE_REQUIRED`, the provider can start a WhatsApp response journey. The response is bound to that exact review decision and the current provider profile version. It is append-only, actor-scoped, and unique per review decision; stale requests and duplicate submissions are rejected.
+
+The provider can explain what has been addressed and include document names or reference details. The response is recorded for the reviewer and leaves the verification decision unchanged; only the independent reviewer can make a new decision. The optional evidence-reference field is metadata only. This journey does **not** upload files, validate documents, or certify evidence. Actual file upload and reviewer-side response handling remain separate integration work.
+
+Migration `0013_core_trades_provider_evidence_responses.sql` is source-only and has not been applied.
