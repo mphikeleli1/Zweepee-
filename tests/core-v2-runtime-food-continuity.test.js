@@ -38,7 +38,7 @@ test('Core runtime exposes the legacy food continuity port without enabling chec
   });
   let ownershipChecks = 0;
   const runtime = createCoreV2Runtime({
-    env: { DB: db, AI: { async run() { return { response: '{}' }; } } },
+    env: { CORE_DB: db, AI: { async run() { return { response: '{}' }; } } },
     assertWriteOwnership: async () => { ownershipChecks += 1; }
   });
 
