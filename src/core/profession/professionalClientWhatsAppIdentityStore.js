@@ -2,9 +2,16 @@ const ID = /^[A-Za-z0-9:_-]{1,180}$/;
 const PHONE = /^\d{7,15}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const PROVIDERS = new Set(['GREEN_API','META_WEBHOOK']);
+const MEMBER_ROLES = new Set(['CLIENT_LEAD','CONTRIBUTOR','VIEWER','CLIENT_DECISION_MAKER']);
 const MAX_INVITATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const validTime = (value) => Number.isSafeInteger(value) && value >= 0;
+const rolePermissions = (role) => ({
+  CLIENT_LEAD: ['VIEW_SHARED','SUBMIT_INFORMATION','UPLOAD_DOCUMENTS','MESSAGE_PROFESSIONAL','COORDINATE_APPOINTMENTS','REQUEST_MEMBER_INVITATIONS'],
+  CONTRIBUTOR: ['VIEW_SHARED','SUBMIT_INFORMATION','UPLOAD_DOCUMENTS','MESSAGE_PROFESSIONAL','COORDINATE_APPOINTMENTS'],
+  VIEWER: ['VIEW_SHARED'],
+  CLIENT_DECISION_MAKER: ['VIEW_SHARED','SUBMIT_INFORMATION','UPLOAD_DOCUMENTS','MESSAGE_PROFESSIONAL','ACKNOWLEDGE_CLIENT_DECISIONS']
+}[role] || ['VIEW_SHARED']);
 const validId = (value) => typeof value === 'string' && ID.test(value);
 const normalizePhone = (value) => typeof value === 'string'
   ? value.trim().replace(/^\+/, '').replace(/[\s()-]/g, '') : '';
@@ -42,10 +49,10 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
   }
 
   return Object.freeze({
-    async issueInvitation({ actorId, workTaskId, clientRef, engagementId, clientPhone, consentVersion, ttlMs = 48 * 60 * 60 * 1000 } = {}) {
+    async issueInvitation({ actorId, workTaskId, clientRef, engagementId, clientPhone, consentVersion, memberRole = 'CONTRIBUTOR', ttlMs = 48 * 60 * 60 * 1000 } = {}) {
       const phone = normalizePhone(clientPhone);
       if (![actorId,workTaskId,clientRef,engagementId].every(validId) ||
-          !PHONE.test(phone) || typeof consentVersion !== 'string' ||
+          !PHONE.test(phone) || !MEMBER_ROLES.has(memberRole) || typeof consentVersion !== 'string' ||
           !/^[A-Za-z0-9._:-]{1,80}$/.test(consentVersion) ||
           !Number.isSafeInteger(ttlMs) || ttlMs < 60_000 || ttlMs > MAX_INVITATION_MS) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_INVITATION_INPUT_INVALID' };
@@ -61,7 +68,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
            consent_version,expires_at,status,created_at)
           VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?)`)
           .bind(invitationHash,actorId,workTaskId,clientRef,engagementId,phoneHash,
-            consentVersion,createdAt+ttlMs,createdAt).run();
+            consentVersion,memberRole,createdAt+ttlMs,createdAt).run();
         return { ok:true, token, expiresAt:createdAt+ttlMs, consentVersion,
           deliveryStatus:'NOT_SENT', channel:'WHATSAPP' };
       } catch (_) {
@@ -115,7 +122,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
             WHERE invitation_hash=? AND status='ACCEPTED'
               AND provider=? AND inbound_message_id=?
             ON CONFLICT(actor_id,client_ref,engagement_id,phone_hash)
-            DO UPDATE SET work_task_id=excluded.work_task_id,consent_version=excluded.consent_version,consented_at=excluded.consented_at,
+            DO UPDATE SET work_task_id=excluded.work_task_id,consent_version=excluded.consent_version,member_role=excluded.member_role,consented_at=excluded.consented_at,
               provider=excluded.provider,inbound_message_id=excluded.inbound_message_id,
               status='ACTIVE',revoked_at=NULL`)
             .bind(at,provider,messageId,invitationHash,provider,messageId)
@@ -130,7 +137,7 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
           .bind(invitationHash,provider,messageId).first();
         if (!row) return { ok:false,code:'PROFESSIONAL_CLIENT_WHATSAPP_ACCEPTANCE_UNCONFIRMED',retrySafe:true };
         return { ok:true,status:'ACCEPTED',linked:true,actorId:row.actor_id,
-          workTaskId:row.work_task_id,clientRef:row.client_ref,engagementId:row.engagement_id,consentedAt:at };
+          workTaskId:row.work_task_id,clientRef:row.client_ref,engagementId:row.engagement_id,memberRole:row.member_role,consentedAt:at };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_RESPONSE_UNAVAILABLE', retrySafe:true };
       }
@@ -161,6 +168,45 @@ export function createProfessionalClientWhatsAppIdentityStore({ db, phoneHashSec
         return { ok:true, relationships, requiresSelection:relationships.length > 1 };
       } catch (_) {
         return { ok:false, code:'PROFESSIONAL_CLIENT_WHATSAPP_LOOKUP_UNAVAILABLE', retrySafe:true };
+      }
+    },
+
+
+    async listMembers({ actorId, clientRef, engagementId } = {}) {
+      if (![actorId,clientRef,engagementId].every(validId)) {
+        return { ok:false, code:'PROFESSIONAL_CLIENT_TEAM_LOOKUP_INVALID' };
+      }
+      try {
+        const result = await db.prepare(`SELECT phone_hash AS member_id,member_role AS role,
+            consent_version,consented_at,provider,status
+          FROM mrai_professional_client_whatsapp_links
+          WHERE actor_id=? AND client_ref=? AND engagement_id=?
+          ORDER BY consented_at ASC LIMIT 200`)
+          .bind(actorId,clientRef,engagementId).all();
+        return { ok:true, members:(result?.results || []).map(row => ({
+          memberId:row.member_id, role:row.role, consentVersion:row.consent_version,
+          consentedAt:row.consented_at, provider:row.provider, status:row.status,
+          permissions: rolePermissions(row.role)
+        })) };
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_LOOKUP_UNAVAILABLE',retrySafe:true };
+      }
+    },
+
+    async revokeMember({ actorId, clientRef, engagementId, memberId, now: at = now() } = {}) {
+      if (![actorId,clientRef,engagementId].every(validId) || !HASH.test(memberId || '') || !validTime(at)) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_REVOKE_INVALID' };
+      }
+      try {
+        const result = await db.prepare(`UPDATE mrai_professional_client_whatsapp_links
+          SET status='REVOKED',revoked_at=?
+          WHERE actor_id=? AND client_ref=? AND engagement_id=? AND phone_hash=? AND status='ACTIVE'`)
+          .bind(at,actorId,clientRef,engagementId,memberId).run();
+        return Number(result?.meta?.changes || 0) === 1
+          ? { ok:true,revoked:true }
+          : { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_MEMBER_NOT_FOUND' };
+      } catch (_) {
+        return { ok:false,code:'PROFESSIONAL_CLIENT_TEAM_REVOKE_UNAVAILABLE',retrySafe:true };
       }
     },
 
