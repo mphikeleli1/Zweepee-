@@ -29,6 +29,7 @@ import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
+import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
 
 export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
@@ -65,6 +66,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
+  const universalMerchantOrders = createUniversalMerchantOrderStore(db);
   async function completeTaskAndQueueResponse({ actorId, task, patch, source, deliveryContext, now }) {
     if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
         typeof deliveryContext.inboundEventId !== 'string' ||
@@ -460,6 +462,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     eventStore,
     approvalStore,
     responseOutbox,
+    universalMerchantOrders,
     prepareAction(input = {}) {
       return prepareCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
