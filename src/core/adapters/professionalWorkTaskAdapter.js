@@ -194,11 +194,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 columns: entity('columns'),
                 rows: entity('rows')
               };
-            } else if (toolId === 'professional.document_assemble') {
+            } else if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report') {
               toolInput = {
                 title: entity('title'),
-                documentType: entity('document_type') || 'PROFESSIONAL_DOCUMENT',
-                sections: entity('sections')
+                documentType: entity('document_type') ||
+                  (toolId === 'professional.evidence_report' ? 'PROFESSIONAL_REPORT' : 'PROFESSIONAL_DOCUMENT'),
+                sections: entity('sections'),
+                ...(toolId === 'professional.evidence_report' ? { evidence: entity('evidence') } : {})
               };
             } else {
               return fail('PROFESSIONAL_TOOL_NOT_FOUND');
@@ -208,7 +210,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
             }
             const toolResult = nativeTools.run({ toolId, input: toolInput });
             if (!toolResult.ok) return toolResult;
-            if (toolId === 'professional.document_assemble') {
+            if (toolId === 'professional.document_assemble' || toolId === 'professional.evidence_report') {
               const saved = await this.saveWorkProduct({
                 ...input,
                 productId: target.task.preparedActionRef.workProducts?.slice(-1)[0]?.title === toolResult.title
@@ -227,8 +229,17 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
                 entry: {
                   toolRunId: makeId('toolrun'), toolId,
                   toolVersion: toolResult.toolVersion, input: toolInput,
-                  result: { title: toolResult.title, sectionCount: toolResult.sectionCount,
-                    characterCount: toolResult.characterCount, productId: saved.workProducts?.slice(-1)[0]?.productId || null },
+                  result: {
+                    title: toolResult.title, sectionCount: toolResult.sectionCount,
+                    characterCount: toolResult.characterCount,
+                    ...(toolId === 'professional.evidence_report' ? {
+                      evidenceCount: toolResult.evidenceCount,
+                      unresolvedEvidenceReferences: toolResult.unresolvedEvidenceReferences,
+                      unreferencedEvidenceIds: toolResult.unreferencedEvidenceIds,
+                      gapCount: toolResult.gapCount
+                    } : {}),
+                    productId: saved.workProducts?.slice(-1)[0]?.productId || null
+                  },
                   provenance: toolResult.provenance, status: 'COMPLETED',
                   professionalSignOff: false
                 }, now
