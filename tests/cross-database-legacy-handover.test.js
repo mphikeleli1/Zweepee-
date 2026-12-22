@@ -56,7 +56,7 @@ test('manual-review legacy state cannot enter automatic cross-database transfer'
     async batch() { writes += 1; return []; }
   };
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb: tracked, coreDb: db(), assertWriteOwnership: async () => true
+    workerDb: tracked, coreDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
   });
   const now = 1700000000000;
   const phone = '27820000000';
@@ -130,7 +130,7 @@ test('pending recovery listing rejects invalid or unbounded sender queries befor
     async batch() { return []; }
   };
   const coordinator = createCrossDatabaseLegacyHandover({
-    workerDb, coreDb: db(), assertWriteOwnership: async () => true
+    workerDb, coreDb: db(), senderPhoneNumber: '27820000000', assertWriteOwnership: async () => true
   });
   assert.equal((await coordinator.listRecoverable({ phoneNumber: 'not-a-phone' })).code,
     'CROSS_DB_RECOVERY_QUERY_INVALID');
