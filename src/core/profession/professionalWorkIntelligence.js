@@ -43,6 +43,13 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const openActions = actions.filter((item) => isRecord(item) && !['DONE', 'CANCELLED'].includes(item.status));
   const overdueActions = openActions.filter((item) => Number.isFinite(item.dueAt) && item.dueAt < now);
+  const dueSoonActions = openActions.filter((item) =>
+    Number.isFinite(item.dueAt) && item.dueAt >= now && item.dueAt <= now + 7 * 24 * 60 * 60 * 1000
+  );
+  const dueTodayActions = openActions.filter((item) =>
+    Number.isFinite(item.dueAt) &&
+    new Date(item.dueAt).toDateString() === new Date(now).toDateString()
+  );
   const pendingDecisions = decisionsLog.filter((item) => isRecord(item) && !['DECIDED', 'WITHDRAWN'].includes(item.status));
   const pendingChanges = (Array.isArray(workRecord.changeRequests) ? workRecord.changeRequests : [])
     .filter((item) => isRecord(item) && item.status === 'AWAITING_EXPLICIT_CONFIRMATION');
@@ -51,13 +58,14 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
   const latestMeeting = Array.isArray(workRecord.meetings) ? workRecord.meetings.slice(-1)[0] || null : null;
   const completed = packages.filter((item) =>
     ['COMPLETED', 'APPROVED'].includes(item.status)).length;
-  const urgentAction = overdueActions[0] || openActions.find((item) => item.priority === 'URGENT') ||
+  const urgentAction = overdueActions[0] || dueTodayActions[0] || openActions.find((item) => item.priority === 'URGENT') ||
     openActions.find((item) => item.priority === 'HIGH') || null;
   const next = urgentAction
     ? { id: urgentAction.actionId, instruction: urgentAction.description, output: null }
     : inProgress[0] || unstarted[0] || openPackages[0] || null;
   const attentionItems = [
     ...overdueActions.slice(0, 10).map((item) => ({ type: 'OVERDUE_ACTION', id: item.actionId, description: item.description, dueAt: item.dueAt })),
+    ...dueSoonActions.slice(0, 10).map((item) => ({ type: 'UPCOMING_ACTION', id: item.actionId, description: item.description, dueAt: item.dueAt })),
     ...blockers.slice(0, 10).map((item) => ({ type: 'BLOCKER', ...item })),
     ...pendingDecisions.slice(0, 10).map((item) => ({ type: 'DECISION_REQUIRED', id: item.decisionId, description: item.question })),
     ...missingEvidence.slice(0, 10).map((item) => ({ type: 'EVIDENCE_REQUIRED', ...item })),
@@ -91,6 +99,8 @@ export function buildProfessionalOperatingBrief(workRecord = {}, options = {}) {
     operatingRegisters: {
       openActions: openActions.length,
       overdueActions: overdueActions.length,
+      dueTodayActions: dueTodayActions.length,
+      dueWithinSevenDays: dueSoonActions.length,
       pendingDecisions: pendingDecisions.length,
       pendingChangeConfirmations: pendingChanges.length,
       recordedMeetings: Array.isArray(workRecord.meetings) ? workRecord.meetings.length : 0,
