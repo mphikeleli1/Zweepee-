@@ -82,6 +82,7 @@ test('Worker Core bridge derives actor identity from the verified claimed webhoo
   assert.equal(identity.ok, true);
   assert.equal(identity.actorId, '27820000000');
   assert.equal(identity.canonicalPhoneActor, true);
+  assert.equal(identity.receivedAt, 1700000000000);
 });
 
 test('Worker Core bridge rejects an unverified sender identity', async () => {
