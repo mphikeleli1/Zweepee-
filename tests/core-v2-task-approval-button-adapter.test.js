@@ -35,6 +35,16 @@ test('structured approval button resolves actor-owned approval and uses stored t
   assert.deepEqual(invoked, { actorId: 'actor-1', taskId: 'task-1', approvalId: approval.approvalId, now: 200, deliveryContext: { provider: 'META_WEBHOOK', inboundEventId: 'wamid-1', recipient: '27821234567' } });
 });
 
+test('approval button refuses execution when authenticated recipient context is absent', async () => {
+  let calls = 0;
+  const adapter = makeAdapter({ execute: async () => { calls += 1; return { ok: true }; } });
+  const untrustedEnvelope = { ...envelope('core:v1:approve:approval_reference_123456') };
+  delete untrustedEnvelope.authenticatedRecipientPhone;
+  const result = await adapter.handle({ envelope: untrustedEnvelope, actorId: 'actor-1' });
+  assert.equal(result.code, 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED');
+  assert.equal(calls, 0);
+});
+
 test('approval button cannot select another actor approval or inject a task ID', async () => {
   let calls = 0;
   const adapter = makeAdapter({ execute: async () => { calls += 1; return { ok: true }; } });
