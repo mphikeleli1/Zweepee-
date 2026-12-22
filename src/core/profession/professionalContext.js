@@ -1,3 +1,5 @@
+import { resolveProfessionalDisciplineBlueprint } from './disciplineBlueprints.js';
+
 /**
  * Adaptive professional context for the universal professional operating system.
  *
@@ -181,8 +183,14 @@ export function buildProfessionalTaskContext(profile, task = {}) {
   const knownSpecialisations = current.specialisations.map((item) => item.name.toLocaleLowerCase());
   const specialisationKnown = !requestedSpecialisation ||
     knownSpecialisations.includes(requestedSpecialisation.toLocaleLowerCase());
+  const discipline = resolveProfessionalDisciplineBlueprint({
+    profession: current.profession.title,
+    specialisation: requestedSpecialisation
+  });
   const context = Object.freeze({
     profileId: current.profileId,
+    disciplineBlueprint: discipline.ok ? discipline.blueprint : null,
+    disciplineClarificationRequired: Boolean(discipline.clarificationRequired),
     profession: current.profession,
     specialisations: current.specialisations,
     requestedSpecialisation,
