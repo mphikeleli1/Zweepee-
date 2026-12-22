@@ -311,13 +311,13 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }
 
       const suppliedContext = isRecord(professionalWorkContext) ? professionalWorkContext : {};
-      const context = suppliedContext.ok === true && isRecord(suppliedContext.context)
+      const compileContext = suppliedContext.ok === true && isRecord(suppliedContext.context)
         ? suppliedContext.context
         : suppliedContext;
-      const compiled = buildUniversalProfessionalWorkSystem(context, {
+      const compiled = buildUniversalProfessionalWorkSystem(compileContext, {
         purpose: task.evidence?.map((item) => item.text).join(' ').slice(0, 1200) || null,
         objective: task.entities?.find((item) => ['task', 'objective', 'work'].includes(item.type))?.value || null,
-        jurisdiction: context.jurisdiction || 'UNKNOWN'
+        jurisdiction: compileContext.jurisdiction || 'UNKNOWN'
       });
       if (!compiled.ok) return fail(compiled.code || 'PROFESSIONAL_WORK_COMPILATION_FAILED');
 
