@@ -1086,6 +1086,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     requestProfessionalChange(input) {
       return professionalWork.recordChangeRequest(input);
     },
+    confirmProfessionalClientWhatsAppConsent(input) {
+      return professionalWork.confirmClientWhatsAppConsent(input);
+    },
     shareProfessionalClientItem(input) {
       return professionalWork.shareClientItem(input);
     },
