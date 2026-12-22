@@ -85,7 +85,8 @@ export function createPublicClickCollectTaskAdapter({
   const menus = new RestaurantMenuService(commerceDb);
 
   async function askForMissingInput({ actorId, task, merchant, area, address, now }) {
-    const awaiting = !merchant ? 'merchant' : !area ? 'area' : !address ? 'address' : (task.intent === 'FOOD_GROCERY_ORDER' && !value(task, 'item') && !value(task, 'product') && !value(task, 'food_item') ? 'item' : 'merchant');
+    const hasItem = Boolean(value(task, 'item') || value(task, 'product') || value(task, 'food_item'));
+    const awaiting = task.intent === 'FOOD_GROCERY_ORDER' && !hasItem ? 'item' : !merchant ? 'merchant' : (task.intent !== 'FOOD_GROCERY_ORDER' && !area) ? 'area' : !address ? 'address' : 'merchant';
     const journeyId = 'public-click-collect-' + task.taskId;
     let journey = await createJourney(journeyStore, {
       actorId, journeyId, taskId: task.taskId, capability: task.capabilityId,
@@ -221,7 +222,7 @@ export function createPublicClickCollectTaskAdapter({
       const area = value(task, 'collection_location') || value(task, 'location') || value(task, 'suburb');
       const address = value(task, 'delivery_address') || value(task, 'delivery_location', 240);
       const item = value(task, 'item') || value(task, 'product') || value(task, 'food_item');
-      if (!merchant || !area || !address || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
+      if (!merchant || (task.intent !== 'FOOD_GROCERY_ORDER' && !area) || !address || (task.intent === 'FOOD_GROCERY_ORDER' && !item)) {
         const asked = await askForMissingInput({ actorId, task, merchant, area, address, now });
         return asked.ok ? { ok: true, outcome: 'CLICK_COLLECT_CLARIFICATION_REQUIRED', ...asked } : asked;
       }
@@ -260,7 +261,8 @@ export function createPublicClickCollectTaskAdapter({
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
       const data = { ...journey.data, [journey.data.awaiting]: String(answer).trim() };
-      const nextAwaiting = !data.merchant ? 'merchant' : !data.area ? 'area' : !data.address ? 'address' : (journey.capability === 'commerce.food' && !data.item ? 'item' : null);
+      const isFood = journey.capability === 'commerce.food';
+      const nextAwaiting = isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : (!isFood && !data.area) ? 'area' : !data.address ? 'address' : null;
       if (nextAwaiting) {
         const nextQuestion = questionFor(nextAwaiting);
         const advanced = await advanceJourney(journeyStore, {
