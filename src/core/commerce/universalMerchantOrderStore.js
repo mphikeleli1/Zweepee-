@@ -30,6 +30,8 @@ export function createUniversalMerchantOrderStore(db) {
       const basket = Array.isArray(input?.basket) ? input.basket : [];
       const goods = input?.goodsSubtotalCents;
       const courier = input?.courierAmountCents;
+      const isCollection = input?.fulfilmentMethod === 'CLICK_AND_COLLECT';
+      const isDelivery = input?.fulfilmentMethod === 'DELIVERY';
       const margin = input?.platformMarginCents;
       const total = input?.customerTotalCents;
       if (!id(input?.orderId) || !id(input?.actorId) || !id(input?.taskId) ||
@@ -64,8 +66,9 @@ export function createUniversalMerchantOrderStore(db) {
         .bind(input.orderId,input.actorId,input.taskId,input.idempotencyKey,input.payloadHash,
           input.merchantId || null,input.merchantName.trim(),input.merchantCategory.trim(),
           input.branchId || null,input.branchName || null,input.collectionAddress.trim(),
-          input.deliveryAddress.trim(),'CLICK_AND_COLLECT',safeJson(basket),goods,
-          input.courierProviderId,input.courierQuoteId,courier,input.courierQuoteExpiresAt,
+          input.deliveryAddress || null,input.fulfilmentMethod,safeJson(basket),goods,
+          input.courierProviderId || null,input.courierQuoteId || null,isCollection ? null : courier,
+          isCollection ? null : input.courierQuoteExpiresAt,
           margin,total,'ZAR',now,now).run();
       const saved = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND task_id=? LIMIT 1')
         .bind(input.actorId,input.taskId).first();
