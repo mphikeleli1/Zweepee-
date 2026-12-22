@@ -191,3 +191,15 @@ processing token and returns it to the coordinator. Recovery uses this persisted
 `VALIDATED_JOURNEY_ANSWER` payload before considering any fresh interpretation. This
 prevents a retry from asking AI to reinterpret an answer whose original validated intent
 was already durably prepared. Corrupt or unbound prepared data fails closed.
+
+
+### Cross-database result acknowledgement fence
+
+Core may commit a task or journey mutation in Core D1 before it can persist the
+corresponding result into the Worker's inbound-event row. The Worker result write is
+fenced by the current PROCESSING status, exact processing token, actor identity, and
+message hash. If that write changes anything other than exactly one row, Core returns
+`INBOUND_EVENT_RESULT_PERSISTENCE_PENDING` with `retrySafe: true`; it must not return
+a successful inbound result. The next owner recovers from the durable Core task or
+journey state and the prepared answer/event identity. This is a cross-database
+reconciliation case, not permission to repeat the original mutation blindly.
