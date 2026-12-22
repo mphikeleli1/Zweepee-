@@ -54,6 +54,7 @@ export async function createTaskBatch(store, plan, actorId, now = Date.now(), op
       order: task.order,
       intent: task.intent,
       ...(task.workAction ? { workAction: task.workAction } : {}),
+      ...(task.workTargetTaskId ? { workTargetTaskId: task.workTargetTaskId } : {}),
       ...(task.workProductDraft ? { workProductDraft: structuredClone(task.workProductDraft) } : {}),
       capabilityId: task.capabilityId,
       availability: task.availability,
