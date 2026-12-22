@@ -110,6 +110,14 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       if (sourceEventKey !== null && !/^[A-Za-z0-9_-]{32,128}$/.test(sourceEventKey)) {
         return { ok: false, code: 'VAULT_SOURCE_EVENT_KEY_INVALID' };
       }
+      if (input.custody != null &&
+          (!input.custody || typeof input.custody !== 'object' || Array.isArray(input.custody) ||
+           typeof input.custody.purpose !== 'string' || !input.custody.purpose.trim() || input.custody.purpose.trim().length > 96 ||
+           typeof input.custody.consentId !== 'string' || !input.custody.consentId.trim() || input.custody.consentId.trim().length > 180 ||
+           (input.custody.workflowRef != null && (typeof input.custody.workflowRef !== 'string' || input.custody.workflowRef.length > 180)) ||
+           (input.custody.provider != null && (typeof input.custody.provider !== 'string' || input.custody.provider.length > 32)))) {
+        return { ok: false, code: 'VAULT_CUSTODY_METADATA_INVALID' };
+      }
       const ownerKey = await ownerLookupKey(owner, encryptionSecret);
       if (sourceEventKey) {
         const existing = await db.prepare(
