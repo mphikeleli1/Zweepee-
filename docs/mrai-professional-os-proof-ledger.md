@@ -471,3 +471,10 @@ The default profile resolver treats `PROFESSIONAL_PROFILE_NOT_CONFIGURED` as an 
 - The authenticated bridge lists only that engagement's active members and sends each member an individual single-use room grant through the existing WhatsApp transport. Member phone numbers are decrypted server-side only for delivery; they are not returned in member listings or professional responses.
 - Every link is read-only and scoped to the same engagement's CLIENT_VISIBLE items. Delivery requires provider confirmation; uncertain/failed grants are revoked. Partial team delivery is reported with delivered/failed counts rather than claiming all members received it.
 - Requires `MRAI_PUBLIC_BASE_URL` HTTPS configuration, Worker D1 migrations 0088/0089/0090/0092 and configured WhatsApp transport. Source only; no tests/builds, migrations applied, merge or deployment.
+
+## Security hardening: exact workstream-bound client permissions
+
+- Client permission checks now require the exact professional actor ID, work-task ID, client reference and engagement ID in addition to the authenticated sender and inbound event. A matching phone/client/engagement link on another workstream cannot authorise the current action.
+- Team member listing, phone decryption for delivery, individual member revocation, room-grant revocation and room-session revocation are all scoped to the exact workstream as well as client and engagement.
+- Client message inbox writes use a stable digest of provider + inbound message ID as their interaction ID, preventing duplicate entries if the same provider event is retried.
+- This is source-level hardening; no tests/builds run and no migrations applied.
