@@ -234,7 +234,7 @@ test('sender ownership loss blocks external preparation and provider execution',
 });
 
 
-test('sender lease loss after one-shot approval consumption blocks provider side effect', async () => {
+test('sender lease loss after approval consumption can safely resume exact approval', async () => {
   const service = executionService();
   const approvalStore = memoryApprovalStore();
   let ownershipChecks = 0;
