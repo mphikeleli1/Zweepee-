@@ -7,6 +7,7 @@
  */
 import { getTask, transitionTask, updatePreparedTaskRecord } from '../tasks/taskManager.js';
 import { buildUniversalProfessionalWorkSystem } from '../profession/universalProfessionalWorkSystem.js';
+import { buildProfessionalOperatingBrief } from '../profession/professionalWorkIntelligence.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -56,8 +57,11 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           : 'WORK_PLAN_PREPARED',
         externalActionsPerformed: false,
         professionalApprovalGranted: false,
-        professionalSignOffGranted: false
+        professionalSignOffGranted: false,
+        workProducts: [],
+        operatingBrief: null
       };
+      workRecord.operatingBrief = buildProfessionalOperatingBrief(workRecord, { now });
       const saved = await transitionTask(taskStore, {
         actorId,
         taskId: task.taskId,
@@ -162,6 +166,50 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
       }, now);
       return updated.ok
         ? { ok: true, outcome: 'PROFESSIONAL_WORK_PROGRESS_RECORDED', task: updated.task, workRecord: updated.task.preparedActionRef }
+        : updated;
+    },
+
+    async saveWorkProduct({ actorId, taskId, expectedVersion, productId, title, type, content, evidence = [], now = Date.now() } = {}) {
+      if (typeof productId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(productId) ||
+          typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          typeof type !== 'string' || !/^[A-Z_]{2,40}$/.test(type) ||
+          typeof content !== 'string' || !content.trim() || content.length > 20000 ||
+          !Array.isArray(evidence) || evidence.length > 30 ||
+          evidence.some((item) => !isRecord(item) ||
+            typeof item.description !== 'string' || !item.description.trim() ||
+            item.description.length > 1000)) {
+        return fail('PROFESSIONAL_WORK_PRODUCT_INVALID');
+      }
+      const updated = await updatePreparedTaskRecord(taskStore, {
+        actorId, taskId, expectedVersion,
+        update: (record) => {
+          if (!Array.isArray(record.workProducts)) record.workProducts = [];
+          const previous = record.workProducts.filter((item) => item.productId === productId);
+          if (previous.length >= 30) throw new Error('WORK_PRODUCT_VERSION_LIMIT_REACHED');
+          const latest = previous[previous.length - 1];
+          const version = latest ? latest.version + 1 : 1;
+          record.workProducts.push({
+            productId, version, title: title.trim(), type,
+            content: content.trim(),
+            evidence: evidence.map((item) => ({
+              description: item.description.trim(),
+              ...(typeof item.reference === 'string' ? { reference: item.reference.slice(0, 500) } : {})
+            })),
+            status: 'DRAFT',
+            createdAt: now,
+            createdBy: actorId,
+            supersedesVersion: latest?.version || null,
+            approvalGranted: false,
+            professionalSignOffGranted: false
+          });
+          record.state = 'WORK_PRODUCT_DRAFTED';
+          record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
+          return record;
+        }
+      }, now);
+      return updated.ok
+        ? { ok: true, outcome: 'PROFESSIONAL_WORK_PRODUCT_DRAFT_SAVED', task: updated.task, workProducts: updated.task.preparedActionRef.workProducts }
         : updated;
     },
 
