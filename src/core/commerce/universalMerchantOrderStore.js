@@ -37,12 +37,15 @@ export function createUniversalMerchantOrderStore(db) {
       if (!id(input?.orderId) || !id(input?.actorId) || !id(input?.taskId) ||
           !id(input?.idempotencyKey) || !/^[a-f0-9]{64}$/i.test(String(input?.payloadHash || '')) ||
           !String(input?.merchantName || '').trim() || !String(input?.merchantCategory || '').trim() ||
-          !String(input?.collectionAddress || '').trim() || !String(input?.deliveryAddress || '').trim() ||
-          input?.fulfilmentMethod !== 'CLICK_AND_COLLECT' || !basket.length || basket.length > 100 ||
-          !cents(goods, true) || !cents(courier) || !cents(margin, true) ||
-          !cents(total) || total !== goods + courier + margin ||
-          !String(input?.courierProviderId || '').trim() || !String(input?.courierQuoteId || '').trim() ||
-          !Number.isSafeInteger(input?.courierQuoteExpiresAt) || input.courierQuoteExpiresAt <= now ||
+          !String(input?.collectionAddress || '').trim() ||
+          !(isCollection || (isDelivery && String(input?.deliveryAddress || '').trim())) ||
+          !(isCollection || isDelivery) || !basket.length || basket.length > 100 ||
+          !cents(goods, true) || !cents(courier, isCollection) || !cents(margin, true) ||
+          !cents(total) || total !== goods + (isCollection ? 0 : courier) + margin ||
+          (isDelivery && (!String(input?.courierProviderId || '').trim() || !String(input?.courierQuoteId || '').trim() ||
+            !Number.isSafeInteger(input?.courierQuoteExpiresAt) || input.courierQuoteExpiresAt <= now)) ||
+          (isCollection && (input?.deliveryAddress || input?.courierProviderId || input?.courierQuoteId ||
+            courier !== 0 || (input?.courierQuoteExpiresAt !== null && input?.courierQuoteExpiresAt !== undefined))) ||
           input?.currency !== 'ZAR') return fail('MERCHANT_ORDER_INPUT_INVALID');
       for (const item of basket) {
         if (!String(item?.itemId || '').trim() || !String(item?.name || '').trim() ||
