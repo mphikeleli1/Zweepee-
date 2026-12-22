@@ -75,7 +75,7 @@ export function resolvePublicClickCollectAnswerSchema(journey) {
 }
 
 export function createPublicClickCollectTaskAdapter({
-  taskStore, journeyStore, env = {}, fetchImpl, commerceDb,
+  taskStore, journeyStore, env = {}, fetchImpl, commerceDb, universalMerchantOrders,
   capabilityId = 'commerce.retail', capabilityIds = ['commerce.food', 'commerce.retail'],
   supportedIntents = ['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING']
 } = {}) {
@@ -269,7 +269,8 @@ export function createPublicClickCollectTaskAdapter({
     };
     let payloadHash;
     try {
-      const canonical = JSON.stringify(payload, Object.keys(payload).sort());
+      const canonicalise = (value) => Array.isArray(value) ? value.map(canonicalise) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalise(value[key])])) : value;
+      const canonical = JSON.stringify(canonicalise(payload));
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
       payloadHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     } catch (_) { return fail('MERCHANT_ORDER_HASH_FAILED'); }
