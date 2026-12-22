@@ -11,7 +11,7 @@ import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.j
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
-import { getTask, transitionTask } from './tasks/taskManager.js';
+import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
@@ -62,6 +62,26 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
   const responseOutbox = createD1ResponseOutbox(db);
+  async function completeTaskAndQueueResponse({ actorId, task, patch, source, deliveryContext, now }) {
+    if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
+        typeof deliveryContext.inboundEventId !== 'string' ||
+        !/^\\d{7,15}$/.test(deliveryContext.recipient || '')) {
+      return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
+    }
+    const prepared = await responseOutbox.prepare({
+      actorId, provider: deliveryContext.provider,
+      inboundEventId: deliveryContext.inboundEventId,
+      taskId: task.taskId, executionId: task.executionId,
+      recipient: deliveryContext.recipient,
+      responseText: 'Your request has been completed successfully.'
+    }, now);
+    if (!prepared.ok) return prepared;
+    return transitionTaskWithResponse(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: task.version,
+      nextStatus: 'COMPLETED', patch, source, response: prepared.record
+    }, now);
+  }
+
   const legacyStateReader = createLegacyStateReader(db);
   // Core owns a fenced, compare-and-swap continuity port for the existing food checkpoint.
   // This preserves legacy checkout state without taking over order/payment execution.
@@ -460,7 +480,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return { ...prepared, task: saved.task };
     },
     async executeTaskAction(input = {}) {
-      const { actorId, taskId, approvalId, now = Date.now() } = input;
+      const { actorId, taskId, approvalId, now = Date.now(), deliveryContext = null } = input;
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
@@ -489,13 +509,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!latest.ok || latest.task.status !== 'EXECUTING') return { ...result, taskPersistence: 'PENDING' };
       const execution = result.execution || null;
       if (result.outcome === 'VERIFIED_SUCCESS' && result.completionEvidence) {
-        const saved = await transitionTask(taskStore, {
-          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'COMPLETED',
+        const saved = await completeTaskAndQueueResponse({
+          actorId, task: latest.task,
           patch: {
             providerReceipt: execution?.evidence || null,
             completionEvidence: result.completionEvidence
-          }
-        }, now);
+          },
+          deliveryContext, now
+        });
         return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
       }
       if (execution?.state === 'PREPARED') {
@@ -520,7 +541,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return { ...result, task: saved.ok ? saved.task : null, taskPersistence: saved.ok ? 'CONFIRMED' : 'PENDING' };
     },
     async recoverTaskAction(input = {}) {
-      const { actorId, taskId, now = Date.now() } = input;
+      const { actorId, taskId, now = Date.now(), deliveryContext = null } = input;
       if (previewOnly || !executionService || typeof executionService.recoverUnknown !== 'function') {
         return { ok: false, code: 'TASK_EXECUTION_RECOVERY_UNAVAILABLE' };
       }
@@ -562,11 +583,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         const completionEvidence = issueVerifiedCompletionEvidence({
           kind: 'provider_receipt', reference, taskId, executionId: task.executionId
         });
-        const saved = await transitionTask(taskStore, {
-          actorId, taskId, expectedVersion: latest.task.version, nextStatus: 'COMPLETED',
+        const saved = await completeTaskAndQueueResponse({
+          actorId, task: latest.task,
           patch: { providerReceipt: recovered.evidence, completionEvidence },
-          source
-        }, now);
+          source, deliveryContext, now
+        });
         return saved.ok ? { ok: true, outcome: 'TASK_EXECUTION_RECOVERED', task: saved.task } : saved;
       }
       if (recovered.state === 'FAILED') {
