@@ -48,6 +48,7 @@ export function buildProfessionalOperatingDashboard(record = {}) {
         workPackageId: x.workPackageId || null,
         expectedDeliverable: x.expectedDeliverable || null,
         deliverableReference: x.deliverableReference || null,
+        evidenceCount: Array.isArray(x.evidence) ? x.evidence.length : 0,
         qualityReviewStatus: latestReview?.status || 'NOT_REVIEWED',
         createdAt: x.createdAt
       };
@@ -61,6 +62,10 @@ export function buildProfessionalOperatingDashboard(record = {}) {
     practiceOperations: list(record.practiceOperations, 30),
     latestQualityReview: latestReview,
     risks: list(work.riskRegister, 20),
+    workPackageEvidence: list(record.workPackageEvidence, 100).map((item) => ({
+      evidenceId: item.evidenceId, workPackageId: item.workPackageId,
+      description: item.description, verificationStatus: item.verificationStatus
+    })),
     blockers: (Array.isArray(work.workPackages) ? work.workPackages : [])
       .filter((x) => x.status === 'BLOCKED' || x.blocked === true)
       .map((x) => ({ workPackageId: x.id, issue: x.blocker || x.instruction })),
