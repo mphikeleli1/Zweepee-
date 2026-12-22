@@ -661,7 +661,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesJobLifecycleStore.submitWorkCompletion(input);
     },
-    reviewTradesJobCompletion(input = {}) {
+    proposeTradesJobVariation(input = {}) {\n      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });\n      return tradesJobLifecycleStore.proposeVariation(input);\n    },\n    getTradesJobVariations(input = {}) {\n      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });\n      return tradesJobLifecycleStore.getVariations(input);\n    },\n    reviewTradesJobVariation(input = {}) {\n      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });\n      return tradesJobLifecycleStore.reviewVariation(input);\n    },\n    reviewTradesJobCompletion(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesJobLifecycleStore.reviewWorkCompletion(input);
     },
