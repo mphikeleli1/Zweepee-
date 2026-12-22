@@ -1200,7 +1200,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore, nativeTools = nul
               return saveClarification('There are more than 100 unbilled time entries. Please split this into smaller invoice periods.');
             }
             const dueDateRaw = entity('due_date');
-            if (dueDateRaw && !/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDateRaw)) {
+            if (dueDateRaw && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDateRaw)) {
               return saveClarification('What exact invoice due date should I use? Please give it as YYYY-MM-DD.');
             }
             const total = Math.round(unbilled.reduce((sum, item) =>
