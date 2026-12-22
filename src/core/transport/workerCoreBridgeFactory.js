@@ -151,7 +151,7 @@ export function createWorkerCoreBridge({
       return bridge.handle({
         ...input,
         actorId: identity.actorId,
-        authenticatedRecipientPhone: identity.address.replace(/@c\\.us$/, ''),
+        authenticatedRecipientPhone: identity.address.replace(/@c\.us$/, ''),
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
