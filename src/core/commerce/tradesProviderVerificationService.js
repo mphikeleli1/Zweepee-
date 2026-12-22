@@ -32,9 +32,13 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         const result = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
             experience_json,credential_claims_json,authority_credentials_json,profile_version,created_at,updated_at
-          FROM core_trades_providers WHERE verification_status='PENDING_REVIEW' AND public_listing_consent=1
+          FROM core_trades_providers
+          WHERE public_listing_consent=1 AND (
+            verification_status='PENDING_REVIEW' OR
+            (verification_status='VERIFIED' AND verification_valid_until <= ?)
+          )
           ORDER BY created_at ASC LIMIT ?
-        `).bind(limit).all();
+        `).bind(now(), limit).all();
         return { ok: true, cases: (result.results || []).map((row) => ({
           providerActorId: row.actor_id, businessName: row.business_name, trade: row.trade,
           specialisations: JSON.parse(row.specialisations_json),
@@ -73,11 +77,13 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
       try {
         row = await db.prepare(`
           SELECT actor_id,business_name,trade,specialisations_json,service_areas_json,
-            experience_json,credential_claims_json,authority_credentials_json,public_listing_consent,profile_version,verification_status
+            experience_json,credential_claims_json,authority_credentials_json,public_listing_consent,profile_version,verification_status,verification_valid_until
           FROM core_trades_providers WHERE actor_id=? LIMIT 1
         `).bind(providerActorId).first();
       } catch (_) { return fail('TRADES_VERIFICATION_PROFILE_LOOKUP_FAILED'); }
-      if (!row || row.verification_status !== 'PENDING_REVIEW' ||
+      const reverifyExpired = row?.verification_status === 'VERIFIED' &&
+        Number.isFinite(row.verification_valid_until) && row.verification_valid_until <= timestamp;
+      if (!row || (row.verification_status !== 'PENDING_REVIEW' && !reverifyExpired) ||
           row.profile_version !== expectedProfileVersion || row.public_listing_consent !== 1) {
         return fail('TRADES_VERIFICATION_PROFILE_STALE_OR_INELIGIBLE');
       }
@@ -120,9 +126,11 @@ export function createTradesProviderVerificationService({ db, provider, now = ()
         const update = db.prepare(`
           UPDATE core_trades_providers SET verification_status=?, verification_evidence_json=?,
             verification_valid_until=?, updated_at=?
-          WHERE actor_id=? AND profile_version=? AND verification_status='PENDING_REVIEW'
+          WHERE actor_id=? AND profile_version=? AND verification_status=?
+            AND (verification_status='PENDING_REVIEW' OR verification_valid_until<=?)
             AND public_listing_consent=1
-        `).bind(status, JSON.stringify(evidenceRefs), credential?.validUntil || null, timestamp, providerActorId, expectedProfileVersion);
+        `).bind(status, JSON.stringify(evidenceRefs), credential?.validUntil || null, timestamp,
+          providerActorId, expectedProfileVersion, row.verification_status, timestamp);
         const audit = db.prepare(`
           INSERT INTO core_trades_provider_verification_audit
           (decision_id,actor_id,profile_version,reviewer_actor_id,decision,verification_provider,
