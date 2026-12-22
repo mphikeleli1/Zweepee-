@@ -184,6 +184,7 @@ export function createProfessionalWorkTaskAdapter({ taskStore } = {}) {
           };
           record.state = 'WORK_IN_PROGRESS';
           record.updatedAt = now;
+          record.operatingBrief = buildProfessionalOperatingBrief(record, { now });
           return record;
         }
       }, now);
