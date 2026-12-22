@@ -488,6 +488,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     async executeTaskAction(input = {}) {
       const { actorId, taskId, approvalId, now = Date.now(), deliveryContext = null } = input;
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
+      if (!deliveryContext || !['GREEN_API', 'META_WEBHOOK'].includes(deliveryContext.provider) ||
+          typeof deliveryContext.inboundEventId !== 'string' ||
+          !/^\d{7,15}$/.test(deliveryContext.recipient || '')) return { ok: false, code: 'AUTHENTICATED_RESPONSE_DELIVERY_CONTEXT_REQUIRED' };
+
       const found = await getTask(taskStore, actorId, taskId);
       if (!found.ok) return found;
       const task = found.task;
