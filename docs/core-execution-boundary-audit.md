@@ -1,0 +1,132 @@
+# Core execution boundary audit
+
+Status: source inspection only; not a runtime or deployment sign-off.
+
+Branch: `fix/whatsapp-greeting-capability-and-pending-owner`
+
+## Confirmed remaining boundaries
+
+| Area | Current source evidence | Required consolidation |
+|---|---|---|
+| WhatsApp orchestration | `src/worker.js` constructs `WhatsAppSessionEngine` and still dispatches substantial inbound work through it. | Move each remaining journey behind the existing Core inbound coordinator and capability adapters before retiring the session engine. |
+| Employment | `src/worker.js` and `src/whatsapp/sessionEngine.js` still construct/use `JobSeekerOnboardingEngine` and `EmploymentJourneyEngine`. | Move durable employment journey state and transitions behind the existing Core employment capability; preserve existing candidate data and consent records. |
+| Legacy execution compatibility | `src/whatsapp/sessionEngine.js` still imports `AgentExecutionEngine` from `src/lib/executionEngine.js`, while that module was retired. The session engine still calls `this.executionEngine.get`, `executeApproved`, `beginPortalHandoff`, `recordUserReportedSubmission`, and `prepare`. | Migrate these exact operations to Core's execution/task/approval APIs and compatibility store. Do not restore a second execution engine or simply delete the calls. |
+| Universal execution composition | The inbound Worker constructs one Core execution runtime and injects it into `WhatsAppSessionEngine`; session code no longer creates a separate runtime when invoked through the Worker. | Keep all request paths on the same composition boundary and remove the constructor fallback once all callers inject Core runtime. |
+| Food fulfilment | `src/worker.js` retains `fulfillVerifiedFoodOrder` and direct orchestration around legacy restaurant order state. | Route fulfilment and tracking through the existing universal merchant order, payment and courier coordinators; retain only a thin provider adapter at the edge. |
+| Core compatibility state | `src/core/runtime.js` still composes `createLegacyStateReader` and `createLegacyFoodStateStore` over Worker DB. | Treat these as temporary, explicitly fenced compatibility reads/writes. Migrate data only through the established ownership-checked handover; do not point Core task state at Worker DB. |
+
+## Immediate build blocker
+
+The retired `src/lib/executionEngine.js` is no longer imported by `src/whatsapp/sessionEngine.js`. Its submission lifecycle is now exposed through Core `ExecutionService` methods and Core's D1 compatibility store. The existing rows are retained; there is no parallel engine. Partner execution is a fallback after a destination-specific direct Core provider, and official portal handoff is restricted to the destination's configured submission-channel URLs. The migration remains unverified until tests/build and runtime configuration are checked.
+
+## Recovered legacy submission contract
+
+The original implementation was recovered from the repository history (not restored to the branch). Its exact lifecycle is:
+
+- `prepare` creates an actor-owned `agent_executions` row in `AWAITING_APPROVAL` with a SHA-256 hash of the full payload and a ten-minute approval expiry.
+- `executeApproved` checks actor identity, explicit approval, exact payload hash and expiry; atomically claims the row before invoking a destination adapter with the execution ID as idempotency key.
+- A verified provider receipt alone moves the record to `COMPLETED`. Ambiguous exceptions become `EXECUTION_UNCERTAIN` and must not be retried blindly.
+- If no provider adapter is configured, the state remains unsubmitted and the user may be offered an allowlisted official-portal handoff. Handoff records `AWAITING_USER_PORTAL` and extends the reference-tracking window.
+- A user-supplied reference is recorded as `USER_REPORTED_SUBMISSION` / `AWAITING_PROVIDER_VERIFICATION`, never as provider-confirmed completion.
+- A signed, fresh provider callback may move only a matching actor-owned portal submission to `COMPLETED` with `PROVIDER_VERIFIED` evidence.
+- Status lookup is actor-scoped and returns the user-facing reference, portal and proof status without exposing another actor's record.
+
+The current Core `mrai_executions` lifecycle uses a different state model (`PREPARED/APPROVED/SUBMITTED/SUCCEEDED/FAILED/UNKNOWN`) and cannot be substituted by renaming methods. The old configured submission adapter is also not equivalent to the current Core connector registration: the current partner adapter is registered by provider ID/domain, while the retired engine looked up adapters by destination. A correct migration must bridge these differences explicitly, preserve existing `agent_executions` rows and use the shared Core approval gate. No execution route should be enabled until this is implemented and tested.
+
+## Required order
+
+1. Verify the Core-owned submission compatibility lifecycle, including status, payload-hash approval, single-use execution claim, provider receipt, portal handoff and user-reported-reference capture.
+2. Ensure every Worker caller injects the single Core execution runtime; remove the temporary constructor fallback.
+3. Migrate employment journeys and durable candidate state to the existing Core employment adapter without losing consent or profile records.
+4. Migrate food fulfilment to the existing universal merchant order lifecycle and remove Worker-level duplicate orchestration.
+5. Complete compatibility data handover only after actor ownership, row counts, checksums and recovery behaviour are proven.
+6. Retire the remaining session engine only after every live inbound journey is Core-routed and regression-tested.
+
+## Verification status
+
+- Source files inspected on the authorised branch.
+- The stale `AgentExecutionEngine` import and constructor were removed from WhatsApp; the session path now uses Core `ExecutionService` only.
+- Core `ExecutionService` and `D1ExecutionStore` now own the legacy submission lifecycle over existing rows, with payload-hash approval, actor ownership, atomic claim, verified provider receipt, exact official-channel portal URL validation and unverified user-reference capture.
+- The Worker inbound composition root now creates and injects the Core execution runtime.
+- Regression tests were added for preparation, provider execution, portal URL rejection and user-reference capture; they have not been run.
+- Recovered the original execution engine implementation from Git history to establish the exact legacy payload-hash, expiry, approval, portal-handoff, user-reference and provider-proof contract; the historical file was not restored.
+- A static architecture-audit guard was added to report unresolved relative JavaScript imports.
+- The audit script has not been run.
+- Tests, builds, database migrations, merges and deployments have not been run or performed.
+- No claim is made that the deployed Worker matches this branch.
+
+
+## Employment and food domain consolidation follow-up
+
+### Employment
+- The Core runtime already registers one `employment.candidate` adapter for `JOB_SEEKING`, `CV_REQUEST` and application-pack correction.
+- The Core adapter uses durable Core tasks/journeys and reuses the existing deterministic onboarding transition logic; it is the intended owner of candidate onboarding and CV preparation.
+- The WhatsApp session engine still contains a second legacy employment workflow, including KV onboarding state, candidate campaign orchestration, pending Lever questions and application actions.
+- Do not delete that legacy workflow until the Core front-door route is enabled in a controlled environment and proves equivalent handling for onboarding, resume/profile data, current vacancy discovery, application packs, screening answers, per-application approval, status and recovery.
+- Employer-side campaign dispatch and ATS submission are not automatically covered by the candidate-facing Core adapter. They need explicit Core-owned provider/action contracts before the legacy methods can be retired.
+
+### Food and delivery
+- The Core runtime maps both `commerce.food` and `commerce.retail` to the shared public merchant delivery adapter; the common merchant order approval coordinator is composed separately in Core.
+- The Core discovery adapter intentionally reports `orderSubmissionEnabled: false`; order preparation and approval are separate from actual merchant submission, payment and courier execution.
+- The Worker still owns `fulfillVerifiedFoodOrder` and several restaurant-payment webhook fulfilment call sites. These remain a second operational path until the Core order/payment/courier lifecycle is proven end-to-end against the existing restaurant ledger and provider callbacks.
+- Do not remove the legacy fulfilment path or redirect payment webhooks until Core can reconcile existing orders, idempotency keys, provider payment references, merchant submission outcomes, courier booking outcomes and ambiguous failures without duplicate charges or orders.
+
+### Cutover rule
+The production Core front-door route remains explicitly gated by `CORE_V2_WHATSAPP_ENABLED` and a separately provisioned `CORE_DB`. Source-level adapter registration is not proof of operational cutover. Keep the legacy route intact as the controlled fallback until the Core route has passing regression evidence and real provider configuration is verified.
+
+
+### Food payment and fulfilment ownership update
+- Food settlement orchestration now lives at `src/core/commerce/foodPaymentSettlement.js` and is invoked through Core runtime's `settleLegacyFoodPayment()` method for both signed Paystack webhook settlement and operator recovery.
+- The Worker no longer imports or owns the settlement coordinator. It supplies provider-verified payment evidence and authenticated legacy order access to the Core runtime.
+- Paid legacy-order import, courier lookup/booking, and customer/merchant notice queueing now live in `src/core/commerce/legacyFoodOrderFulfilment.js`. The same Core runtime instance is reused for settlement and fulfilment within each payment operation.
+- Existing `restaurant_orders` rows are retained as compatibility projections; the Core merchant-order store remains the authoritative new lifecycle. Worker DB projection writes remain until a separately verified dual-read/cutover migration is completed.
+- Scheduled recovery still reads eligible legacy rows and delegates fulfilment to Core. It does not directly book couriers or send WhatsApp notices.
+- Added fail-closed Core fulfilment tests. No tests/builds were run, and no database migrations, merge or deployment occurred.
+
+Remaining cutover gates:
+1. Move legacy restaurant-order read/write projections and payment-reconciliation audit writes behind explicit Core compatibility-store methods.
+2. Verify all Paystack webhook, operator-recovery and scheduled-recovery paths against existing ledger rows and provider callbacks.
+3. Prove duplicate payment webhooks, concurrent recovery, courier timeouts, ambiguous booking lookups and notice retries cannot duplicate charges, orders, bookings or messages.
+4. Only then plan a lossless migration and remove the legacy restaurant ledger.
+
+
+### Legacy restaurant-order compatibility boundary
+- Added `src/core/compatibility/legacyFoodOrderStore.js` as the sender-fenced Core compatibility store for legacy restaurant-order courier projection and Paystack/operations reconciliation audit writes.
+- Core runtime creates it only from the existing ownership-guarded Worker D1 binding. Settlement and fulfilment call Core runtime methods; those coordinators no longer issue direct Worker D1 writes for reconciliation events, operator audit entries, or courier projection updates.
+- Existing legacy records and tables are retained. This is boundary consolidation, not data migration or production cutover. Legacy order lookup and payment-state CAS remain on the existing restaurant-order service pending a separately verified authoritative read/settlement migration.
+- Tests remain unrun.
+
+
+### Food compatibility operation-ownership guard
+- Added `IdempotencyManager.assertOwned()`, which verifies the exact live D1 processing row and lock token and rejects completed, replaced, missing, or non-D1 claims.
+- The signed Paystack `charge.success` food path now passes that claim assertion into `createFoodCoreRuntime`; each guarded legacy-D1 statement rechecks the live claim through the existing ownership-guarded D1 wrapper.
+- Added focused source tests for matching, completed/replaced, and unavailable claims. They have not been run.
+- Operator evidence recovery and scheduled courier recovery still construct the food runtime without a compatible operation-scoped lease. The new compatibility store therefore remains unavailable on those paths and fails closed; they must not be switched to an empty/no-op ownership callback. Their own authenticated single-operation leases are the next required integration.
+
+
+### Operator and scheduled food recovery leases
+- The audited operator Paystack recovery now claims a durable D1 idempotency lease keyed by order and verified provider transaction. It passes the live claim assertion into Core and completes the claim only after a non-retry settlement result; ambiguous/safe-retry outcomes retain the lease until stale-claim recovery.
+- Scheduled paid-food courier recovery now claims a durable per-order D1 lease. The Core runtime and `RestaurantMenuService` both receive the same operation guard, so Core ledger writes, compatibility projection/audit writes, and legacy payment-state CAS statements recheck ownership before each D1 operation.
+- `fulfillVerifiedFoodOrder` now refuses to run without an injected operation-leased Core runtime. This prevents any remaining caller from silently constructing an unguarded runtime.
+- Courier failures do not release their lease immediately. After the existing stale-lease window, a later attempt re-enters Core's provider-lookup-first recovery; it does not blindly submit another booking.
+- The scheduler's surrounding legacy notice and stale-notice bookkeeping remains Worker-owned and has not been migrated in this step. No legacy tables were deleted. Regression tests and end-to-end verification remain outstanding.
+
+- The remaining unmatched Paystack charge event is also recorded through the same Core compatibility store under the live webhook lease. It remains a payment-ingress reconciliation record, not a claimed food-order payment.
+
+
+### Unresolved recovery lease lifecycle
+- Added `IdempotencyManager.abandon()`: it stops local lease renewal while retaining the durable D1 PROCESSING row and its owner token. The row is not deleted or marked completed.
+- `assertOwned()` now rejects a claim whose last durable renewal is at least 120 seconds old. A later worker can reclaim only through the existing compare-and-set on the exact observed timestamp and previous lock token.
+- Operator recovery abandons unresolved claims on rejected, safe-retry, and exception exits. Scheduled courier recovery completes only after a confirmed booking; otherwise it abandons the lease for stale-window recovery. This prevents returned requests from continuing to renew abandoned work indefinitely.
+- Added tests for stale-claim rejection, abandoned-claim persistence, concurrent D1 claim exclusion, ambiguous courier lookup (no rebooking), definitive not-found (one booking), and provider-found recovery (persist without resubmission). Tests have not been run.
+
+- Scheduled courier recovery no longer bulk-rewrites stale legacy `PROCESSING` booking rows to `UNCERTAIN` in Worker code. It selects stale attempts by `courier_booking_attempted_at`, claims each order, then lets Core import the ambiguous state as `BOOKING_PENDING` and perform provider-lookup-first reconciliation under the same operation lease.
+- Stale WhatsApp notice-state bookkeeping is still performed by the scheduled Worker path and remains a separate migration item; it is not treated as courier booking evidence.
+
+
+### Scheduled food notice-state ownership moved into Core
+- Stale payment-initialization, restaurant-notification, food-expiry, courier-failure, and courier-booking notice claims are now quarantined by `LegacyFoodOrderStore.quarantineStaleNoticeClaims()`. The store performs the eight conditional state transitions as one D1 batch through the ownership-guarded Core compatibility boundary.
+- The scheduled courier task acquires a durable D1 idempotency claim scoped to its scheduled run. Core receives the live ownership assertion; the claim is completed only after the scheduled food work succeeds and abandoned on failure so it can expire safely.
+- Restaurant notification outbox linkage (`core_notification_queued_at` and `core_notification_outbox_id`) is now recorded through Core's compatibility store rather than direct Worker SQL.
+- The scheduled task uses the guarded legacy DB for menu expiry operations. Read-only selection of due notices/orders and actor-link resolution remain in the Worker orchestration layer; the Core response outbox remains the delivery mechanism.
+- Added regression tests for batched stale-claim quarantine, ownership fencing, outbox-link recording, and invalid recovery windows. Tests have not been run.
