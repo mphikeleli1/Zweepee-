@@ -153,7 +153,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
           typeof response.provider !== 'string' || !['GREEN_API', 'META_WEBHOOK'].includes(response.provider) ||
           typeof response.inboundEventId !== 'string' || !response.inboundEventId ||
           typeof response.executionId !== 'string' || !response.executionId ||
-          typeof response.recipient !== 'string' || !/^\\d{7,15}$/.test(response.recipient) ||
+          typeof response.recipient !== 'string' || !/^\d{7,15}$/.test(response.recipient) ||
           typeof response.responseText !== 'string' || !response.responseText.trim() ||
           response.responseText.length > 4000 || typeof response.responseHash !== 'string' ||
           !/^[a-f0-9]{64}$/.test(response.responseHash) ||
