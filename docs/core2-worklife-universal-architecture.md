@@ -1,6 +1,6 @@
 # mrAI WorkLife — Universal Core 2.0 Domain
 
-Status: **UNIVERSAL DOMAIN FOUNDATION ADDED — NOT A COMPLETE OR LIVE SERVICE**
+Status: **UNIVERSAL CORE TASK/JOURNEY FOUNDATION ADDED — NOT A COMPLETE OR LIVE SERVICE**
 
 ## Product definition
 
@@ -62,6 +62,22 @@ Each operation still needs a deterministic rule, authority/source owner, support
 
 Prefer direct, authorised connections to the actual employer, government authority, recruitment system, payroll system, pension fund, labour institution or service provider. No commercial partnership is a product prerequisite. Credentials, permission, legal basis, technical access and portal terms remain mandatory. Build our own connector where an authorised interface exists. Otherwise use the official user-facing channel and honest preparation/handoff. Never claim that a service is live merely because a URL, connector class or destination name exists.
 
+## User experience standard
+
+The person should not need to understand Core, adapters, portals, approvals, integrations or workflow state. WhatsApp should feel like one capable assistant:
+- ask only for information genuinely missing from the requested operation;
+- reuse verified information already in the person's authorised profile or current task, without asking them to repeat it;
+- prepare forms, documents, evidence and field mappings in the background;
+- show one clear, plain-language review and ask for explicit approval of the exact submission;
+- when the authority requires authentication, open the official page in the applicant-controlled session and tell the person simply to sign in and enter any OTP directly there;
+- never ask the person to send credentials or OTPs in WhatsApp;
+- after the person returns and taps Continue, resume the same saved task without restarting or repeating questions;
+- continue background work only where the official portal permits it and the exact action has been approved;
+- ask the person only for an action that legally requires their own declaration, signature, biometric, payment confirmation or other personal attestation;
+- report completion only after an authoritative receipt or status is verified.
+
+Internal failures, provider names, technical state and jargon stay out of customer messages. The assistant must remain honest: a step awaiting the applicant, authority, or an unavailable integration is stated plainly and never disguised as completion.
+
 ## User control and safety
 
 - The individual controls their WorkLife profile and authorises each purpose-specific access.
@@ -75,6 +91,6 @@ Prefer direct, authorised connections to the actual employer, government authori
 
 ## Current implementation boundary
 
-This branch adds the universal WorkLife domain catalogue and its tests, and retains the existing public-service segment catalogue. It does not yet complete the end-to-end WorkLife adapters, worker ingress routing, every capability, all authority connectors, or production validation. The existing Government Portal session store and Worker/Core bridge are to be reused after their contracts and current tests are audited; they are not evidence that every official portal supports a user-return flow or that OTP handling is already proven end-to-end.
+This branch now adds the universal WorkLife domain catalogue, canonical intent set, one shared WorkLife capability, a Core task/journey adapter for employee and independent-work requests, and focused adapter/routing tests. Job-seeker discovery, candidate onboarding, CV and application-pack flows remain on their existing employment Core capabilities; WorkLife does not duplicate them. The adapter can collect the minimum operation-specific details and persist a prepared request in Core, but its prepared record is explicitly NOT_SUBMITTED and integrationState NOT_ASSESSED. It does not yet complete portal form-filling, document upload, submission, authority connectors, return-to-WhatsApp continuation or all WorkLife capabilities. The existing Government Portal Live View session store and Worker/Core bridge are reused as the shared transport foundation, but current source confirms that the Live View handoff still requires the applicant to complete portal actions themselves. The desired background-completion experience is therefore an engineering target, not a delivered capability. Each official portal needs a reviewed, action-specific automation policy, field/document mapping, stop points for credentials/MFA and personal declarations, user approval binding, receipt verification and recovery before background execution can be enabled. Tests have been authored but not run; no merge or deployment has occurred.
 
 No production migration, merge, deployment, credential change or live external submission is authorised by this work.
