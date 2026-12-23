@@ -2512,9 +2512,18 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
+        // Employment ownership is per sender. Existing LEGACY-owned employment
+        // journeys must stay on their current writer until a verified handover;
+        // CORE-owned employment may enter Core only after the production gate.
+        const coreHandoffEmploymentTask = frontDoorTasks.some(task =>
+          ['JOB_SEEKING','CV_REQUEST','APPLICATION_PACK_ANSWER','APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
+        ) || ['employment','employer-screening-questions'].includes(
+          String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '')
+        ) || String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('application-pack-');
         // Production Core handoff is opt-in and requires its separately provisioned
         // database. The existing AI front door remains the sole interpreter.
         if (env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
+            (!coreHandoffEmploymentTask || employmentOwnerState.owner === 'CORE') &&
             !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const reason = !frontDoorInterpretation?.ok
             ? 'CORE_FRONT_DOOR_INTERPRETATION_UNAVAILABLE'
