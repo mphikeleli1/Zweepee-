@@ -176,6 +176,7 @@ test('Core owns universal operational reconciliation and requires an audit row i
   assert.equal(batches.length, 1);
   assert.equal(batches[0].length, 2);
   assert.match(batches[0][0].sql, /state='UNKNOWN'/);
+  assert.doesNotMatch(batches[0][0].sql, /verified_at/);
   assert.match(batches[0][1].sql, /execution_operations_reconciliation_audit/);
 });
 
