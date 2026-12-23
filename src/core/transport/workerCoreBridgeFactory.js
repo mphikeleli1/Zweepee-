@@ -149,6 +149,7 @@ export function createWorkerCoreBridge({
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
+    deliverCandidateCv,
     executionService,
     capabilityAdapters,
     modalityAdapters,
