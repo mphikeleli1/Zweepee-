@@ -63,7 +63,7 @@ function isRetryableCourierBookingFailure(booking) {
  */
 export async function settleVerifiedFoodOrder({
   env, restaurantOrders, legacyFoodOrderStore, order, paymentData, source, eventId,
-  getSettlementEvidence, fulfillOrder,
+  fulfillOrder,
   reviewer = null, evidenceReference = null
 }) {
   const reference = String(paymentData?.reference || '');
@@ -72,7 +72,7 @@ export async function settleVerifiedFoodOrder({
   const currency = String(paymentData?.currency || '').toUpperCase();
   const sourceName = String(source || '').toUpperCase();
   if (!legacyFoodOrderStore || !restaurantOrders || !order ||
-      typeof getSettlementEvidence !== 'function' || typeof fulfillOrder !== 'function' ||
+      typeof fulfillOrder !== 'function' ||
       !['PAYSTACK_WEBHOOK', 'OPERATOR_RECOVERY'].includes(sourceName) ||
       !reference || reference !== String(order.payment_reference || '') ||
       currency !== 'ZAR' || !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
@@ -84,7 +84,7 @@ export async function settleVerifiedFoodOrder({
         (String(reviewer || '').trim().length < 2 || String(evidenceReference || '').trim().length < 8))) {
     return { ok: false, reason: 'VERIFIED_PAYMENT_INPUT_INVALID', fulfillmentStarted: false };
   }
-  const evidence = getSettlementEvidence(order, { amount: amountCents, split: paymentData.split, fees: paymentData.feeCents });
+  const evidence = getFoodPaymentSettlementEvidence(order, { amount: amountCents, split: paymentData.split, fees: paymentData.feeCents });
   const persisted = await restaurantOrders.getOrderByPaymentReference(reference);
   if (!persisted || String(persisted.order_id) !== String(order.order_id) ||
       Number(persisted.customer_total_cents) !== amountCents) {
