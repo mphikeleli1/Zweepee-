@@ -1371,6 +1371,30 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     executeAction(input = {}) {
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
+    async attachTenderDocument(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (!vaultStore || !consentStore || !approvalStore ||
+          typeof modalityAdapterContext.resolveDocumentMedia !== 'function' ||
+          typeof resolveProfessionalVaultOwner !== 'function') {
+        return { ok: false, code: 'TENDER_DOCUMENT_ATTACHMENT_NOT_CONFIGURED', retrySafe: true };
+      }
+      const { actorId, ...attachment } = input;
+      if (typeof actorId !== 'string' || !actorId.trim()) {
+        return { ok: false, code: 'TENDER_DOCUMENT_ACTOR_INVALID' };
+      }
+      let owner;
+      try { owner = await resolveProfessionalVaultOwner({ actorId }); }
+      catch (_) { return { ok: false, code: 'TENDER_DOCUMENT_VAULT_OWNER_UNAVAILABLE', retrySafe: true }; }
+      const vaultOwnerId = typeof owner === 'string' ? owner : owner?.vaultOwnerId;
+      if (typeof vaultOwnerId !== 'string' || !vaultOwnerId.trim()) {
+        return { ok: false, code: 'TENDER_DOCUMENT_VAULT_OWNER_UNAVAILABLE', retrySafe: true };
+      }
+      return attachTenderDocumentToVault({
+        taskStore, approvalStore, consentStore, vaultStore,
+        resolveDocumentMedia: modalityAdapterContext.resolveDocumentMedia,
+        vaultOwnerId, actorId, ...attachment
+      });
+    },
     async getTaskApprovalPrompt({ actorId, taskId } = {}) {
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
       if (typeof actorId !== 'string' || !actorId.trim() ||
