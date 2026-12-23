@@ -252,6 +252,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreEmploymentAdapter.includes('db.batch([') &&
       coreEmploymentAdapter.includes('employment_candidate_identities') &&
       coreEmploymentAdapter.includes('mraiCvCorrectionEvents') &&
+      coreEmploymentAdapter.includes('phone:nextProfile.phone ||');
       coreEmploymentAdapter.includes('CANDIDATE_CV_CORRECTION_DETAILS_REQUIRED') &&
       coreEmploymentAdapter.includes('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING') &&
       candidateIdentityAdapter.includes('profileUpdatedAt: Number(row.updated_at)') &&
@@ -262,7 +263,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       intentLayer.includes('field as exactly NAME, EMAIL, PHONE, or LOCATION'),
     candidateCvApprovalRejectsSupersededProfileRevision:
       candidateCvReviewAdapter.includes('candidateProfileUpdatedAt') &&
-      candidateCvReviewAdapter.includes('CANDIDATE_CV_VERSION_SUPERSEDED'),
+      candidateCvReviewAdapter.includes('CANDIDATE_CV_VERSION_SUPERSEDED') &&
+      candidateCvReviewAdapter.includes('CANDIDATE_CV_CANDIDATE_BINDING_MISMATCH'),
     candidateCvApprovalUsesSharedCoreApproval:
       coreEmploymentAdapter.includes("import { createApproval } from '../policy/approvalManager.js'") &&
       coreEmploymentAdapter.includes('approvalStore, deliverApplicationPack') &&
