@@ -301,6 +301,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       applicationPackJourney.includes('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED') &&
       applicationPackJourney.includes('APPLICATION_APPROVAL_PROFILE_SUPERSEDED') &&
       applicationPackJourney.includes('candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot') &&
+      applicationPackJourney.includes('profileRevisionRequired:true') &&
+      employmentJourney.includes('profileRevisionRequired === true') &&
       employmentJourney.includes('candidate_updated_at') &&
       employmentJourney.includes('c.updated_at = ?') &&
       employmentJourney.includes('CANDIDATE_PROFILE_CHANGED') &&
