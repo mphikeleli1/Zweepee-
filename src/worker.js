@@ -2848,8 +2848,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           ['JOB_SEEKING', 'CV_REQUEST', 'APPLICATION_PACK_ANSWER', 'APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         );
         const employmentGateAuthorized = employmentCoreTask || employmentJourneyOwned;
+        const coreEmploymentIngressEnabled = employmentOwnerState.owner === 'CORE' &&
+          env?.CORE_V2_WHATSAPP_ENABLED === 'true' && env?.APP_ENV !== 'preview' &&
+          env?.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' && env?.CORE_DB?.prepare;
         if (employmentGateAuthorized && employmentOwnerState.owner !== 'LEGACY' &&
-            !buttonPayload && !locationObj) {
+            !coreEmploymentIngressEnabled && !buttonPayload && !locationObj) {
           const ownerMessage = employmentOwnerState.owner === 'TRANSFER_PENDING'
             ? 'Your employment journey is in a protected handover state and needs recovery before it can continue.'
             : employmentOwnerState.owner === 'CORE'
@@ -2871,8 +2874,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (employmentGateAuthorized && env?.DB?.prepare && sender &&
-            !buttonPayload && !locationObj && String(messageText || '').trim()) {
+        if (employmentGateAuthorized && employmentOwnerState.owner === 'LEGACY' &&
+            env?.DB?.prepare && sender && !buttonPayload && !locationObj &&
+            String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
