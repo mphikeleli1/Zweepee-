@@ -3559,7 +3559,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
-          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
+          const employment = new EmploymentJourneyEngine(env.DB, { aiEnv: env });
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
