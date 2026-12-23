@@ -855,16 +855,14 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
       if (result?.ok && saPreparation?.task?.status === 'PREPARED' &&
           typeof saPreparation.task.taskId === 'string' &&
           saPreparation.preparation?.kind === 'SA_PUBLIC_SERVICE_PREPARATION') {
-        const connectors = executionService?.registry?.list?.() || [];
         const answers = saPreparation.preparation.answers || {};
         const destination = resolveSaPublicServiceDestination(saPreparation.preparation.destination);
         const servicePolicy = getSaPublicServiceExecutionPolicy(destination);
         const directProvider = servicePolicy?.directProvider || null;
-        const directConnectorReady = connectors.some((item) =>
-          item.provider === directProvider && Array.isArray(item.domains) && item.domains.includes('applications'));
+        const directConnectorReady = typeof directProvider === 'string' &&
+          executionService?.registry?.has?.(directProvider, 'applications') === true;
         const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
-          connectors.some((item) => item.provider === 'sa-government-submissions' &&
-            Array.isArray(item.domains) && item.domains.includes('applications'));
+          executionService?.registry?.has?.('sa-government-submissions', 'applications') === true;
         // When no authorised direct filing connector exists, prefer a verified
         // applicant-operated official portal route before considering a partner.
         // This is navigation only: the applicant authenticates, completes,
