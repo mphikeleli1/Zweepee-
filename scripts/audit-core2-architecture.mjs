@@ -363,7 +363,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('const employment = employmentCoreRuntime.employmentCandidateJourney') &&
       !worker.includes('new EmploymentJourneyEngine('),
     employmentDomainDataUsesSingleFencedLegacyBoundary:
-      coreRuntime.includes('const employmentDomainDb = fencedLegacyStateDb || db') &&
+      coreRuntime.includes('const employmentDomainDb = fencedLegacyStateDb;') &&
       coreRuntime.includes('db:employmentDomainDb')
   };
 
