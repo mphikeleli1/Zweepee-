@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../execution/providerAdapterContract.js';
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(value);
 const validRefundReference = value => typeof value === 'string' && /^MRAIR_[A-Za-z0-9_-]{16,56}$/.test(value);
@@ -46,8 +47,7 @@ export function createUniversalMerchantRefundCoordinator({
         !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(role)) {
       return fail('MERCHANT_REFUND_APPROVAL_INVALID');
     }
-    if (!paymentAdapter || typeof paymentAdapter.createRefund !== 'function' ||
-        typeof paymentAdapter.lookupRefund !== 'function') {
+    if (!hasProviderAdapterContract(paymentAdapter, ['createRefund', 'lookupRefund'])) {
       return fail('UNIVERSAL_REFUND_PROVIDER_NOT_CONFIGURED', { sideEffects: false });
     }
     if (typeof authorizeRefundReview !== 'function') {
@@ -155,7 +155,7 @@ export function createUniversalMerchantRefundCoordinator({
   }
 
   async function reconcileRefund({ provider = 'PAYSTACK', refundReference } = {}, now = Date.now()) {
-    if (!paymentAdapter || typeof paymentAdapter.lookupRefund !== 'function' ||
+    if (!hasProviderAdapterContract(paymentAdapter, ['lookupRefund']) ||
         provider !== paymentAdapter.providerId || !validRefundReference(refundReference)) {
       return fail('MERCHANT_REFUND_RECONCILIATION_INPUT_INVALID');
     }
@@ -191,8 +191,8 @@ export function createUniversalMerchantRefundCoordinator({
   }
 
   async function settleVerifiedRefund({ provider = 'PAYSTACK', rawPayload, signature, refundReference } = {}, now = Date.now()) {
-    if (!paymentAdapter || typeof paymentAdapter.verifyNotification !== 'function' ||
-        typeof paymentAdapter.lookupRefund !== 'function' || provider !== paymentAdapter.providerId ||
+    if (!hasProviderAdapterContract(paymentAdapter, ['verifyNotification', 'lookupRefund']) ||
+        provider !== paymentAdapter.providerId ||
         !validRefundReference(refundReference)) {
       return fail('UNIVERSAL_REFUND_SETTLEMENT_NOT_CONFIGURED', { sideEffects: false });
     }
