@@ -28,7 +28,6 @@ import { createEncryptedVaultStore } from './vault/encryptedVaultStore.js';
 import { saveWhatsAppDocumentToVault } from './vault/whatsappVaultUpload.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
-import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -512,6 +511,13 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
+function createFoodCoreRuntime(env) {
+  return createCoreV2Runtime({
+    env,
+    merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
+  });
+}
+
 async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
   if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true' ||
       !env?.DB?.prepare || !order || order.payment_status !== 'PAID' ||
@@ -563,7 +569,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical)));
   const payloadHash = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   try {
-    const runtime = createCoreV2Runtime({env,merchantCourierAdapter:createUniversalMerchantCourierAdapter({env})});
+    const runtime = createFoodCoreRuntime(env);
     const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
     const linked = await actorLinks.resolveActorForVerifiedSender({
       provider:'GREEN_API',senderAddress:order.customer_phone,now:Date.now()
@@ -4908,7 +4914,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const settlement = await settleVerifiedFoodOrder({
+        const settlement = await createFoodCoreRuntime(env).settleLegacyFoodPayment({
           env, restaurantOrders, order: foodOrder,
           paymentData: {
             reference: txId, transactionId: providerTransactionId,
