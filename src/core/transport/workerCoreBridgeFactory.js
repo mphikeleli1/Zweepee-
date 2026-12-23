@@ -1100,6 +1100,16 @@ export function createWorkerCoreBridge({
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
     },
+    async listMarketplaceEnquiries({ provider, eventId, workerClaimToken, senderAddress, limit = 30, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      return runtime.listMarketplaceEnquiries(identity.actorId, limit);
+    },
+    async getMarketplaceEnquiryConversation({ enquiryId, provider, eventId, workerClaimToken, senderAddress, limit = 100, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      return runtime.getMarketplaceEnquiryConversation(identity.actorId, enquiryId, limit);
+    },
     async notifyMarketplaceSellerEnquiry({ sellerActorId, enquiryId, listingTitle, buyerMessage, provider, eventId, now = Date.now() } = {}) {
       if (previewOnly || !responseDispatcher || provider !== 'GREEN_API' ||
           typeof sellerActorId !== 'string' || !sellerActorId ||
