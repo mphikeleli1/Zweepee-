@@ -15,7 +15,7 @@ const snapshotJsonFor = (vacancyId, vacancyOverrides = {}) => {
   return JSON.stringify(snapshot);
 };
 const snapshotHashFor = (vacancyId, vacancyOverrides = {}) => createHash('sha256').update(snapshotJsonFor(vacancyId, vacancyOverrides)).digest('hex');
-import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
+import { CoreJobSeekerOnboardingCoordinator } from '../src/core/adapters/jobSeekerOnboardingCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 import { LeverApplicationAdapter, buildApplicationPayload } from '../src/employment/leverApplicationAdapter.js';
 
@@ -137,7 +137,7 @@ test('corrupt job onboarding state is discarded instead of trapping WhatsApp mes
     get: async () => '{not-json',
     delete: async (key) => { deleted = key; }
   };
-  const engine = new JobSeekerOnboardingEngine(kv);
+  const engine = new CoreJobSeekerOnboardingCoordinator(kv);
   const state = await engine.getOnboardingState('27820000016');
   assert.equal(state.step, 'AWAITING_INTENT');
   assert.deepEqual(state.data, {});
@@ -145,7 +145,7 @@ test('corrupt job onboarding state is discarded instead of trapping WhatsApp mes
 });
 
 test('job-search consent does not authorise automatic CV sharing or blanket applications', async () => {
-  const engine = new JobSeekerOnboardingEngine(null);
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   await engine.saveOnboardingState('27820000000', {
     step: 'EMPLOYMENT_MANDATE',
     data: { targetRole: 'Administrator', locationAndTransport: 'Soweto' }
@@ -158,7 +158,7 @@ test('job-search consent does not authorise automatic CV sharing or blanket appl
 });
 
 test('declining job-search consent keeps the CV private', async () => {
-  const engine = new JobSeekerOnboardingEngine(null);
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   await engine.saveOnboardingState('27820000001', {
     step: 'EMPLOYMENT_MANDATE',
     data: { targetRole: 'Cashier', locationAndTransport: 'Tembisa' }
@@ -890,7 +890,7 @@ test('stale onboarding consent cannot restore a revoked application mandate, but
 
 
 test('employment onboarding skips fields already present in the saved profile', async () => {
-  const onboarding = new JobSeekerOnboardingEngine(null);
+  const onboarding = new CoreJobSeekerOnboardingCoordinator(null);
   await onboarding.saveOnboardingState('27820000031', {
     step: 'CONSTRAINT_WEEKENDS',
     seekerType: 'GENERAL',
@@ -906,14 +906,14 @@ test('employment onboarding skips fields already present in the saved profile', 
 
 
 test('returning candidate can recover from an already-persisted CV-first step', async () => {
-  const { getReturningCandidateStep } = await import('../src/employment/jobOnboarding.js');
+  const { getReturningCandidateStep } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: { targetRole: 'Store supervisor', experienceAndSkills: 'Retail management' } }), 'COMPLETED');
   assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: { targetRole: 'Store supervisor' } }), 'EXPERIENCE_SKILLS');
   assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: {} }), 'TARGET_ROLE');
 });
 
 test('CV-first onboarding is reserved for new candidates without an existing mrAI CV', async () => {
-  const { shouldAskForExistingCv } = await import('../src/employment/jobOnboarding.js');
+  const { shouldAskForExistingCv } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   assert.equal(shouldAskForExistingCv({}), true);
   assert.equal(shouldAskForExistingCv({ hasDurableCandidate: true, state: { data: {} } }), false);
   for (const cvApproval of ['PENDING_REVIEW', 'APPROVED', 'CHANGES_REQUESTED']) {
@@ -922,7 +922,7 @@ test('CV-first onboarding is reserved for new candidates without an existing mrA
 });
 
 test('job seeker is asked about an existing CV before experience questions', async () => {
-  const onboarding = new JobSeekerOnboardingEngine(null);
+  const onboarding = new CoreJobSeekerOnboardingCoordinator(null);
   await onboarding.saveOnboardingState('27820000041', { step: 'AWAITING_INTENT', data: {} });
   const start = await onboarding.handleJobSeekerMessage('27820000041', "I'm looking for a job");
   assert.match(start.text, /already have a CV/i);
@@ -946,7 +946,7 @@ test('job seeker is asked about an existing CV before experience questions', asy
 });
 
 test('job seeker who has no CV proceeds without being asked to upload one', async () => {
-  const onboarding = new JobSeekerOnboardingEngine(null);
+  const onboarding = new CoreJobSeekerOnboardingCoordinator(null);
   await onboarding.saveOnboardingState('27820000042', { step: 'AWAITING_INTENT', data: {}, seekerType: 'GENERAL' });
   await onboarding.handleJobSeekerMessage('27820000042', "I'm looking for a job");
   const next = await onboarding.handleJobSeekerMessage('27820000042', 'NO');
