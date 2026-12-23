@@ -59,7 +59,7 @@ import { SAApiStackManager } from '../src/commerce/saApiStack.js';
 import { detectLanguage, translate, SUPPORTED_LANGUAGES } from '../src/lib/i18n.js';
 import { EmploymentReadinessEngine } from '../src/employment/readinessPack.js';
 import { SAJobAggregator } from '../src/employment/jobAggregator.js';
-import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
+import { CoreJobSeekerOnboardingCoordinator } from '../src/core/adapters/jobSeekerOnboardingCoordinator.js';
 import { RecruitmentContractEngine } from '../src/employment/msaContract.js';
 
 test('1. Pricing Threshold Boundaries (R99.99, R100, R100.01)', () => {
@@ -1151,7 +1151,7 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
-  const onboarding = new JobSeekerOnboardingEngine();
+  const onboarding = new CoreJobSeekerOnboardingCoordinator();
 
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
   assert.ok(q1.text.toLowerCase().includes('already have a cv'));
@@ -1185,7 +1185,7 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.equal(result.candidateProfile.applicationMandate, true);
   assert.equal(result.candidateProfile.employerOutreachConsent, false);
 
-  const graduate = new JobSeekerOnboardingEngine();
+  const graduate = new CoreJobSeekerOnboardingCoordinator();
   const first = await graduate.handleJobSeekerMessage('27840002222', 'I am a software engineer with a BSc CompSci');
   assert.ok(first.text.toLowerCase().includes('already have a cv'));
   const noCv = await graduate.handleJobSeekerMessage('27840002222', 'NO');
@@ -1207,7 +1207,7 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
 
 
 test('CV repair asks only for the missing job title and experience, then restores the completed profile', async () => {
-  const onboarding = new JobSeekerOnboardingEngine();
+  const onboarding = new CoreJobSeekerOnboardingCoordinator();
   const sender = '27840003333';
   await onboarding.saveOnboardingState(sender, {
     step: 'CV_REPAIR_TARGET_ROLE',
