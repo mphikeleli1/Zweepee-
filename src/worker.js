@@ -1850,6 +1850,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               env.APP_ENV !== 'preview' && env.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' &&
               env.CORE_DB?.prepare && senderLock && inboundEventClaim?.token && inboundMessageId) {
             let tenderDocumentTask = null;
+            let tenderIdentity = null;
             let tenderLookupFailed = false;
             try {
               const tenderBridge = createWorkerCoreBridge({
@@ -1858,13 +1859,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 executionService: null, capabilityAdapters: {}, modalityAdapters: {},
                 previewOnly: false
               });
-              const identity = await tenderBridge.resolveActor({
+              tenderIdentity = await tenderBridge.resolveActor({
                 provider: providerType, eventId: inboundMessageId,
                 workerClaimToken: inboundEventClaim.token, senderAddress: sender
               });
-              if (!identity?.ok) throw new Error(identity?.code || 'TENDER_DOCUMENT_ACTOR_RESOLUTION_FAILED');
+              if (!tenderIdentity?.ok) throw new Error(tenderIdentity?.code || 'TENDER_DOCUMENT_ACTOR_RESOLUTION_FAILED');
               const lookup = await tenderBridge.runtime.findActiveTenderDocumentTask({
-                actorId: identity.actorId
+                actorId: tenderIdentity.actorId
               });
               if (lookup.ok) tenderDocumentTask = lookup.task;
               else if (lookup.code !== 'TENDER_DOCUMENT_TASK_NOT_FOUND') throw new Error(lookup.code);
@@ -1872,14 +1873,60 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               tenderLookupFailed = true;
             }
             if (tenderDocumentTask || tenderLookupFailed) {
-              const responseText = tenderDocumentTask
-                ? 'I found your active tender bid-preparation task, but its secure document-approval route is not yet enabled. I have NOT saved or attached this file. Please do not resend it until mrAI confirms the secure upload step is ready.'
-                : 'I could not verify the active tender task securely. I have NOT saved or attached this file. Please try again later.';
-              try { await transportAdapter.sendMessage(sender, { text: responseText }); } catch (_) {}
+              const mediaUrl = typeof inboundFile.url === 'string' ? inboundFile.url : '';
+              const vaultKey = env.VAULT_DATA_ENCRYPTION_KEY;
+              if (!tenderDocumentTask || providerType !== 'GREEN_API' || !mediaUrl ||
+                  !env.USERS_KV?.put || !env.USERS_KV?.delete ||
+                  typeof vaultKey !== 'string' || vaultKey.length < 32) {
+                await transportAdapter.sendMessage(sender, { text: 'I could not securely prepare this tender document for approval. Nothing has been saved. Please try again after the secure upload route is available.' });
+                return await inboundResponse(JSON.stringify({
+                  success: true, handled: 'core-tender-document-upload-held',
+                  reason: tenderLookupFailed ? 'TENDER_DOCUMENT_TASK_LOOKUP_UNAVAILABLE' : 'TENDER_DOCUMENT_MEDIA_OR_ENCRYPTION_UNAVAILABLE',
+                  sideEffects: false
+                }), { headers: { 'Content-Type': 'application/json' } });
+              }
+              const mediaEventId = inboundMessageId;
+              const validator = createGreenApiMediaReferenceRegistry({ maxBytes: 10 * 1024 * 1024, timeoutMs: 12000 });
+              const validatedRef = validator.register({
+                provider: 'GREEN_API', eventId: mediaEventId, url: mediaUrl, fileName
+              });
+              validator.clear();
+              if (!validatedRef) {
+                await transportAdapter.sendMessage(sender, { text: 'This file came from an untrusted media address. Nothing has been saved.' });
+                return await inboundResponse(JSON.stringify({ success: true, handled: 'core-tender-document-media-rejected' }), { headers: { 'Content-Type': 'application/json' } });
+              }
+              const token = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+                .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+              const pending = {
+                schemaVersion: 1, token, status: 'AWAITING_EXACT_BUTTON',
+                actorId: tenderIdentity.actorId, senderPhone: normalizeVerifiedWhatsAppSender(sender),
+                taskId: tenderDocumentTask.taskId, provider: 'GREEN_API',
+                mediaEventId, mediaUrl, mimeType: mediaMime, fileName,
+                expiresAt: Date.now() + 10 * 60 * 1000
+              };
+              const encryptedPending = await encryptInboundPayload(pending, vaultKey);
+              if (!encryptedPending) {
+                await transportAdapter.sendMessage(sender, { text: 'Secure document approval is unavailable. Nothing has been saved.' });
+                return await inboundResponse(JSON.stringify({ success: true, handled: 'core-tender-document-encryption-unavailable' }), { headers: { 'Content-Type': 'application/json' } });
+              }
+              const pendingKey = 'core-tender-document:' + token;
+              await env.USERS_KV.put(pendingKey, encryptedPending, { expirationTtl: 600 });
+              try {
+                await transportAdapter.sendInteractiveButtonsReply(sender, {
+                  text: 'I found your active tender preparation task. Do you authorise mrAI to download this exact file and save it in your encrypted Vault, linked to that task? It will not be submitted to the tender authority.',
+                  buttons: [
+                    { buttonId: 'core:v1:tender-doc:save:' + token, buttonText: 'Save to tender' },
+                    { buttonId: 'core:v1:tender-doc:discard:' + token, buttonText: 'Do not save' }
+                  ]
+                });
+              } catch (_) {
+                await env.USERS_KV.delete(pendingKey);
+                await transportAdapter.sendMessage(sender, { text: 'I could not deliver the secure approval buttons. Nothing has been downloaded or saved.' });
+                return await inboundResponse(JSON.stringify({ success: true, handled: 'core-tender-document-approval-delivery-failed' }), { headers: { 'Content-Type': 'application/json' } });
+              }
               return await inboundResponse(JSON.stringify({
-                success: true, handled: 'core-tender-document-upload-held',
-                reason: tenderDocumentTask ? 'TENDER_DOCUMENT_APPROVAL_ROUTE_NOT_READY' : 'TENDER_DOCUMENT_TASK_LOOKUP_UNAVAILABLE',
-                sideEffects: false
+                success: true, handled: 'core-tender-document-awaiting-exact-approval',
+                taskId: tenderDocumentTask.taskId, expiresInSeconds: 600
               }), { headers: { 'Content-Type': 'application/json' } });
             }
           }
