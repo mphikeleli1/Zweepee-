@@ -5192,7 +5192,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
         const eventId = `VERIFY_${transactionId}`;
-        const settlement = await settleVerifiedFoodOrder({
+        const coreFoodRuntime = createFoodCoreRuntime(env);
+        const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
           env, restaurantOrders: new RestaurantMenuService(env.DB), order,
           paymentData: {
             reference: order.payment_reference, transactionId,
