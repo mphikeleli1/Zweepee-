@@ -208,8 +208,8 @@ export class D1ExecutionStore {
     const targetState = resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED';
     const reconciliationId = crypto.randomUUID();
     const update = this.db.prepare(
-      "UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'"
-    ).bind(targetState, now, now, executionId);
+      "UPDATE mrai_executions SET state=?, error_code=NULL, updated_at=? WHERE id=? AND state='UNKNOWN'"
+    ).bind(targetState, now, executionId);
     const audit = this.db.prepare(
       "INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?, 'UNIVERSAL', ?, 'UNKNOWN', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM mrai_executions WHERE id=? AND state=? AND updated_at=?)"
     ).bind(reconciliationId, executionId, targetState, reviewer, evidenceReference, now, executionId, targetState, now);
