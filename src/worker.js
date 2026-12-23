@@ -19,7 +19,7 @@ import { createGreenApiMediaReferenceRegistry } from './whatsapp/greenApiMediaRe
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
-import { encryptInboundPayload } from './whatsapp/inboundPayloadCrypto.js';
+import { encryptInboundPayload, decryptInboundPayload } from './whatsapp/inboundPayloadCrypto.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine, INTERRUPTIBLE_SESSION_JOURNEY_FIELDS, isPendingBusinessOperationClarificationFresh } from './whatsapp/sessionEngine.js';
 import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
@@ -1538,6 +1538,91 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
         });
         const transportAdapter = trackInboundTransport(new WhatsAppTransportAdapter(providerType, env));
+        // Tender document consent is an exact provider button, never a free-text YES.
+        const tenderButtonMatch = typeof buttonPayload === 'string'
+          ? buttonPayload.match(/^core:v1:tender-doc:(save|discard):([a-f0-9]{32})$/) : null;
+        if (tenderButtonMatch) {
+          const [, action, token] = tenderButtonMatch;
+          const rejectTenderButton = async (code, retryable = false) => {
+            const recorded = await failWhatsAppInboundEvent(
+              env?.DB, providerType, inboundMessageId, inboundEventClaim?.token, retryable, code
+            );
+            return new Response(JSON.stringify({ success: false, retry: retryable, error: recorded ? code : 'INBOUND_EVENT_FAILURE_NOT_CONFIRMED' }), {
+              status: retryable ? 503 : 200,
+              headers: { 'Content-Type': 'application/json', ...(retryable ? { 'Retry-After': '30' } : {}) }
+            });
+          };
+          if (providerType !== 'GREEN_API' || !senderLock || !inboundEventClaim?.token ||
+              !inboundMessageId || !env?.USERS_KV?.get || !env?.USERS_KV?.put ||
+              typeof env?.VAULT_DATA_ENCRYPTION_KEY !== 'string' ||
+              env.VAULT_DATA_ENCRYPTION_KEY.length < 32 || !env?.CORE_DB?.prepare) {
+            return await rejectTenderButton('TENDER_DOCUMENT_APPROVAL_ROUTE_NOT_CONFIGURED', true);
+          }
+          let pending;
+          try {
+            const encrypted = await env.USERS_KV.get('core-tender-document:' + token);
+            pending = await decryptInboundPayload(encrypted, env.VAULT_DATA_ENCRYPTION_KEY);
+          } catch (_) { pending = null; }
+          if (!pending || pending.schemaVersion !== 1 || pending.token !== token ||
+              pending.provider !== 'GREEN_API' || pending.status !== 'AWAITING_EXACT_BUTTON' ||
+              pending.expiresAt <= Date.now() || pending.senderPhone !== normalizeVerifiedWhatsAppSender(sender)) {
+            return await rejectTenderButton('TENDER_DOCUMENT_REQUEST_EXPIRED_OR_INVALID');
+          }
+          let bridge;
+          let identity;
+          try {
+            bridge = createWorkerCoreBridge({
+              env, senderLock, senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
+              executionService: null, capabilityAdapters: {}, modalityAdapters: {},
+              previewOnly: false,
+              modalityAdapterContext: {
+                resolveDocumentMedia: async ({ provider, eventId, mediaRef }) =>
+                  mediaResolver.resolve({ provider, eventId, mediaRef, expectedType: 'DOCUMENT' })
+              }
+            });
+            identity = await bridge.resolveActor({
+              provider: providerType, eventId: inboundMessageId,
+              workerClaimToken: inboundEventClaim.token, senderAddress: sender
+            });
+          } catch (_) { identity = null; }
+          if (!identity?.ok || identity.actorId !== pending.actorId) {
+            return await rejectTenderButton('TENDER_DOCUMENT_ACTOR_BINDING_MISMATCH');
+          }
+          if (action === 'discard') {
+            await env.USERS_KV.delete('core-tender-document:' + token);
+            await transportAdapter.sendMessage(sender, { text: 'The tender document was discarded. Nothing was saved to your Vault.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'core-tender-document-discarded' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const mediaResolver = createGreenApiMediaReferenceRegistry({
+            fetchImpl: globalThis.fetch, maxBytes: 10 * 1024 * 1024, timeoutMs: 12000
+          });
+          const mediaRef = mediaResolver.register({
+            provider: pending.provider, eventId: pending.mediaEventId,
+            url: pending.mediaUrl, fileName: pending.fileName
+          });
+          if (!mediaRef) return await rejectTenderButton('TENDER_DOCUMENT_MEDIA_REFERENCE_INVALID', true);
+          let attached;
+          try {
+            attached = await bridge.runtime.approveAndAttachTenderDocument({
+              actorId: identity.actorId, taskId: pending.taskId,
+              provider: pending.provider, eventId: pending.mediaEventId,
+              mediaRef, mimeType: pending.mimeType, fileName: pending.fileName,
+              now: Date.now()
+            });
+          } catch (_) { attached = { ok: false, code: 'TENDER_DOCUMENT_ATTACHMENT_FAILED', retrySafe: true }; }
+          mediaResolver.clear();
+          if (!attached?.ok) {
+            const retryable = attached.retrySafe === true;
+            return await rejectTenderButton(attached.code || 'TENDER_DOCUMENT_ATTACHMENT_FAILED', retryable);
+          }
+          await env.USERS_KV.delete('core-tender-document:' + token);
+          await transportAdapter.sendMessage(sender, { text: 'Your document has been saved securely in your mrAI Vault and linked to the tender preparation task. It has not been submitted to the tender authority.' });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'core-tender-document-attached',
+            taskId: pending.taskId, vaultItemId: attached.vaultItemId
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Explicit, opt-in Core approval-button route. Free text never enters
         // this route; the opaque structured button ID is resolved from Core DB.
         // Green-API is the only enabled sender here because the Meta transport
