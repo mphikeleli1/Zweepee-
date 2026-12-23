@@ -2574,7 +2574,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 workerClaimToken:inboundEventClaim.token,senderAddress:sender
               });
               if (identity?.ok) {
-                const activated = await activationBridge.activateCoreForCleanEmploymentState({
+                // The activation response can be lost after the Durable Object
+                // commits. Stop legacy routing until its authoritative owner is
+                // re-read, regardless of the activation call's immediate result.
+                employmentOwnerState = { owner:'UNAVAILABLE' };
+                await activationBridge.activateCoreForCleanEmploymentState({
                   actorId:identity.actorId,
                   proof:{
                     schemaVersion:1,senderPhoneNumber:phoneNumber,eventId:inboundMessageId,
@@ -2587,19 +2591,14 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     candidateProfileExists:!!candidateRecord
                   }
                 });
-                if (activated?.ok) {
-                  // Once the Durable Object has accepted CORE ownership, never
-                  // continue through the legacy writer if status confirmation
-                  // itself becomes unavailable.
-                  employmentOwnerState = { owner:'UNAVAILABLE' };
-                  const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
-                    method:'POST',headers:{'Content-Type':'application/json'},
-                    body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
-                  });
-                  const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
-                  if (ownerResult?.ok === true && ownerResult.owner === 'CORE' &&
-                      Number.isSafeInteger(ownerResult.version)) employmentOwnerState = ownerResult;
-                }
+                const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
+                  method:'POST',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
+                });
+                const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+                if (ownerResult?.ok === true &&
+                    ['LEGACY','CORE','TRANSFER_PENDING'].includes(ownerResult.owner) &&
+                    Number.isSafeInteger(ownerResult.version)) employmentOwnerState = ownerResult;
               }
             }
           } catch (activationError) {
