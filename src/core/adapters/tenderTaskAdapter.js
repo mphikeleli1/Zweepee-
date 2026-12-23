@@ -74,25 +74,27 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
     }
     let sourceSearch = null;
     let sourceLookup = null;
+    let sourceFailure = null;
     if (task.intent === 'PUBLIC_TENDER_DISCOVERY') {
-      if (!tenderSearchClient) return fail('TENDER_SOURCE_NOT_CONFIGURED', { retrySafe: true });
-      sourceSearch = await tenderSearchClient.search({
+      if (!tenderSearchClient) sourceFailure = fail('TENDER_SOURCE_NOT_CONFIGURED', { retrySafe: true });
+      else sourceSearch = await tenderSearchClient.search({
         workScope: answers.work_scope,
         industryCategory: answers.industry_category,
         operatingLocation: answers.operating_location,
         limit: 20
       });
-      if (!sourceSearch?.ok) return fail('TENDER_SOURCE_UNAVAILABLE', {
-        reason: sourceSearch?.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
+      if (sourceSearch && !sourceSearch.ok) sourceFailure = fail('TENDER_SOURCE_UNAVAILABLE', {
+        reason: sourceSearch.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
       });
     } else if (['PUBLIC_TENDER_BID_PREPARATION', 'PUBLIC_TENDER_STATUS'].includes(task.intent)) {
       if (!tenderSearchClient || typeof tenderSearchClient.lookupReference !== 'function') {
-        return fail('TENDER_REFERENCE_SOURCE_NOT_CONFIGURED', { retrySafe: true });
+        sourceFailure = fail('TENDER_REFERENCE_SOURCE_NOT_CONFIGURED', { retrySafe: true });
+      } else {
+        sourceLookup = await tenderSearchClient.lookupReference(answers.tender_reference);
+        if (!sourceLookup?.ok) sourceFailure = fail('TENDER_REFERENCE_SOURCE_UNAVAILABLE', {
+          reason: sourceLookup.code || 'REFERENCE_LOOKUP_FAILED', retrySafe: true
+        });
       }
-      sourceLookup = await tenderSearchClient.lookupReference(answers.tender_reference);
-      if (!sourceLookup?.ok) return fail('TENDER_REFERENCE_SOURCE_UNAVAILABLE', {
-        reason: sourceLookup?.code || 'REFERENCE_LOOKUP_FAILED', retrySafe: true
-      });
     }
     const preparedActionRef = {
       kind: 'PUBLIC_TENDER_INTAKE',
@@ -101,17 +103,20 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       capabilityId: 'procurement.public_tenders',
       sourceTaskId: task.taskId,
       answers,
-      preparationStatus: task.intent === 'PUBLIC_TENDER_BID_PREPARATION' && sourceLookup?.found !== true
-        ? 'REFERENCE_REQUIRES_OFFICIAL_VERIFICATION' : 'INTAKE_CAPTURED_ONLY',
-      sourceState: sourceSearch ? 'PUBLIC_SOURCE_QUERIED'
-        : sourceLookup ? (sourceLookup.found === true ? 'REFERENCE_FOUND_IN_SOURCE' : 'REFERENCE_NOT_FOUND_IN_SOURCE')
-          : 'NOT_ASSESSED',
+      preparationStatus: sourceFailure ? 'SOURCE_RETRY_REQUIRED'
+        : task.intent === 'PUBLIC_TENDER_BID_PREPARATION' && sourceLookup?.found !== true
+          ? 'REFERENCE_REQUIRES_OFFICIAL_VERIFICATION' : 'INTAKE_CAPTURED_ONLY',
+      sourceState: sourceFailure ? 'SOURCE_UNAVAILABLE'
+        : sourceSearch ? 'PUBLIC_SOURCE_QUERIED'
+          : sourceLookup ? (sourceLookup.found === true ? 'REFERENCE_FOUND_IN_SOURCE' : 'REFERENCE_NOT_FOUND_IN_SOURCE')
+            : 'NOT_ASSESSED',
+      sourceFailure: sourceFailure ? { code: sourceFailure.code, retrySafe: true } : null,
       sourceSearch,
       sourceLookup,
       listingVerification: sourceLookup?.found === false ? 'REFERENCE_NOT_FOUND_IN_TREASURY_FEED'
         : 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
       statusVerification: task.intent === 'PUBLIC_TENDER_STATUS'
-        ? (sourceLookup?.found === true ? 'SOURCE_SNAPSHOT_ONLY' : 'NOT_FOUND_IN_TREASURY_FEED')
+        ? (sourceFailure ? 'SOURCE_UNAVAILABLE' : sourceLookup?.found === true ? 'SOURCE_SNAPSHOT_ONLY' : 'NOT_FOUND_IN_TREASURY_FEED')
         : 'NOT_REQUESTED',
       submissionStatus: 'NOT_SUBMITTED',
       createdAt: now
@@ -125,7 +130,8 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       }
     }, now);
     return saved.ok
-      ? { ok: true, outcome: preparedActionRef.preparationStatus === 'REFERENCE_REQUIRES_OFFICIAL_VERIFICATION'
+      ? { ok: true, outcome: sourceFailure ? 'TENDER_SOURCE_UNAVAILABLE'
+          : preparedActionRef.preparationStatus === 'REFERENCE_REQUIRES_OFFICIAL_VERIFICATION'
           ? 'TENDER_REFERENCE_REQUIRES_OFFICIAL_VERIFICATION'
           : task.intent === 'PUBLIC_TENDER_STATUS' && sourceLookup?.found !== true
             ? 'TENDER_REFERENCE_NOT_FOUND_IN_FEED' : 'TENDER_INTAKE_CAPTURED',
