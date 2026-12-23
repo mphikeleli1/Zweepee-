@@ -1173,17 +1173,28 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_CANDIDATE_CV_APPROVAL';
           nextQuestion = {
             questionId: 'application:cv-approval:' + pending.applicationRef,
-            text: 'Your vacancy-specific CV has been delivered for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + '. Inspect that exact CV. If it is accurate and you authorise this CV to be used for this application only, reply CV APPROVED ' + pending.applicationRef + '. If anything is inaccurate, do not approve it; tell mrAI what needs attention before continuing. This does not approve or submit the application.',
+            text: 'Your vacancy-specific CV has been delivered for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + '. Inspect that exact CV. If it is accurate and you authorise this CV to be used for this application only, reply CV APPROVED ' + pending.applicationRef + '. If anything is inaccurate, do not approve it; tell mrAI what needs attention before continuing. To stop this application, reply DECLINE CV ' + pending.applicationRef + '. This does not submit the application.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_CV_APPROVAL';
         }
       } else if (stage === 'AWAITING_CANDIDATE_CV_APPROVAL') {
-        const match = clean(answer,100).match(/^CV APPROVED (MR-[A-Z0-9-]+)$/i);
-        if (!match || match[1].toUpperCase() !== data.applicationRef) {
-          return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
-        }
-        let latestProfile;
+        const declineMatch = clean(answer,100).match(/^DECLINE CV (MR-[A-Z0-9-]+)$/i);
+        if (declineMatch && declineMatch[1].toUpperCase() === data.applicationRef) {
+          const decision = await reconcileApplicationDecision({
+            db,resumesStore,resolveProfile,engine:applicationEngine,actorId,data,
+            answer:'DECLINE '+data.applicationRef,now
+          });
+          if (!decision.ok) return decision;
+          data.stage = 'DECLINED';
+          nextQuestion = null;
+          outcome = 'APPLICATION_DECLINED';
+        } else {
+          const match = clean(answer,100).match(/^CV APPROVED (MR-[A-Z0-9-]+)$/i);
+          if (!match || match[1].toUpperCase() !== data.applicationRef) {
+            return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
+          }
+          let latestProfile;
         try { latestProfile = await resolveProfile(actorId); } catch (_) {
           return fail('APPLICATION_CV_APPROVAL_PROFILE_LOOKUP_PENDING',{retrySafe:true});
         }
@@ -1208,7 +1219,8 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           text: 'Your exact tailored CV is approved for this application only. Now inspect the cover letter and every employer answer in the application pack. If all are accurate, reply PACK REVIEWED ' + data.applicationRef + '. This does not approve or submit the application.',
           answerContract: { type: 'free_text', maxLength: 100 }
         };
-        outcome = 'APPLICATION_CV_APPROVED_AWAITING_PACK_REVIEW';
+          outcome = 'APPLICATION_CV_APPROVED_AWAITING_PACK_REVIEW';
+        }
       } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
         const match = clean(answer, 100).match(/^PACK REVIEWED (MR-[A-Z0-9-]+)$/i);
         if (!match || match[1].toUpperCase() !== data.applicationRef) {
