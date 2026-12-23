@@ -3,7 +3,7 @@ import { AeronologyAdapter } from './aeronologyAdapter.js';
 /** Compatibility facade over the configured Aeronology provider adapter. */
 export class ConsortiumFlightEngine {
   constructor(options = {}) {
-    this.aeronology = new AeronologyAdapter(options);
+    this.aeronology = options.aeronologyAdapter || new AeronologyAdapter(options);
   }
   async searchFlights(params) { return this.aeronology.searchFlights(params); }
   async issueTicket(params) { return this.aeronology.issueTicket(params); }
