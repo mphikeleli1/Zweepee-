@@ -39,3 +39,18 @@ CREATE INDEX IF NOT EXISTS idx_core_v2_merchant_refunds_status
   ON core_v2_merchant_refunds(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_core_v2_merchant_refunds_payment
   ON core_v2_merchant_refunds(provider, payment_reference);
+
+-- Refund execution requires two separately provisioned, merchant-scoped reviewers.
+-- No reviewer is implicitly trusted; an empty table means refunds cannot be submitted.
+CREATE TABLE IF NOT EXISTS core_v2_merchant_refund_reviewers (
+  merchant_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER')),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','REVOKED')),
+  granted_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  PRIMARY KEY (merchant_id, actor_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_core_v2_merchant_refund_reviewers_active
+  ON core_v2_merchant_refund_reviewers(merchant_id, role, status, expires_at);
