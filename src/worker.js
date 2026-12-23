@@ -5184,6 +5184,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
+      let recoveryIdempotency = null;
+      let recoveryClaimKey = null;
       try {
         const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
           reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
@@ -5201,8 +5203,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
         const eventId = `VERIFY_${transactionId}`;
-        const recoveryClaimKey = `food_operator_recovery_${orderId}_${transactionId}`;
-        const recoveryIdempotency = new IdempotencyManager(env.DB, env.SESSIONS_KV);
+        recoveryClaimKey = `food_operator_recovery_${orderId}_${transactionId}`;
+        recoveryIdempotency = new IdempotencyManager(env.DB, env.SESSIONS_KV);
         const recoveryClaim = await recoveryIdempotency.checkAndLock(recoveryClaimKey);
         if (recoveryClaim.isDuplicate) {
           return new Response(JSON.stringify({
@@ -5233,17 +5235,23 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             orderId,transactionId,settlementRecorded:true,courierBooked:settlement.courierBooked===true
           });
         }
-        if (!settlement.ok) return new Response(JSON.stringify({
+        if (!settlement.ok) {
+          await recoveryIdempotency.abandon(recoveryClaimKey);
+          return new Response(JSON.stringify({
           status: 'settlement_rejected', reason: settlement.reason,
           stateChanged: false, fulfillmentStarted: false
         }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-        if (settlement.retryRequired) return new Response(JSON.stringify({
+        }
+        if (settlement.retryRequired) {
+          await recoveryIdempotency.abandon(recoveryClaimKey);
+          return new Response(JSON.stringify({
           status: 'payment_verified_courier_safe_retry_available',
           orderId, providerTransactionId: transactionId,
           paymentRecorded: true, courierBooked: false,
           retryRequired: true, courierError: settlement.courierError,
           evidenceRecorded: true
         }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+        }
         return new Response(JSON.stringify({
           status: settlement.splitVerified
             ? settlement.courierBooked ? 'payment_and_courier_fulfilled' :
@@ -5259,6 +5267,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }), { status: settlement.reconciliationRequired || !settlement.splitVerified || !settlement.courierBooked ? 202 : 200,
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       } catch (error) {
+        if (recoveryIdempotency && recoveryClaimKey) {
+          try { await recoveryIdempotency.abandon(recoveryClaimKey); } catch (_) {}
+        }
         console.error('[food-payment-reconcile-evidence] shared settlement failed:', error?.message || 'unknown error');
         return new Response(JSON.stringify({
           status: 'settlement_recovery_unavailable',
@@ -6162,11 +6173,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             await recoveryIdempotency.complete(recoveryClaimKey,{
               orderId:String(order.order_id),bookingId:result.booking.bookingId || null,booked:true
             });
+          } else {
+            await recoveryIdempotency.abandon(recoveryClaimKey);
           }
-          // Do not release an uncertain claim. Its lease expires and a later
-          // run must ask the courier provider before any possible retry.
+          // Unresolved work remains PROCESSING but is no longer renewed. It can
+          // only be reclaimed after the stale window and then provider lookup.
         } catch (_) {
-          // Leave the lease for safe stale-claim recovery; no blind resubmission.
+          try { await recoveryIdempotency.abandon(recoveryClaimKey); } catch (_) {}
         }
       }
     } });
