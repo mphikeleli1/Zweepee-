@@ -43,3 +43,13 @@ test('official portal hosts and filing actions come from the same canonical poli
 
   assert.equal(getSaPublicServiceExecutionPolicy('unknown department'), null);
 });
+
+test('configured applicant portal policy matches its guide official origin', () => {
+  for (const destination of SA_PUBLIC_SERVICE_DESTINATIONS) {
+    const policy = getSaPublicServiceExecutionPolicy(destination);
+    if (!policy?.portal) continue;
+    const guide = getSaPublicServiceGuide(destination);
+    assert.equal(new URL(guide.officialUrl).origin, new URL(policy.portal.url).origin, destination);
+    assert.equal(new URL(guide.officialUrl).hostname, policy.portal.host, destination);
+  }
+});
