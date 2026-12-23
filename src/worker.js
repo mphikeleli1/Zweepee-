@@ -1565,7 +1565,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } catch (_) { pending = null; }
           if (!pending || pending.schemaVersion !== 1 || pending.token !== token ||
               pending.provider !== 'GREEN_API' || pending.status !== 'AWAITING_EXACT_BUTTON' ||
-              pending.expiresAt <= Date.now() || pending.senderPhone !== normalizeVerifiedWhatsAppSender(sender)) {
+              !Number.isSafeInteger(pending.expiresAt) || pending.expiresAt <= Date.now() ||
+              typeof pending.taskId !== 'string' || !pending.taskId ||
+              typeof pending.mediaEventId !== 'string' || !pending.mediaEventId ||
+              typeof pending.mediaUrl !== 'string' || !pending.mediaUrl ||
+              pending.mediaRef !== 'tender-media:' + token ||
+              pending.senderPhone !== normalizeVerifiedWhatsAppSender(sender)) {
             return await rejectTenderButton('TENDER_DOCUMENT_REQUEST_EXPIRED_OR_INVALID');
           }
           let bridge;
@@ -1631,11 +1636,18 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             const retryable = attached.retrySafe === true;
             return await rejectTenderButton(attached.code || 'TENDER_DOCUMENT_ATTACHMENT_FAILED', retryable);
           }
-          await env.USERS_KV.delete('core-tender-document:' + token);
-          await transportAdapter.sendMessage(sender, { text: 'Your document has been saved securely in your mrAI Vault and linked to the tender preparation task. It has not been submitted to the tender authority.' });
+          try { await env.USERS_KV.delete('core-tender-document:' + token); } catch (_) {}
+          let confirmationDelivery = 'DELIVERY_UNCERTAIN';
+          try {
+            const receipt = await transportAdapter.sendMessage(sender, {
+              text: 'Your document has been saved securely in your mrAI Vault and linked to the tender preparation task. It has not been submitted to the tender authority.'
+            });
+            if (receipt?.success === true) confirmationDelivery = 'SENT';
+          } catch (_) {}
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'core-tender-document-attached',
-            taskId: pending.taskId, vaultItemId: attached.vaultItemId
+            taskId: pending.taskId, vaultItemId: attached.vaultItemId,
+            confirmationDelivery
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
