@@ -56,6 +56,60 @@ export function createLegacyFoodOrderStore(db){
   const results=await db.batch(updates);
   return {ok:true,updated:results.reduce((n,r)=>n+Number(r?.meta?.changes||0),0),outcome:'STALE_FOOD_NOTICE_CLAIMS_QUARANTINED'};
  }
+ async function recordFoodSettlementReconciliation({orderId,accountRole,accountCode,accountState,scanComplete,matches=[],checkedAt,reason,transactionId}={}){
+  const validRoles=['restaurant','courier','platform'];
+  const validStates=['SETTLED','FAILED','UNKNOWN','PARTIALLY_SETTLED','PENDING','NOT_CHECKED'];
+  if(typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(orderId)||
+   !validRoles.includes(accountRole)||typeof accountCode!=='string'||!accountCode.trim()||accountCode.length>100||
+   !validStates.includes(accountState)||typeof scanComplete!=='boolean'||!Array.isArray(matches)||matches.length>100||
+   !Number.isSafeInteger(checkedAt)||checkedAt<0||typeof transactionId!=='string'||!/^[1-9][0-9]{0,19}$/.test(transactionId)||
+   (reason!==undefined&&reason!==null&&(typeof reason!=='string'||reason.length>300)))
+   return fail('LEGACY_FOOD_SETTLEMENT_RECONCILIATION_INVALID');
+  for(const match of matches){
+   if(!match||typeof match.settlementId!=='string'||!match.settlementId.trim()||match.settlementId.length>120||
+    typeof match.settlementStatus!=='string'||match.settlementStatus.length>80||
+    typeof match.transactionStatus!=='string'||match.transactionStatus.length>80||
+    (match.transactionId!==null&&match.transactionId!==undefined&&String(match.transactionId).length>40)||
+    (match.transactionReference!==null&&match.transactionReference!==undefined&&String(match.transactionReference).length>180)||
+    (match.settlementDate!==null&&match.settlementDate!==undefined&&String(match.settlementDate).length>80)||
+    (match.currency!==null&&match.currency!==undefined&&String(match.currency).length>12))
+    return fail('LEGACY_FOOD_SETTLEMENT_EVIDENCE_INVALID');
+  }
+  const statements=matches.map(match=>db.prepare(`INSERT INTO food_order_settlement_evidence
+   (order_id,account_role,settlement_id,settlement_status,transaction_status,transaction_id,
+    transaction_reference,settlement_date,currency,checked_at)
+   VALUES (?,?,?,?,?,?,?,?,?,?)
+   ON CONFLICT(order_id,account_role,settlement_id) DO UPDATE SET
+    settlement_status=excluded.settlement_status,transaction_status=excluded.transaction_status,
+    transaction_id=excluded.transaction_id,transaction_reference=excluded.transaction_reference,
+    settlement_date=excluded.settlement_date,currency=excluded.currency,checked_at=excluded.checked_at`)
+   .bind(orderId,accountRole,match.settlementId,match.settlementStatus,match.transactionStatus,
+    match.transactionId??null,match.transactionReference??null,match.settlementDate??null,match.currency??null,checkedAt));
+  statements.push(db.prepare(`INSERT INTO food_order_settlement_checks
+   (order_id,account_role,account_code,state,scan_complete,match_count,checked_at,reason)
+   VALUES (?,?,?,?,?,?,?,?)
+   ON CONFLICT(order_id,account_role) DO UPDATE SET account_code=excluded.account_code,state=excluded.state,
+    scan_complete=excluded.scan_complete,match_count=excluded.match_count,checked_at=excluded.checked_at,reason=excluded.reason`)
+   .bind(orderId,accountRole,accountCode,accountState,scanComplete?1:0,matches.length,checkedAt,reason||null));
+  await db.batch(statements);
+  const stored=await db.prepare('SELECT account_role,state,scan_complete,match_count FROM food_order_settlement_checks WHERE order_id=?')
+   .bind(orderId).all();
+  const checks=stored.results||[];
+  const byRole=new Map(checks.map(item=>[item.account_role,item]));
+  const roles=['restaurant','courier','platform'];
+  const allSettled=roles.every(role=>{const item=byRole.get(role);return item&&item.state==='SETTLED'&&Number(item.scan_complete)===1&&Number(item.match_count)===1;});
+  const anyUnknown=checks.some(item=>item.state==='UNKNOWN'||Number(item.scan_complete)!==1);
+  const anySettled=checks.some(item=>item.state==='SETTLED');
+  const anyFailed=checks.some(item=>item.state==='FAILED');
+  const aggregateState=allSettled?'SETTLED':anyUnknown?'UNKNOWN':anySettled?'PARTIALLY_SETTLED':anyFailed?'FAILED':checks.length?'PENDING':'NOT_CHECKED';
+  const reasons=checks.filter(item=>item.state==='UNKNOWN').map(item=>item.account_role);
+  const updated=await db.prepare(`UPDATE restaurant_orders SET settlement_reconciliation_state=?,
+   settlement_reconciliation_checked_at=?,settlement_reconciliation_error=?
+   WHERE order_id=? AND payment_status='PAID' AND paystack_transaction_id=?`)
+   .bind(aggregateState,checkedAt,reasons.length?'REVIEW_REQUIRED:'+reasons.join(','):null,orderId,transactionId).run();
+  if(Number(updated?.meta?.changes||0)!==1)return fail('LEGACY_FOOD_SETTLEMENT_ORDER_NOT_CURRENT',{aggregateState});
+  return {ok:true,aggregateState,accountState,scanComplete,matchCount:matches.length,checkedAt};
+ }
  async function resolveRestaurantNotification({reconciliationId,orderId,resolution,reviewer,evidenceReference,now=Date.now(),staleBefore=now-300000}={}){
   if(typeof reconciliationId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(reconciliationId)||
    typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)||
@@ -102,5 +156,5 @@ export function createLegacyFoodOrderStore(db){
    .bind(bookingId,url.toString(),deliveryStatus,deliveryStatus,now,orderId,bookingId).run();
   return {ok:true,changes:Number(result?.meta?.changes||0),outcome:'LEGACY_FOOD_COURIER_PROJECTION_UPDATED'};
  }
- return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection,quarantineStaleNoticeClaims,recordCoreNotificationQueued,resolveRestaurantNotification});
+ return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection,quarantineStaleNoticeClaims,recordCoreNotificationQueued,resolveRestaurantNotification,recordFoodSettlementReconciliation});
 }
