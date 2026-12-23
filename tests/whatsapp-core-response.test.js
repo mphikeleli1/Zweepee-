@@ -155,3 +155,22 @@ test('repeats the government-service destination choices when destination is unc
   assert.match(reply.text, /Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA/);
   assert.equal(reply.handled, true);
 });
+
+test('renders only the saved government application summary, not internal task identifiers', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'SA_GOVERNMENT_APPLICATIONS_LISTED',
+    startedTask: {
+      outcome: 'SA_GOVERNMENT_APPLICATIONS_LISTED',
+      applications: [
+        { number: 1, destination: 'SASSA', status: 'PAUSED' },
+        { number: 2, destination: 'CIPC', status: 'PREPARED' }
+      ],
+      task: { taskId: 'internal-task-secret' }
+    }
+  });
+  assert.match(reply.text, /1\. SASSA — Paused/);
+  assert.match(reply.text, /2\. CIPC — Prepared/);
+  assert.match(reply.text, /tell me which service it is/);
+  assert.equal(reply.text.includes('internal-task-secret'), false);
+});
