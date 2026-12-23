@@ -16,7 +16,7 @@ import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
-import { createApproval, revokeApproval } from './policy/approvalManager.js';
+import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { validateTaskExecutionRequest } from './execution/taskExecutionRequest.js';
@@ -1552,6 +1552,97 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     },
     proposeProfessionalAdaptation(profile, proposal = {}) {
       return proposeProfessionalAdaptation(profile, proposal);
+    },
+
+    async prepareMarketplacePublicationApproval({ actorId, listingId, now = Date.now() } = {}) {
+      if (previewOnly) return { ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (assertWriteOwnership) {
+        try { await assertWriteOwnership(); }
+        catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+      }
+      const found = await marketplaceStore.getOwnedListing(actorId,listingId);
+      if (!found?.ok) return found;
+      const listing = found.listing;
+      if (listing.status !== 'DRAFT' || !Number.isSafeInteger(listing.version) ||
+          !Number.isSafeInteger(listing.asking_price_cents) || listing.asking_price_cents <= 0) {
+        return {ok:false,code:'MARKETPLACE_LISTING_NOT_READY_FOR_PUBLICATION'};
+      }
+      const targetRef = JSON.stringify({provider:'MARKETPLACE',domain:'LISTING',accountId:listingId});
+      const actionId = 'MARKETPLACE:LISTING:PUBLISH';
+      const payload = {
+        actorId,taskId:listing.source_task_id,listingId,version:listing.version,
+        item:listing.item_name,description:listing.description,condition:listing.condition_label,
+        askingPriceCents:listing.asking_price_cents,currency:listing.currency,
+        locality:listing.locality,category:listing.category,sellerContactConsent:false
+      };
+      const digest = async (value) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(value));
+        const hash = await crypto.subtle.digest('SHA-256',bytes);
+        return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      };
+      const payloadHash = await digest(payload);
+      const previewHash = await digest({title:'Publish Marketplace listing',payload});
+      const approvalId = 'mplpub-' + listingId + '-' + listing.version;
+      const expiresAt = now + 15*60*1000;
+      const created = await createApproval(approvalStore,{
+        approvalId,actorId,taskId:listing.source_task_id,actionId,targetRef,
+        payloadHash,previewHash,stateVersion:listing.version,expiresAt
+      },now);
+      if (!created.ok && created.code !== 'APPROVAL_ALREADY_EXISTS') return created;
+      const approval = created.ok ? created.approval : await approvalStore.get(actorId,approvalId);
+      if (!approval || approval.status !== 'PENDING' || approval.actorId !== actorId ||
+          approval.taskId !== listing.source_task_id || approval.actionId !== actionId ||
+          approval.targetRef !== targetRef || approval.payloadHash !== payloadHash ||
+          approval.previewHash !== previewHash || approval.stateVersion !== listing.version ||
+          approval.expiresAt <= now) return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_CONFLICT'};
+      return {
+        ok:true,approvalId,buttonId:'core:v1:marketplace-publish:'+approvalId,
+        expiresAt:approval.expiresAt,
+        preview:{
+          item:listing.item_name,description:listing.description,condition:listing.condition_label,
+          askingPriceCents:listing.asking_price_cents,currency:listing.currency,
+          locality:listing.locality,category:listing.category,
+          sellerContactShared:false,publicationStatus:'NOT_YET_PUBLISHED'
+        }
+      };
+    },
+    async approveMarketplacePublication({ actorId, approvalId, now = Date.now() } = {}) {
+      if (previewOnly) return {ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'};
+      if (assertWriteOwnership) {
+        try { await assertWriteOwnership(); }
+        catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+      }
+      if (typeof actorId !== 'string' || !actorId || typeof approvalId !== 'string' ||
+          !/^mplpub-[A-Za-z0-9._:-]{3,140}-[1-9][0-9]*$/.test(approvalId)) {
+        return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_REFERENCE_INVALID'};
+      }
+      const approval = await approvalStore.get(actorId,approvalId);
+      if (!approval || approval.actorId !== actorId ||
+          approval.actionId !== 'MARKETPLACE:LISTING:PUBLISH' ||
+          approval.status === 'REVOKED' || approval.status === 'EXPIRED') {
+        return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_NOT_ACTIONABLE'};
+      }
+      let target;
+      try { target = JSON.parse(approval.targetRef); } catch (_) { return {ok:false,code:'MARKETPLACE_PUBLICATION_TARGET_INVALID'}; }
+      if (target?.provider !== 'MARKETPLACE' || target?.domain !== 'LISTING' ||
+          typeof target.accountId !== 'string') return {ok:false,code:'MARKETPLACE_PUBLICATION_TARGET_INVALID'};
+      if (approval.status === 'PENDING') {
+        const consumed = await consumeApproval(approvalStore,{
+          actorId,approvalId,taskId:approval.taskId,actionId:approval.actionId,
+          targetRef:approval.targetRef,payloadHash:approval.payloadHash,
+          previewHash:approval.previewHash,stateVersion:approval.stateVersion
+        },now);
+        if (!consumed.ok) return consumed;
+      } else if (approval.status !== 'CONSUMED') {
+        return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_NOT_ACTIONABLE'};
+      }
+      const published = await marketplaceStore.publishListing({
+        actorId,listingId:target.accountId,expectedVersion:approval.stateVersion,
+        approvalId,sellerContactConsent:false
+      },now);
+      if (!published?.ok) return published;
+      return {ok:true,outcome:'MARKETPLACE_LISTING_PUBLISHED',listing:published.listing,
+        approvalId,replay:approval.status==='CONSUMED'};
     },
 
     marketplaceSearch(input = {}) {
