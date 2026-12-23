@@ -3022,6 +3022,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     );
                     const messageHash = [...new Uint8Array(messageDigest)]
                       .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+                    employmentOwnerState = {owner:'UNAVAILABLE'};
                     const transferred = await handoverBridge.handoverEmploymentJourney({
                       identity,
                       inboundClaim:{
