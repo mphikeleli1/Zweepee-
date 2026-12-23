@@ -4609,15 +4609,42 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               callbackUrl: env.PAYSTACK_CALLBACK_URL
             })
           });
+          const paymentReference = String(payload?.data?.reference || '');
           const settled = await paymentRuntime.settleUniversalMerchantPayment({
-            provider: 'PAYSTACK',
-            reference: String(payload?.data?.reference || ''),
-            rawPayload: rawBody,
-            signature: sig
+            provider: 'PAYSTACK', reference: paymentReference,
+            rawPayload: rawBody, signature: sig
           });
+          let customerNotice = 'NOT_QUEUED';
+          if (settled?.ok) {
+            try {
+              const foundOrder = await paymentRuntime.universalMerchantOrders.getByPaymentReference('PAYSTACK', paymentReference);
+              if (foundOrder?.ok) {
+                const linked = await createD1WhatsAppActorLinkStore(env.DB).resolveRecipient({
+                  actorId: foundOrder.order.actor_id
+                });
+                if (linked?.ok && linked.provider === 'GREEN_API' && typeof linked.address === 'string') {
+                  const phone = linked.address.replace(/@c\\.us$/,'');
+                  if (/^\\d{7,15}$/.test(phone)) {
+                    const queued = await paymentRuntime.responseOutbox.enqueue({
+                      actorId: foundOrder.order.actor_id, provider: 'GREEN_API',
+                      inboundEventId: 'paystack-payment:' + paymentReference,
+                      taskId: foundOrder.order.task_id,
+                      executionId: 'merchant-payment-confirmed:' + foundOrder.order.order_id,
+                      recipient: phone,
+                      responseText: 'Your payment of R' +
+                        (Number(foundOrder.order.customer_total_cents) / 100).toFixed(2) +
+                        ' has been verified directly with Paystack. Your order is now moving to merchant fulfilment.'
+                    });
+                    customerNotice = queued?.ok ? 'QUEUED' : 'QUEUE_REJECTED';
+                  }
+                }
+              }
+            } catch { customerNotice = 'QUEUE_FAILED'; }
+          }
           return new Response(JSON.stringify({
             status: settled?.ok ? settled.outcome : 'core_payment_not_settled',
             paymentRecorded: settled?.ok === true,
+            customerNotice,
             reason: settled?.code || null
           }), {
             status: settled?.ok ? 200 : settled?.retrySafe ? 503 : 200,
