@@ -23,7 +23,7 @@ const destinationFromTask = (task) => {
 const isGovernmentServiceTask = (item, journeys = []) => {
   if (!item || item.capabilityId !== 'services.sa_administration') return false;
   if (['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent)) return true;
-  if (['SA_PUBLIC_SERVICE_PREPARATION', 'SA_GOVERNMENT_APPLICATION_LIST', 'SA_GOVERNMENT_APPLICATION_RESUME'].includes(item.preparedActionRef?.kind)) return true;
+  if (item.preparedActionRef?.kind === 'SA_PUBLIC_SERVICE_PREPARATION') return true;
   return journeys.some((journey) => journey?.actorId === item.actorId &&
     journey?.taskId === item.taskId && journey?.capability === 'services.sa_administration' &&
     journey?.data?.adapter === ADAPTER);
