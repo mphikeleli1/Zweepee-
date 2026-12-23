@@ -60,6 +60,9 @@ export async function inspectLegacyEmploymentOnboardingState({
     return fail('LEGACY_EMPLOYMENT_STEP_REQUIRES_DOMAIN_REVIEW', { step: state.step });
   }
 
+  const verifiedPhone = identity.senderAddress.replace(/@c\\.us$/,'');
+  if (!/^\\d{7,15}$/.test(verifiedPhone)) return fail('LEGACY_EMPLOYMENT_SENDER_PHONE_INVALID');
+
   const questionText = getActiveEmploymentQuestion(state);
   const contract = getJobSeekerAnswerContract(state.step);
   if (typeof questionText !== 'string' || !questionText.trim() ||
@@ -107,6 +110,7 @@ export async function inspectLegacyEmploymentOnboardingState({
           sourceHash,
           provider: identity.provider,
           identityVersion: identity.identityVersion,
+          verifiedPhone,
           step: state.step
         })
       })
