@@ -1,9 +1,10 @@
 /**
  * Deterministic employment execution pipeline.
  *
- * Candidate onboarding is the source of truth. With the applicant's standing
- * mandate, this engine queues employer introductions and job applications,
- * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
+ * This legacy domain service retains candidate matching, profile continuity,
+ * candidate-supplied employer answers and candidate-reported outcomes. Core's
+ * EmploymentApplicationSubmissionCoordinator exclusively owns provider
+ * submission claims, handoff, outcome transitions and stale recovery.
  */
 import { rankEmploymentVacanciesWithAI } from './intelligence.js';
 
