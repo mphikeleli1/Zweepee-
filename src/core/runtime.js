@@ -39,6 +39,7 @@ import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOn
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
 import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore.js';
+import { createLegacyFoodOrderStore } from './compatibility/legacyFoodOrderStore.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
@@ -242,6 +243,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const legacyStateReader = legacyStateDb ? createLegacyStateReader(legacyStateDb) : null;
   const legacyFoodStateStore = fencedLegacyStateDb
     ? createLegacyFoodStateStore(fencedLegacyStateDb)
+    : null;
+  const legacyFoodOrderStore = fencedLegacyStateDb
+    ? createLegacyFoodOrderStore(fencedLegacyStateDb)
     : null;
   const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
@@ -1087,8 +1091,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       };
     },
     settleLegacyFoodPayment(input = {}) {
-      if (previewOnly) return Promise.resolve({ ok: false, reason: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED', fulfillmentStarted: false });
-      return settleVerifiedFoodOrder(input);
+      if (previewOnly) return Promise.resolve({ ok:false,reason:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED',fulfillmentStarted:false });
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,reason:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED',fulfillmentStarted:false});
+      return settleVerifiedFoodOrder({...input,legacyFoodOrderStore});
+    },
+    recordLegacyFoodCourierProjection(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
+      return legacyFoodOrderStore.updateCourierProjection(input);
     },
     settleUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
