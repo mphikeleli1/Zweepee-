@@ -11,7 +11,7 @@ import {
   getJobSeekerAnswerContract,
   getWorkHistoryInterviewQuestion
 } from '../../employment/jobOnboarding.js';
-import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from './employmentCandidateJourneyCoordinator.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import {
   advanceJourney,
@@ -308,7 +308,7 @@ export async function advanceEmploymentOnboardingJourney({
     const candidatePhone = journey.data?.legacySource?.verifiedPhone || verifiedPhone || actorId;
     let saved;
     try {
-      saved = await new EmploymentJourneyEngine(db).upsertCandidate({
+      saved = await new EmploymentCandidateJourneyCoordinator(db).upsertCandidate({
         phone: candidatePhone,
         name: prepared.candidateProfile?.name || prepared.candidateProfile?.fullName,
         profile: prepared.candidateProfile || {}
@@ -396,7 +396,7 @@ export async function reconcileEmploymentCandidateProfileSave({
   const candidatePhone = journey.data?.legacySource?.verifiedPhone || verifiedPhone || actorId;
   let saved;
   try {
-    saved = await new EmploymentJourneyEngine(db).upsertCandidate({
+    saved = await new EmploymentCandidateJourneyCoordinator(db).upsertCandidate({
       phone: candidatePhone,
       name: journey.data.candidateProfile.name || journey.data.candidateProfile.fullName,
       profile: journey.data.candidateProfile
