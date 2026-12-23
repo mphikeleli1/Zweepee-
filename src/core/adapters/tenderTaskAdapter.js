@@ -73,7 +73,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore } = {}) {
       kind: 'PUBLIC_TENDER_PREPARATION',
       version: 1,
       intent: task.intent,
-      capabilityId: this.capabilityId,
+      capabilityId: 'procurement.public_tenders',
       sourceTaskId: task.taskId,
       answers,
       preparationStatus: 'PREPARED',
