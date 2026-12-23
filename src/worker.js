@@ -4651,7 +4651,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
-              if (!record?.deliveredAt || !record?.cvApprovedAt) {
+              if (!record?.deliveredAt || !record?.cvApprovedAt || !/^[a-f0-9]{64}$/.test(record.cvApprovedSha256 || '')) {
                 employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
               } else if (!record?.reviewedAt) {
                 employmentReply = `I have not recorded your review of the complete application pack for *${ref}*. Nothing has been submitted. Review the cover letter and answers, then reply *PACK REVIEWED ${ref}*.`;
