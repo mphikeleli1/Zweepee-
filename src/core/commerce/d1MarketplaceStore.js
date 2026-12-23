@@ -97,6 +97,20 @@ export function createD1MarketplaceStore(db, approvalStore) {
       return listing ? {ok:true,listing} : fail('MARKETPLACE_LISTING_NOT_FOUND');
     },
 
+    async bindPublicationApproval({ actorId, listingId, expectedVersion, previousApprovalId = null, approvalId, actionId }) {
+      if (!validId(actorId) || !validId(listingId) || !Number.isSafeInteger(expectedVersion) ||
+          !validId(approvalId) || actionId !== 'MARKETPLACE:LISTING:PUBLISH' ||
+          (previousApprovalId !== null && !validId(previousApprovalId))) return fail('MARKETPLACE_APPROVAL_BINDING_INVALID');
+      const saved = await db.prepare(`UPDATE core_v2_marketplace_listings
+        SET publication_approval_id=?,publication_approval_action_id=?,updated_at=updated_at
+        WHERE seller_actor_id=? AND listing_id=? AND status='DRAFT' AND version=?
+          AND COALESCE(publication_approval_id,'')=?`)
+        .bind(approvalId,actionId,actorId,listingId,expectedVersion,previousApprovalId || '').run();
+      return Number(saved?.meta?.changes || 0) === 1
+        ? {ok:true,approvalId}
+        : fail('MARKETPLACE_APPROVAL_BINDING_CONFLICT');
+    },
+
     async withdrawListing({ actorId, listingId, expectedVersion }, now = Date.now()) {
       if (!validId(actorId) || !validId(listingId) || !Number.isSafeInteger(expectedVersion)) return fail('MARKETPLACE_LISTING_WITHDRAWAL_INVALID');
       const result = await db.prepare(`UPDATE core_v2_marketplace_listings
