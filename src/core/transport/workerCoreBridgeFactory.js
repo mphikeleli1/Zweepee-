@@ -690,6 +690,72 @@ export function createWorkerCoreBridge({
         }
       }
 
+      const refundTasks = input.validatedInterpretation?.tasks || [];
+      if (refundTasks.length === 1 && refundTasks[0]?.intent === 'MERCHANT_REFUND_REQUEST') {
+        if (previewOnly || !runtime.responseOutbox || !responseDispatcher ||
+            typeof input.eventId !== 'string' || !input.eventId) {
+          return { ok:false, code:'MERCHANT_REFUND_REQUEST_NOT_CONFIGURED' };
+        }
+        const task = refundTasks[0];
+        const entityValue = (type) => task.entities.find((item) => item.type === type)?.value || null;
+        const orderIdRaw = entityValue('order_id');
+        const orderId = typeof orderIdRaw === 'string' ? orderIdRaw.trim().replace(/^#/, '') : '';
+        const amountRaw = entityValue('amount');
+        const currencyRaw = String(entityValue('currency') || '').trim().toUpperCase();
+        const reason = entityValue('reason');
+        const amountText = typeof amountRaw === 'string' ? amountRaw.trim() : '';
+        const amountMatch = amountText.match(/^(?:R\\s*|ZAR\\s*)?((?:\\d{1,3}(?:,\\d{3})+|\\d+))(?:\\.(\\d{1,2}))?$/i);
+        const amountCents = amountMatch
+          ? Number(amountMatch[1].replace(/,/g, '')) * 100 + Number((amountMatch[2] || '').padEnd(2, '0'))
+          : NaN;
+        const embeddedRand = /^R\\s*/i.test(amountText) || /^ZAR\\s*/i.test(amountText);
+        const currencyValid = ['ZAR','R','RAND'].includes(currencyRaw) || embeddedRand;
+        const missing = [];
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(orderId)) missing.push('the exact mrAI order reference');
+        if (!Number.isSafeInteger(amountCents) || amountCents <= 0) missing.push('the refund amount');
+        if (!currencyValid) missing.push('the currency (mrAI merchant refunds are in ZAR)');
+        if (typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 500) missing.push('the reason for the refund');
+        const now = typeof input.now === 'function' ? input.now() : Date.now();
+        const identity = await resolveActor({
+          provider:input.provider,eventId:input.eventId,
+          workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,now
+        });
+        if (!identity?.ok) return identity;
+        if (missing.length) {
+          const question = 'I can help record the refund request. Please send ' +
+            missing.join(', ') + '. No refund request has been submitted and no money has moved.';
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
+            taskId:'merchant-refund-clarification:'+input.eventId,
+            executionId:'merchant-refund-clarification:'+input.eventId,
+            recipient:senderPhoneNumber,responseText:question
+          },now);
+          if (!queued?.ok) return {ok:false,code:'MERCHANT_REFUND_CLARIFICATION_QUEUE_FAILED',retrySafe:true};
+          const delivery = await responseDispatcher.deliverPending(identity.actorId,{now});
+          return {ok:true,outcome:'MERCHANT_REFUND_DETAILS_REQUIRED',
+            missing,delivery:delivery?.ok?'SENT_OR_QUEUED':'QUEUED_PENDING'};
+        }
+        const requested = await this.requestUniversalMerchantRefund({
+          orderId,idempotencyKey:input.eventId,amountCents,reason:reason.trim(),
+          provider:input.provider,eventId:input.eventId,
+          workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,now
+        });
+        if (!requested?.ok) return requested;
+        const customerMessage = requested.replay === true
+          ? 'Your refund request is already recorded in mrAI. It still requires two separate authorised reviews. No refund is submitted until both reviews are complete.'
+          : 'Your refund request has been recorded in mrAI. It requires two separate authorised reviews before any refund can be submitted. No money has been moved.';
+        const confirmation = await runtime.responseOutbox.enqueue({
+          actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
+          taskId:requested.refundId,
+          executionId:'merchant-refund-customer-confirmation:'+requested.refundId,
+          recipient:senderPhoneNumber,responseText:customerMessage
+        },now);
+        if (confirmation?.ok) {
+          await responseDispatcher.deliverPending(identity.actorId,{now});
+        }
+        return {...requested,customerConfirmation:confirmation?.ok?'QUEUED':'NOT_QUEUED'};
+      }
+
       const identity = await resolveActor({
         provider: input.provider,
         eventId: input.eventId,
