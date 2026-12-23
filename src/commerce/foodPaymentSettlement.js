@@ -1,3 +1,5 @@
+import { createUniversalMerchantOrderStore } from '../core/commerce/universalMerchantOrderStore.js';
+
 /**
  * Shared, fail-closed settlement coordinator for signed Paystack webhooks and
  * audited operator recovery. Provider transaction IDs are never conflated with
@@ -32,6 +34,35 @@ export async function settleVerifiedFoodOrder({
   if (!persisted || String(persisted.order_id) !== String(order.order_id) ||
       Number(persisted.customer_total_cents) !== amountCents) {
     return { ok: false, reason: 'ORDER_REFERENCE_OR_AMOUNT_MISMATCH', fulfillmentStarted: false };
+  }
+  if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+    return { ok:false,reason:'CORE_FOOD_PAYMENT_SPLIT_LEDGER_NOT_CONFIGURED',fulfillmentStarted:false };
+  }
+  let coreSplit;
+  try {
+    coreSplit = await createUniversalMerchantOrderStore(env.CORE_DB).recordFoodPaymentSplitEvidence({
+      legacyOrderId:String(order.order_id),
+      paymentReference:reference,
+      paymentTransactionId:transactionId,
+      paymentAmountCents:amountCents,
+      paystackRestaurantSubaccountCode:String(order.paystack_restaurant_subaccount_code || ''),
+      paystackCourierSubaccountCode:String(order.paystack_courier_subaccount_code || ''),
+      expectedRestaurantShareCents:Number(order.expected_restaurant_share_cents),
+      expectedCourierShareCents:Number(order.expected_courier_share_cents),
+      expectedPlatformShareCents:Number(order.expected_platform_share_cents),
+      actualRestaurantShareCents:evidence.actualRestaurantShareCents,
+      actualCourierShareCents:evidence.actualCourierShareCents,
+      actualIntegrationShareCents:evidence.actualIntegrationShareCents,
+      actualPaystackShareCents:evidence.actualPaystackShareCents,
+      paystackFeeCents:evidence.paystackFeeCents,
+      splitVerified:evidence.splitVerified === true,
+      mismatchReason:evidence.splitVerified === true ? null : 'PAYSTACK_SPLIT_MISMATCH'
+    });
+  } catch (_) {
+    return {ok:false,reason:'CORE_FOOD_PAYMENT_SPLIT_LEDGER_WRITE_FAILED',fulfillmentStarted:false};
+  }
+  if (!coreSplit?.ok) {
+    return {ok:false,reason:coreSplit?.code || 'CORE_FOOD_PAYMENT_SPLIT_LEDGER_WRITE_FAILED',fulfillmentStarted:false};
   }
   let paid;
   if (!evidence.splitVerified) {
