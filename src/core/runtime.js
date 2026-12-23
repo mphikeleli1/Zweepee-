@@ -127,11 +127,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     ? createD1EducationStore(educationDb, educationEncryptionKey)
     : null;
 
-  // Core task/journey records may contain sensitive personal information.
-  // Require server-side encryption before composing any Core capability.
-  const activeRecordKey = env?.CORE_RECORD_ENCRYPTION_KEY;
-  if (typeof activeRecordKey !== 'string' || activeRecordKey.length < 32) {
-    throw new TypeError('Core 2.0 requires CORE_RECORD_ENCRYPTION_KEY (32+ characters); plaintext task/journey persistence is disabled');
+  // Core task/journey records are encrypted whenever the server-side key ring
+  // is configured. WorkLife writes are rejected by the stores without it.
+  const activeRecordKey = env?.CORE_RECORD_ENCRYPTION_KEY || null;
+  if (activeRecordKey !== null && (typeof activeRecordKey !== 'string' || activeRecordKey.length < 32)) {
+    throw new TypeError('CORE_RECORD_ENCRYPTION_KEY must contain at least 32 characters');
   }
   const activeRecordKeyVersion = env?.CORE_RECORD_ENCRYPTION_KEY_VERSION || 'v1';
   let priorRecordKeys = {};
@@ -144,10 +144,13 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   if (!priorRecordKeys || typeof priorRecordKeys !== 'object' || Array.isArray(priorRecordKeys)) {
     throw new TypeError('CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON must be a JSON object');
   }
-  const coreRecordKeyRing = createCoreRecordKeyRing({
+  if (!activeRecordKey && Object.keys(priorRecordKeys).length) {
+    throw new TypeError('A current CORE_RECORD_ENCRYPTION_KEY is required when prior keys are configured');
+  }
+  const coreRecordKeyRing = activeRecordKey ? createCoreRecordKeyRing({
     activeKeyVersion: activeRecordKeyVersion,
     keys: { ...priorRecordKeys, [activeRecordKeyVersion]: activeRecordKey }
-  });
+  }) : null;
   const journeyStore = createD1JourneyStore(db, { keyRing: coreRecordKeyRing });
   const taskStore = createD1TaskStore(db, { keyRing: coreRecordKeyRing });
   const resolvedProfessionalProfileStore = professionalProfileStore || createD1ProfessionalProfileStore(db);
