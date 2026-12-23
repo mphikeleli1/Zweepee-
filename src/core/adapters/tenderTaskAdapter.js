@@ -77,22 +77,32 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
     let sourceFailure = null;
     if (task.intent === 'PUBLIC_TENDER_DISCOVERY') {
       if (!tenderSearchClient) sourceFailure = fail('TENDER_SOURCE_NOT_CONFIGURED', { retrySafe: true });
-      else sourceSearch = await tenderSearchClient.search({
-        workScope: answers.work_scope,
-        industryCategory: answers.industry_category,
-        operatingLocation: answers.operating_location,
-        limit: 20
-      });
-      if (sourceSearch && !sourceSearch.ok) sourceFailure = fail('TENDER_SOURCE_UNAVAILABLE', {
-        reason: sourceSearch.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
+      else {
+        try {
+          sourceSearch = await tenderSearchClient.search({
+            workScope: answers.work_scope,
+            industryCategory: answers.industry_category,
+            operatingLocation: answers.operating_location,
+            limit: 20
+          });
+        } catch (_) {
+          sourceSearch = null;
+        }
+      }
+      if (!sourceSearch?.ok) sourceFailure = fail('TENDER_SOURCE_UNAVAILABLE', {
+        reason: sourceSearch?.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
       });
     } else if (['PUBLIC_TENDER_BID_PREPARATION', 'PUBLIC_TENDER_STATUS'].includes(task.intent)) {
       if (!tenderSearchClient || typeof tenderSearchClient.lookupReference !== 'function') {
         sourceFailure = fail('TENDER_REFERENCE_SOURCE_NOT_CONFIGURED', { retrySafe: true });
       } else {
-        sourceLookup = await tenderSearchClient.lookupReference(answers.tender_reference);
+        try {
+          sourceLookup = await tenderSearchClient.lookupReference(answers.tender_reference);
+        } catch (_) {
+          sourceLookup = null;
+        }
         if (!sourceLookup?.ok) sourceFailure = fail('TENDER_REFERENCE_SOURCE_UNAVAILABLE', {
-          reason: sourceLookup.code || 'REFERENCE_LOOKUP_FAILED', retrySafe: true
+          reason: sourceLookup?.code || 'REFERENCE_LOOKUP_FAILED', retrySafe: true
         });
       }
     }
