@@ -130,3 +130,9 @@ export function createCoreRecordKeyRing({ activeKeyVersion, keys } = {}) {
     keys: Object.freeze({ ...ring.keys })
   });
 }
+
+/** Sensitive domain records must never fall back to plaintext Core D1 storage. */
+export function requiresCoreRecordEncryption(record) {
+  const capability = record?.capabilityId || record?.capability;
+  return capability === 'employment.worklife' || capability === 'procurement.public_tenders';
+}
