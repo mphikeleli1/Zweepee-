@@ -1481,8 +1481,8 @@ export function createWorkerCoreBridge({
       const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
       if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
         const order = found.order;
-        const phone = identity.address.replace(/@c\\.us$/,'');
-        if (/^\\d{7,15}$/.test(phone)) {
+        const phone = identity.address.replace(/@c\.us$/,'');
+        if (/^\d{7,15}$/.test(phone)) {
           const queued = await runtime.responseOutbox.enqueue({
             actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
             taskId:order.task_id,executionId:'merchant-courier-booked:'+input.orderId,
@@ -1510,8 +1510,8 @@ export function createWorkerCoreBridge({
       if (!result?.ok) return result;
       const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
       if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
-        const phone = identity.address.replace(/@c\\.us$/,'');
-        if (/^\\d{7,15}$/.test(phone)) {
+        const phone = identity.address.replace(/@c\.us$/,'');
+        if (/^\d{7,15}$/.test(phone)) {
           const status = result.deliveryStatus || 'UPDATED';
           const message = status === 'DELIVERED'
             ? 'Your order '+input.orderId+' has been delivered.'
