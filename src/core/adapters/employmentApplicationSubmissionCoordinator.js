@@ -120,7 +120,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           WHERE a.application_id=? AND a.status='SUBMISSION_UNCERTAIN'
             AND a.updated_at=? AND c.application_mandate=1 AND c.consent_revoked_at IS NULL`).bind(
           makeId('candidate_notification',at),
-          `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not apply again yet; that could create a duplicate. It is marked for checking and will not be retried automatically. Reference: ${row.application_ref}.`,
+          `I could not confirm whether your application for ${approvedTitle} at ${approvedCompany} reached the employer. Please do not apply again yet; that could create a duplicate. It is marked for checking and will not be retried automatically. Reference: ${row.application_ref}.`,
           at,at,row.application_id,at
         )
       ]);
@@ -202,6 +202,8 @@ export function createEmploymentApplicationSubmissionCoordinator({
         if (quarantined.ok) result.invalidApprovalsQuarantined++;
         continue;
       }
+      const approvedTitle = snapshot.vacancySnapshot.title || row.title;
+      const approvedCompany = snapshot.vacancySnapshot.company || row.company_name;
       if (!provider?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
       const claimedAt = Date.now();
@@ -349,11 +351,14 @@ export function createEmploymentApplicationSubmissionCoordinator({
         if (saved.ok) result.applicationsAwaitingExternalAction++;
         continue;
       }
-      if (submitted?.uncertain === true) {
+      if (submitted?.uncertain === true || (submitted?.success === true && submitted?.submitted === true && !submitted?.reference)) {
         const saved = await transition({
           applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'SUBMISSION_UNCERTAIN',
           eventType:'SUBMISSION_UNCERTAIN',
-          detail:thrown?'Adapter failed without a definitive provider response. Do not retry automatically; reconcile with employer first.':'Provider response was inconclusive. Do not retry automatically; reconcile with employer first.',
+          detail:thrown?'Adapter failed without a definitive provider response. Do not retry automatically; reconcile with employer first.':
+            (submitted?.success===true&&submitted?.submitted===true&&!submitted?.reference)
+              ?'Provider indicated submission but omitted a verifiable receipt reference. Do not retry automatically; reconcile with employer first.'
+              :'Provider response was inconclusive. Do not retry automatically; reconcile with employer first.',
           notification:notifyCandidate?{type:'APPLICATION_SUBMISSION_UNCERTAIN',message:`I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. It is marked for checking and will not be retried automatically.`}:null,
           now:at
         });
