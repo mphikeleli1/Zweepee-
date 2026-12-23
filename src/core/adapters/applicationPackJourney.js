@@ -1135,7 +1135,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           data.stage = 'AWAITING_CANDIDATE_CV_APPROVAL';
           nextQuestion = {
             questionId: 'application:cv-approval:' + pending.applicationRef,
-            text: 'Your vacancy-specific CV has been delivered for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + '. Inspect that exact CV. If it is accurate and you authorise this CV to be used for this application only, reply CV APPROVED ' + pending.applicationRef + '. If it needs changes, request a correction instead. This does not approve or submit the application.',
+            text: 'Your vacancy-specific CV has been delivered for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + '. Inspect that exact CV. If it is accurate and you authorise this CV to be used for this application only, reply CV APPROVED ' + pending.applicationRef + '. If anything is inaccurate, do not approve it; tell mrAI what needs attention before continuing. This does not approve or submit the application.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
           outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_CV_APPROVAL';
