@@ -59,3 +59,8 @@ For each provider/action pair retain:
 - data minimisation, retention and incident contacts.
 
 No connector is live merely because its provider ID is reserved or its adapter interface compiles.
+
+
+## Government submission lifecycle wiring
+
+WhatsApp submission preparation, approval, execution, status, portal handoff and user-reference capture are now routed through Core `ExecutionService`. It resolves a destination-specific direct provider first and uses the configured submission partner only as fallback. Portal handoff URLs must exactly match that destination's configured official submission channel. User-supplied references remain unverified until signed provider evidence confirms them. Existing compatibility records are retained; no table migration or production claim is implied.
