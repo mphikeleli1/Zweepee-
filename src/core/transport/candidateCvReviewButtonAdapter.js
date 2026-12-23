@@ -30,7 +30,7 @@ export function createCandidateCvReviewButtonAdapter({
         !['GREEN_API','META_WEBHOOK'].includes(envelope.provider) ||
         typeof envelope.eventId !== 'string' || !envelope.eventId ||
         typeof actorId !== 'string' || !actorId.trim() || envelope.actorId !== actorId ||
-        /^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) {
+        !/^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) {
       return fail('CANDIDATE_CV_APPROVAL_BUTTON_INVALID');
     }
     const assertOwned = async () => {
