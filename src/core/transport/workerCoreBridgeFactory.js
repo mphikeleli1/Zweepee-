@@ -451,10 +451,13 @@ export function createWorkerCoreBridge({
         } catch {
           return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
         }
-        return governmentPortalSessionStore.revoke({
+        const revoked = await governmentPortalSessionStore.revoke({
           actorId:identity.actorId,taskId:parts[3],
           sessionRecordId:parts[4],reason:'ACTOR_REQUESTED_VIA_WHATSAPP'
         });
+        return revoked?.ok
+          ? { ...revoked, outcome:'GOVERNMENT_PORTAL_SESSION_REVOKED' }
+          : revoked;
       }
       // Refund reviewer approvals are structured WhatsApp protocol events.
       // Resolve the sender through the verified actor link, then let Core
