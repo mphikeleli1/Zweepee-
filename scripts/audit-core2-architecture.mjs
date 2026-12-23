@@ -296,6 +296,13 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       applicationPackJourney.includes('APPLICATION_APPROVAL_CV_BINDING_INVALID') &&
       applicationPackJourney.includes('row.application_pack_sha256') &&
       applicationPackJourney.includes('applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256'),
+      applicationPackJourney.includes('verifyStoredApplicationCvArtifact(resumesStore,cvArtifact)') &&
+      applicationPackJourney.includes('APPLICATION_CV_ARTIFACT_HASH_MISMATCH') &&
+      applicationPackJourney.includes('engine.approveApplication(candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot)') &&
+      worker.includes('APPLICATION_ARTIFACT_HASH_MISMATCH') &&
+      worker.includes('actualSha256 !== record.sha256') &&
+      worker.includes('actualSha256 !== artifact.sha256') &&
+      worker.includes('sha256:artifact.sha256,sizeBytes:artifact.sizeBytes'),
     employerApplicationApprovalBindsExactCvFileHash:
       worker.includes('approvedCvSha256 =') &&
       worker.includes('sha256: approvedCvSha256') &&
