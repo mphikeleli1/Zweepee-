@@ -2522,6 +2522,87 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         ) || String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('cv-') ||
           String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('application-pack-');
 
+        // A clean account may enter Core without a data migration only
+        // after every legacy employment checkpoint has been checked under
+        // this sender lock. Any active or uncertain state stays LEGACY.
+        const coreEmploymentActivationReady = env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
+          env?.APP_ENV !== 'preview' && env?.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' &&
+          env?.CORE_DB?.prepare && env?.DB?.prepare && env?.USERS_KV?.get &&
+          providerType === 'GREEN_API';
+        if (coreHandoffEmploymentTask && employmentOwnerState.owner === 'LEGACY' &&
+            coreEmploymentActivationReady && senderLock && inboundEventClaim?.token && inboundMessageId) {
+          try {
+            const phoneNumber = normalizeVerifiedWhatsAppSender(sender);
+            const phoneKey = String(phoneNumber || '').replace(/[^0-9]/g,'');
+            const rawOnboarding = await env.USERS_KV.get('job_onboard:' + sender);
+            let onboardingRecord = null;
+            let onboardingRecordValid = rawOnboarding === null || rawOnboarding === undefined;
+            if (rawOnboarding) {
+              try {
+                onboardingRecord = JSON.parse(rawOnboarding);
+                onboardingRecordValid = !!onboardingRecord && typeof onboardingRecord === 'object' &&
+                  !Array.isArray(onboardingRecord) && typeof onboardingRecord.step === 'string' &&
+                  onboardingRecord.data && typeof onboardingRecord.data === 'object' &&
+                  !Array.isArray(onboardingRecord.data);
+              } catch { onboardingRecordValid = false; }
+            }
+            const activePackRef = await env.USERS_KV.get('employment_application_pack_active:' + phoneKey);
+            const pendingEmployerState = await new EmploymentJourneyEngine(env.DB)
+              .getPendingLeverQuestions(sender);
+            const candidateRecord = await env.DB.prepare(
+              'SELECT candidate_id FROM employment_candidates WHERE phone_number = ? LIMIT 1'
+            ).bind(phoneKey).first();
+            const noActiveOnboarding = onboardingRecordValid &&
+              (!onboardingRecord || (onboardingRecord.step === 'COMPLETED' && onboardingRecord.isPaused !== true)) &&
+              savedWhatsAppSession?.jobOnboardingActive !== true &&
+              savedWhatsAppSession?.parkedJobOnboarding !== true;
+            const noPendingApplicationPack = !activePackRef && !pendingApplicationPackQuestionContext;
+            const noPendingEmployerQuestions = pendingEmployerState?.pending !== true &&
+              pendingEmployerState?.ok !== false;
+            const noPendingCvDocuments = savedWhatsAppSession?.cvAwaiting !== true &&
+              !savedWhatsAppSession?.pendingDocumentIntake;
+            if (phoneNumber && onboardingRecordValid && noActiveOnboarding &&
+                noPendingApplicationPack && noPendingEmployerQuestions && noPendingCvDocuments) {
+              const activationBridge = createWorkerCoreBridge({
+                env, senderLock, senderPhoneNumber:phoneNumber,
+                executionService:null, capabilityAdapters:{}, modalityAdapters:{},
+                previewOnly:false
+              });
+              const identity = await activationBridge.resolveActor({
+                provider:providerType,eventId:inboundMessageId,
+                workerClaimToken:inboundEventClaim.token,senderAddress:sender
+              });
+              if (identity?.ok) {
+                const activated = await activationBridge.activateCoreForCleanEmploymentState({
+                  actorId:identity.actorId,
+                  proof:{
+                    schemaVersion:1,senderPhoneNumber:phoneNumber,eventId:inboundMessageId,
+                    legacyOnboardingLookupCompleted:true,
+                    noActiveOnboarding:true,
+                    noPendingApplicationPack:true,
+                    noPendingEmployerQuestions:true,
+                    noPendingCvDocuments:true,
+                    candidateProfileLookupCompleted:true,
+                    candidateProfileExists:!!candidateRecord
+                  }
+                });
+                if (activated?.ok) {
+                  const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
+                    method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
+                  });
+                  const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+                  if (ownerResult?.ok === true && ownerResult.owner === 'CORE' &&
+                      Number.isSafeInteger(ownerResult.version)) employmentOwnerState = ownerResult;
+                }
+              }
+            }
+          } catch (activationError) {
+            console.warn('[employment-owner] clean Core activation not permitted; retaining legacy owner:',
+              activationError?.message || 'unknown');
+          }
+        }
+
         // A later inbound employment message is the recovery trigger for an
         // interrupted cross-database handover. Recovery is fenced by this
         // sender's current Durable Object lock and never guesses the owner.
