@@ -19,6 +19,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { createWorkLifeTaskAdapter, resolveWorkLifeAnswerSchema } from './adapters/workLifeTaskAdapter.js';
 import { createTenderTaskAdapter, resolveTenderAnswerSchema } from './adapters/tenderTaskAdapter.js';
 import { createEtendersOcdsClient } from './procurement/etendersOcdsClient.js';
+import { attachTenderDocument as attachTenderDocumentToVault } from './procurement/tenderDocumentAttachment.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
@@ -2029,7 +2030,35 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
         });
       }
       return coordinateTypedInboundEvent({
-        envelope, eventStore, modalityAdapters, adapterContext: modalityAdapterContext, workerClaimToken, now
+        envelope, eventStore, modalityAdapters,
+        adapterContext: {
+          ...modalityAdapterContext,
+          core: {
+            taskStore, approvalStore, consentStore, vaultStore,
+            recordConsentEvidence: (input = {}) => recordConsent(
+              consentStore, input, Number.isSafeInteger(input.now) ? input.now : Date.now()
+            ),
+            verifyConsentEvidence: (input = {}) => verifyConsent(
+              consentStore, input, Number.isSafeInteger(input.now) ? input.now : Date.now()
+            ),
+            async attachTenderDocument(input = {}) {
+              if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+              try { if (assertWriteOwnership) await assertWriteOwnership(); }
+              catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+              let vaultOwnerId = null;
+              try {
+                vaultOwnerId = typeof resolveProfessionalVaultOwner === 'function'
+                  ? await resolveProfessionalVaultOwner({ actorId: input.actorId }) : null;
+              } catch (_) { return { ok: false, code: 'TENDER_VAULT_OWNER_UNAVAILABLE' }; }
+              return attachTenderDocumentToVault({
+                ...input, taskStore, approvalStore, consentStore, vaultStore,
+                vaultOwnerId,
+                resolveDocumentMedia: modalityAdapterContext.resolveDocumentMedia
+              });
+            }
+          }
+        },
+        workerClaimToken, now
       });
     }
   };
