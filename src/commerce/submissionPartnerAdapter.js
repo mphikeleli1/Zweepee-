@@ -1,5 +1,19 @@
 const encoder = new TextEncoder();
 
+const DESTINATION_ACTIONS = Object.freeze({
+  HOME_AFFAIRS: new Set(['SUBMIT_APPLICATION']),
+  SASSA: new Set(['SUBMIT_APPLICATION']),
+  NSFAS: new Set(['SUBMIT_APPLICATION']),
+  SARS: new Set(['SUBMIT_TAX_FILING']),
+  CIPC: new Set(['SUBMIT_CIPC_FILING']),
+  MUNICIPAL: new Set(['SUBMIT_MUNICIPAL_REQUEST']),
+  CCMA: new Set(['SUBMIT_CCMA_REFERRAL'])
+});
+
+function isSupportedFilingAction(destination, action) {
+  return DESTINATION_ACTIONS[String(destination || '').toUpperCase()]?.has(String(action || '').trim()) === true;
+}
+
 async function hmacHex(secret, value) {
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -77,7 +91,7 @@ export class HttpSubmissionPartnerAdapter {
     const action = String(context.action || input.action || '').trim();
     if (!this.isConfigured() || !this.destinations.has(destination)) throw Object.assign(
       new Error('PARTNER_NOT_CONFIGURED_FOR_DESTINATION'), { code: 'PARTNER_NOT_CONFIGURED_FOR_DESTINATION' });
-    if (!action || !input.payload || typeof input.payload !== 'object' || Array.isArray(input.payload)) {
+    if (!isSupportedFilingAction(destination, action) || !input.payload || typeof input.payload !== 'object' || Array.isArray(input.payload)) {
       throw Object.assign(new Error('INVALID_PARTNER_REQUEST'), { code: 'INVALID_PARTNER_REQUEST' });
     }
     return {
@@ -95,6 +109,7 @@ export class HttpSubmissionPartnerAdapter {
     const executionId = context.executionId;
     const idempotencyKey = context.idempotencyKey;
     if (!this.destinations.has(String(operation?.destination || '').toUpperCase()) ||
+        !isSupportedFilingAction(operation?.destination, operation?.action) ||
         !executionId || idempotencyKey !== executionId) {
       throw Object.assign(new Error('INVALID_PARTNER_EXECUTION'), { code: 'INVALID_PARTNER_EXECUTION' });
     }
@@ -133,7 +148,8 @@ export class HttpSubmissionPartnerAdapter {
   }
 
   async lookupByIdempotencyKey(operation, context = {}) {
-    if (!this.isConfigured() || !this.destinations.has(String(operation?.destination || '').toUpperCase())) {
+    if (!this.isConfigured() || !this.destinations.has(String(operation?.destination || '').toUpperCase()) ||
+        !isSupportedFilingAction(operation?.destination, operation?.action)) {
       return { status: 'UNKNOWN', definitive: false };
     }
     const key = encodeURIComponent(context.idempotencyKey || context.executionId || '');
