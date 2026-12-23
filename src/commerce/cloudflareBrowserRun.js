@@ -454,6 +454,50 @@ export class CloudflareBrowserRunBridge {
     }
   }
 
+  /**
+   * Government-specific applicant handoff. This deliberately opens only
+   * exact official portal hosts already recorded in the source-backed service
+   * guides. The applicant completes authentication and all portal actions.
+   * This method does not fill forms, upload files, sign declarations or submit.
+   */
+  async startGovernmentPortalHandoff({ destination, channelUrl } = {}) {
+    const routes = Object.freeze({
+      HOME_AFFAIRS: { host: 'myhomeaffairsonline.dha.gov.za', url: 'https://myhomeaffairsonline.dha.gov.za/' },
+      SASSA: { host: 'services.sassa.gov.za', url: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home' },
+      SARS: { host: 'www.sars.gov.za', url: 'https://www.sars.gov.za/' },
+      CIPC: { host: 'www.cipc.co.za', url: 'https://www.cipc.co.za/' },
+      CCMA: { host: 'www.ccma.org.za', url: 'https://www.ccma.org.za/' }
+    });
+    const key = String(destination || '').trim().toUpperCase();
+    const route = routes[key];
+    if (!route) return { ok: false, code: 'GOVERNMENT_PORTAL_ROUTE_NOT_ALLOWLISTED' };
+    let requested;
+    try { requested = new URL(String(channelUrl || route.url)); } catch {
+      return { ok: false, code: 'GOVERNMENT_PORTAL_URL_INVALID' };
+    }
+    if (requested.protocol !== 'https:' || requested.username || requested.password ||
+        requested.port || requested.hostname.toLowerCase() !== route.host ||
+        requested.origin !== new URL(route.url).origin) {
+      return { ok: false, code: 'GOVERNMENT_PORTAL_HOST_NOT_ALLOWLISTED' };
+    }
+    const handoff = await this.startCustomerHandoff({
+      channelUrl: requested.toString(),
+      verifiedHost: route.host,
+      allowedHosts: [route.host]
+    });
+    if (!handoff.ok) return handoff;
+    return {
+      ...handoff,
+      destination: key,
+      handoffKind: 'APPLICANT_CONTROLLED_GOVERNMENT_PORTAL',
+      applicantMustAuthenticate: true,
+      applicantMustCompletePortalActions: true,
+      applicantMustReviewAndSubmit: true,
+      mraiSubmissionPerformed: false,
+      mraiSubmissionStatus: 'NOT_SUBMITTED'
+    };
+  }
+
   async placeOrder() {
     return { ok: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
   }
