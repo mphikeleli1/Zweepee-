@@ -25,7 +25,7 @@ import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
-import { JobSeekerOnboardingEngine, getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../employment/jobOnboarding.js';
+import { CoreJobSeekerOnboardingCoordinator, getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../core/adapters/jobSeekerOnboardingCoordinator.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
@@ -146,7 +146,7 @@ export class WhatsAppSessionEngine {
     };
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
-    this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
+    this.jobOnboardingEngine = new CoreJobSeekerOnboardingCoordinator(kvUsers);
     this.employmentCoordinator = employmentCoordinator;
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
