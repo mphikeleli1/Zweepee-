@@ -30,7 +30,7 @@ const approvedCandidate = {
         fileName: 'mrAI-application-CV.pdf',
         contentType: 'application/pdf',
         classification: 'CV',
-        approved: true, sha256: 'a'.repeat(64)
+        approved: true
       }
     }
   }
