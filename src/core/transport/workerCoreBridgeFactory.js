@@ -18,7 +18,7 @@ import { createProfessionalClientIntakeTokenStore } from '../profession/professi
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from '../commerce/paystackUniversalMerchantPaymentAdapter.js';
-import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';
+import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';\nimport { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -125,7 +125,7 @@ export function createWorkerCoreBridge({
             callbackUrl: env.PAYSTACK_CALLBACK_URL
           })
         : null));
-  const runtime = createCoreV2Runtime({
+  const resolvedMerchantCourierAdapter = previewOnly ? null : (merchantCourierAdapter || createUniversalMerchantCourierAdapter({ env }));\n  const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
     executionService,
@@ -137,7 +137,7 @@ export function createWorkerCoreBridge({
     previewOnly,
     merchantPaymentAdapter: resolvedMerchantPaymentAdapter,
     merchantOrderAdapter,
-    merchantCourierAdapter,
+    merchantCourierAdapter: resolvedMerchantCourierAdapter,
     authorizeMerchantRefundReview,
     professionalClientIntakeTokenStore,
     professionalClientWhatsAppIdentityStore,
