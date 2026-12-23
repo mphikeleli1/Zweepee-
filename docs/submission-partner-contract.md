@@ -30,6 +30,12 @@ The JSON body contains `schemaVersion`, `executionId`, `destination`,
 `action`, `payload`, and `sentAt`. The partner must deduplicate by
 Idempotency-Key. It must validate the request HMAC and timestamp before acting.
 
+The execution connector registers as `sa-government-submissions` for the
+`applications` and `forms` domains only when all four settings are valid.
+`SUBMISSION_PARTNER_DESTINATIONS` is the explicit allowlist. The prepared
+operation is bound to the actor, destination, action and exact payload hash by
+Core's execution approval gateway; preparation itself makes no network call.
+
 ## Submission response
 
 A successful HTTP response must contain a JSON body with:
@@ -67,3 +73,29 @@ the journey complete.
 - Test against partner sandbox credentials before enabling production.
 - Never add a destination to the allowlist based only on a marketing claim or
   a successful health check.
+
+
+## Authoritative recovery lookup
+
+The partner MUST implement:
+
+`GET /v1/submissions/lookup?executionId=<url-encoded-execution-id>`
+
+Headers:
+- `Authorization: Bearer <partner token>`
+- `X-MRAI-Sent-At: <ISO-8601 timestamp>`
+- `X-MRAI-Signature: <lowercase hex HMAC-SHA256(secret, timestamp + "." + executionId)>`
+- `Idempotency-Key: <the original mrAI execution ID>`
+
+The response body must be signed with `X-MRAI-Response-Signature`, calculated
+over the exact raw response body. It must contain the exact `executionId` and
+one of these outcomes:
+
+- Found: `{"executionId":"...","status":"FOUND","submission":{"executionId":"...","status":"SUBMITTED","providerReference":"...","confirmedAt":"...","sourceUrl":"https://..."}}`
+- Definitive absence: `{"executionId":"...","status":"NOT_FOUND","definitive":true}`
+
+Any other response, timeout, invalid signature, mismatched ID, or non-definitive
+absence is UNKNOWN. mrAI will not retry an UNKNOWN filing. A definitive absence
+allows the execution service to resubmit only with the original idempotency key.
+The partner MUST preserve idempotency records for the full legal and operational
+reconciliation period and return FOUND for any previously accepted execution.
