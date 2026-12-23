@@ -1831,7 +1831,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         const recipient = input?.envelope?.authenticatedRecipientPhone;
         const provider = input?.envelope?.provider;
         const inboundEventId = input?.envelope?.eventId;
-        if (order && typeof recipient === 'string' && /^\\d{7,15}$/.test(recipient) &&
+        if (order && typeof recipient === 'string' && /^\d{7,15}$/.test(recipient) &&
             typeof provider === 'string' && typeof inboundEventId === 'string') {
           const money = Number.isSafeInteger(order.customer_total_cents)
             ? 'R' + (order.customer_total_cents / 100).toFixed(2) : 'the approved amount';
