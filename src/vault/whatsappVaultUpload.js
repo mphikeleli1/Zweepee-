@@ -26,7 +26,7 @@ export async function saveWhatsAppDocumentToVault({
   if (!fileName || fileName.includes('/') || fileName.includes(String.fromCharCode(92))) {
     return { ok: false, code: 'VAULT_DOCUMENT_NAME_INVALID' };
   }
-  const extension = fileName.toLowerCase().match(/\\.([a-z0-9]+)$/)?.[1] || '';
+  const extension = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
   const format = FORMATS[extension];
   if (!format || (media?.kind === 'image' && format.kind !== 'IMAGE') ||
       (media?.kind === 'document' && format.kind !== 'DOCUMENT')) {
