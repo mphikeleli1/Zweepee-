@@ -1394,6 +1394,60 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
         return { ok: false, code: 'TENDER_DOCUMENT_TASK_LOOKUP_FAILED', retrySafe: true };
       }
     },
+    async approveAndAttachTenderDocument({ actorId, taskId, provider, eventId, mediaRef, mimeType, fileName, now = Date.now() } = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (typeof actorId !== 'string' || !actorId.trim() ||
+          typeof taskId !== 'string' || !taskId.trim() ||
+          typeof modalityAdapterContext.resolveDocumentMedia !== 'function' ||
+          typeof resolveProfessionalVaultOwner !== 'function') {
+        return { ok: false, code: 'TENDER_DOCUMENT_ATTACHMENT_NOT_CONFIGURED', retrySafe: true };
+      }
+      try { if (assertWriteOwnership) await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      const found = await getTask(taskStore, actorId, taskId);
+      if (!found.ok || found.task.status !== 'PREPARED' ||
+          found.task.capabilityId !== 'procurement.public_tenders' ||
+          found.task.intent !== 'PUBLIC_TENDER_BID_PREPARATION' ||
+          found.task.preparedActionRef?.kind !== 'PUBLIC_TENDER_INTAKE' ||
+          found.task.preparedActionRef?.sourceTaskId !== taskId ||
+          found.task.preparedActionRef?.submissionStatus !== 'NOT_SUBMITTED') {
+        return { ok: false, code: 'TENDER_DOCUMENT_TASK_NOT_ATTACHABLE' };
+      }
+      const payloadHash = await buildTenderDocumentPayloadHash({
+        actorId, taskId, provider, eventId, mediaRef, mimeType, fileName
+      });
+      const consentId = crypto.randomUUID().replaceAll('-', '');
+      const approvalId = crypto.randomUUID().replaceAll('-', '');
+      const expiresAt = now + 10 * 60 * 1000;
+      const consent = await recordConsent(consentStore, {
+        consentId, actorId, taskId,
+        actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION,
+        targetRef: taskId, payloadHash,
+        purpose: TENDER_DOCUMENT_ATTACHMENT_PURPOSE,
+        confirmationSource: 'EXACT_INTERACTIVE_CONSENT', expiresAt
+      }, now);
+      if (!consent.ok) return { ok: false, code: 'TENDER_DOCUMENT_CONSENT_RECORD_FAILED', reason: consent.code, retrySafe: true };
+      const approval = await createApproval(approvalStore, {
+        approvalId, actorId, taskId,
+        actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION,
+        targetRef: taskId, payloadHash, previewHash: payloadHash,
+        stateVersion: found.task.version, expiresAt
+      }, now);
+      if (!approval.ok) return { ok: false, code: 'TENDER_DOCUMENT_APPROVAL_RECORD_FAILED', reason: approval.code, retrySafe: true };
+      let owner;
+      try { owner = await resolveProfessionalVaultOwner({ actorId }); }
+      catch (_) { return { ok: false, code: 'TENDER_VAULT_OWNER_UNAVAILABLE', retrySafe: true }; }
+      const vaultOwnerId = typeof owner === 'string' ? owner : owner?.vaultOwnerId;
+      if (typeof vaultOwnerId !== 'string' || !vaultOwnerId.trim()) {
+        return { ok: false, code: 'TENDER_VAULT_OWNER_UNAVAILABLE', retrySafe: true };
+      }
+      return attachTenderDocumentToVault({
+        taskStore, approvalStore, consentStore, vaultStore,
+        resolveDocumentMedia: modalityAdapterContext.resolveDocumentMedia,
+        vaultOwnerId, actorId, taskId, provider, eventId, mediaRef,
+        mimeType, fileName, consentId, approvalId, now
+      });
+    },
     async getTaskApprovalPrompt({ actorId, taskId } = {}) {
       if (previewOnly || !executionService) return { ok: false, code: 'TASK_EXECUTION_UNAVAILABLE' };
       if (typeof actorId !== 'string' || !actorId.trim() ||
