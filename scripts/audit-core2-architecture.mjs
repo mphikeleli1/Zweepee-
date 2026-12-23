@@ -52,7 +52,7 @@ export async function collectCore2ArchitectureAudit() {
     }
   }
   const worker = get('src/worker.js');
-  const employmentDispatchTask = worker.match(/const employment_dispatchTask = await runScheduledTask\\([\\s\\S]*?\\n    tasks\\.push\\(employment_dispatchTask\\);/)?.[0] || '';
+  const employmentDispatchTask = worker.match(/const employment_dispatchTask = await runScheduledTask\([\s\S]*?\n    tasks\.push\(employment_dispatchTask\);/)?.[0] || '';
 const personalAgent = get('src/agents/personalAgent.js');
   const continuityPolicy = get('src/core/compatibility/legacyStateContinuityPolicy.js');
   const session = get('src/whatsapp/sessionEngine.js');
