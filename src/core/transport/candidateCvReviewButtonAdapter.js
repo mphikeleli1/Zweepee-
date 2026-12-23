@@ -1,0 +1,124 @@
+/**
+ * Actor-scoped, single-use approval for the exact candidate CV draft version.
+ * Approval records use Core's shared approval store; task metadata remains the
+ * authoritative pointer to the candidate-owned draft and its content hash.
+ */
+import { consumeApproval } from '../policy/approvalManager.js';
+
+const PREFIX = 'core:v1:candidate-cv-approve:';
+const fail = (code, extra = {}) => ({ ok:false, code, ...extra });
+
+function readApprovalId(value) {
+  if (typeof value !== 'string' || !value.startsWith(PREFIX)) return null;
+  const id = value.slice(PREFIX.length);
+  return /^[A-Za-z0-9_-]{16,128}$/.test(id) ? id : null;
+}
+
+export function createCandidateCvReviewButtonAdapter({
+  approvalStore, taskStore, assertWriteOwnership = null
+} = {}) {
+  if (!approvalStore || typeof approvalStore.get !== 'function' ||
+      typeof approvalStore.compareAndSwap !== 'function' ||
+      !taskStore || typeof taskStore.get !== 'function' ||
+      typeof taskStore.compareAndSwap !== 'function') {
+    throw new TypeError('Candidate CV review requires the shared Core approval and task stores');
+  }
+
+  async function handle({ envelope, actorId, now = Date.now() } = {}) {
+    const approvalId = readApprovalId(envelope?.content?.buttonId);
+    if (!approvalId || envelope?.content?.type !== 'BUTTON' ||
+        !['GREEN_API','META_WEBHOOK'].includes(envelope.provider) ||
+        typeof envelope.eventId !== 'string' || !envelope.eventId ||
+        typeof actorId !== 'string' || !actorId.trim() || envelope.actorId !== actorId ||
+        !/^\\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) {
+      return fail('CANDIDATE_CV_APPROVAL_BUTTON_INVALID');
+    }
+    const assertOwned = async () => {
+      if (!assertWriteOwnership) return true;
+      try { await assertWriteOwnership(); return true; }
+      catch (_) { return false; }
+    };
+    if (!await assertOwned()) return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
+
+    let approval;
+    let task;
+    try {
+      approval = await approvalStore.get(actorId, approvalId);
+      if (!approval || approval.actorId !== actorId || approval.approvalId !== approvalId ||
+          approval.actionId !== 'candidate.cv.approve') return fail('CANDIDATE_CV_APPROVAL_NOT_FOUND');
+      task = await taskStore.get(actorId, approval.taskId);
+    } catch (_) {
+      return fail('CANDIDATE_CV_APPROVAL_LOOKUP_FAILED',{retrySafe:true});
+    }
+    if (!task || task.actorId !== actorId || task.taskId !== approval.taskId ||
+        task.status !== 'PREPARED' || task.preparedActionRef?.kind !== 'CANDIDATE_CV_DRAFT' ||
+        task.preparedActionRef.approvalId !== approvalId ||
+        task.preparedActionRef.cvSha256 !== approval.payloadHash ||
+        task.preparedActionRef.cvSha256 !== approval.previewHash ||
+        task.preparedActionRef.cvObjectKey !== approval.targetRef ||
+        task.preparedActionRef.approvalStateVersion !== approval.stateVersion) {
+      return fail('CANDIDATE_CV_APPROVAL_BINDING_MISMATCH');
+    }
+    if (task.preparedActionRef.approvalStatus === 'APPROVED' &&
+        task.preparedActionRef.candidateApprovedCvSha256 === approval.payloadHash) {
+      return {ok:true,outcome:'CANDIDATE_CV_ALREADY_APPROVED',taskId:task.taskId,cvSha256:approval.payloadHash};
+    }
+    if (task.preparedActionRef.approvalStatus !== 'PENDING_CANDIDATE_REVIEW') {
+      return fail('CANDIDATE_CV_NOT_AWAITING_REVIEW');
+    }
+
+    if (approval.status === 'PENDING') {
+      const consumed = await consumeApproval(approvalStore,{
+        actorId,approvalId,taskId:task.taskId,actionId:'candidate.cv.approve',
+        targetRef:task.preparedActionRef.cvObjectKey,
+        payloadHash:task.preparedActionRef.cvSha256,
+        previewHash:task.preparedActionRef.cvSha256,
+        stateVersion:task.preparedActionRef.approvalStateVersion
+      },now);
+      if (!consumed.ok) return consumed;
+      approval = consumed.approval;
+    } else if (approval.status !== 'CONSUMED' || !Number.isSafeInteger(approval.consumedAt)) {
+      return fail(approval.status === 'EXPIRED' ? 'CANDIDATE_CV_APPROVAL_EXPIRED' : 'CANDIDATE_CV_APPROVAL_NOT_ACTIONABLE');
+    }
+
+    if (!await assertOwned()) return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
+    const current = await taskStore.get(actorId,task.taskId);
+    if (!current || current.version !== task.version ||
+        current.preparedActionRef?.cvSha256 !== approval.payloadHash) {
+      // A consumed approval is recoverable only against the same immutable CV version.
+      if (current?.preparedActionRef?.approvalStatus === 'APPROVED' &&
+          current.preparedActionRef?.candidateApprovedCvSha256 === approval.payloadHash) {
+        return {ok:true,outcome:'CANDIDATE_CV_APPROVAL_RECOVERED',taskId:task.taskId,cvSha256:approval.payloadHash};
+      }
+      return fail('CANDIDATE_CV_APPROVAL_STATE_CHANGED',{retrySafe:true});
+    }
+    const next = {
+      ...current,
+      preparedActionRef: {
+        ...current.preparedActionRef,
+        approvalStatus:'APPROVED',
+        candidateApprovedAt:now,
+        candidateApprovalId:approvalId,
+        candidateApprovedCvSha256:approval.payloadHash
+      },
+      version:current.version+1,
+      updatedAt:now
+    };
+    try {
+      const saved = await taskStore.compareAndSwap(actorId,task.taskId,current.version,current.status,next);
+      if (!saved) {
+        const latest = await taskStore.get(actorId,task.taskId);
+        if (latest?.preparedActionRef?.approvalStatus === 'APPROVED' &&
+            latest.preparedActionRef?.candidateApprovedCvSha256 === approval.payloadHash) {
+          return {ok:true,outcome:'CANDIDATE_CV_APPROVAL_RECOVERED',taskId:task.taskId,cvSha256:approval.payloadHash};
+        }
+        return fail('CANDIDATE_CV_APPROVAL_STATE_SYNC_PENDING',{retrySafe:true});
+      }
+    } catch (_) {
+      return fail('CANDIDATE_CV_APPROVAL_STATE_SYNC_PENDING',{retrySafe:true});
+    }
+    return {ok:true,outcome:'CANDIDATE_CV_APPROVED',taskId:task.taskId,cvSha256:approval.payloadHash};
+  }
+
+  return Object.freeze({handle,reconcile:handle});
+}
