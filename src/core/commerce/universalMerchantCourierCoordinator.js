@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../execution/providerAdapterContract.js';
 /**
  * Universal courier booking coordinator.
  * It books only after merchant acceptance, against the exact still-live quote.
@@ -22,10 +23,7 @@ export function createUniversalMerchantCourierCoordinator({
     if (typeof actorId !== 'string' || !actorId.trim() ||
         typeof orderId !== 'string' || !orderId.trim() ||
         !Number.isSafeInteger(now) || now < 0) return fail('INVALID_MERCHANT_COURIER_REQUEST');
-    if (!courierAdapter || typeof courierAdapter.providerId !== 'string' ||
-        !/^[A-Z0-9_-]{2,32}$/.test(courierAdapter.providerId) ||
-        typeof courierAdapter.lookupBooking !== 'function' ||
-        typeof courierAdapter.bookDelivery !== 'function') {
+    if (!hasProviderAdapterContract(courierAdapter, ['lookupBooking', 'bookDelivery'])) {
       return fail('UNIVERSAL_MERCHANT_COURIER_NOT_CONFIGURED', { sideEffects: false });
     }
     try { await assertWriteOwnership?.(); }
