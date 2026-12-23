@@ -34,6 +34,7 @@ export function createWorkerCoreBridge({
   senderLock,
   senderPhoneNumber,
   deliverApplicationPack,
+  deliverCandidateCv,
   executionService = null,
   capabilityAdapters = {},
   modalityAdapters = {},
