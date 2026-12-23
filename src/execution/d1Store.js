@@ -135,6 +135,72 @@ export class D1ExecutionStore {
     return Number(result.meta?.changes || 0) === 1;
   }
 
+
+  async prepareLegacyExecution({ executionId, actorId, destination, action, payload, payloadHash, summary, expiresAt, now }) {
+    await this.db.prepare(`
+      INSERT INTO agent_executions
+        (execution_id, actor_id, destination, action, status, payload_json, payload_hash,
+         summary, expires_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', ?, ?, ?, ?, ?, ?)
+    `).bind(executionId, actorId, destination, action, JSON.stringify(payload),
+      payloadHash, String(summary || '').slice(0, 1000), expiresAt, now, now).run();
+    return { success: true, status: 'AWAITING_APPROVAL', executionId, payloadHash, destination, action, summary, expiresAt };
+  }
+
+  async getLegacyExecution(executionId, actorId) {
+    const row = await this.db.prepare(
+      'SELECT execution_id, actor_id, destination, action, status, payload_json, payload_hash, summary, expires_at, approved_at, provider_reference, evidence_json, completed_at, portal_url, user_reported_reference, user_reported_at, proof_status, created_at, updated_at FROM agent_executions WHERE execution_id=? AND actor_id=?'
+    ).bind(executionId, actorId).first();
+    if (!row) return null;
+    let evidence = null;
+    try { evidence = row.evidence_json ? JSON.parse(row.evidence_json) : null; } catch { evidence = null; }
+    return { ...row, evidence };
+  }
+
+  async claimLegacyExecution(executionId, actorId, approvedAt, now) {
+    const result = await this.db.prepare(`
+      UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
+      WHERE execution_id=? AND actor_id=? AND status='AWAITING_APPROVAL'
+    `).bind(approvedAt, now, executionId, actorId).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async setLegacyExecutionStatus(executionId, expectedStatus, status, now) {
+    const result = await this.db.prepare(
+      'UPDATE agent_executions SET status=?, updated_at=? WHERE execution_id=? AND status=?'
+    ).bind(status, now, executionId, expectedStatus).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async completeLegacyExecution(executionId, providerReference, evidence, now) {
+    const result = await this.db.prepare(`
+      UPDATE agent_executions SET status='COMPLETED', provider_reference=?,
+        evidence_json=?, proof_status='PROVIDER_VERIFIED', completed_at=?, updated_at=?
+      WHERE execution_id=? AND status='EXECUTING'
+    `).bind(providerReference, JSON.stringify(evidence), now, now, executionId).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async beginLegacyPortalHandoff(executionId, actorId, portalUrl, now, expiresAt) {
+    const result = await this.db.prepare(`
+      UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
+        portal_url=?, expires_at=?, updated_at=?
+      WHERE execution_id=? AND actor_id=? AND status IN ('AWAITING_APPROVAL','AWAITING_USER_PORTAL')
+        AND expires_at>?
+    `).bind(portalUrl, expiresAt, now, executionId, actorId, now).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
+  async recordLegacyUserReference(executionId, actorId, reference, now) {
+    const result = await this.db.prepare(`
+      UPDATE agent_executions SET status='USER_REPORTED_SUBMISSION',
+        user_reported_reference=?, user_reported_at=?,
+        proof_status='AWAITING_PROVIDER_VERIFICATION', updated_at=?
+      WHERE execution_id=? AND actor_id=? AND status='AWAITING_USER_PORTAL'
+    `).bind(reference, now, now, executionId, actorId).run();
+    return Number(result.meta?.changes || 0) === 1;
+  }
+
   async confirmLegacyProviderEvidence({ executionId, providerId, providerReference, confirmedAt, sourceUrl }, now) {
     const row = await this.db.prepare(
       'SELECT status, user_reported_reference, actor_id, destination, action FROM agent_executions WHERE execution_id = ?'
