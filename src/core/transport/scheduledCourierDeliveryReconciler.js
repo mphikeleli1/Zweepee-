@@ -23,7 +23,7 @@ export async function reconcileCoreCourierDeliveries({ env, now = Date.now(), li
 
   const runtime = createCoreV2Runtime({ env, merchantCourierAdapter:courierAdapter });
   const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
-  const pending = await env.CORE_DB.prepare(\`
+  const pending = await env.CORE_DB.prepare(`
     SELECT actor_id, order_id, task_id
     FROM core_v2_merchant_orders
     WHERE lifecycle_status='IN_DELIVERY'
@@ -32,7 +32,7 @@ export async function reconcileCoreCourierDeliveries({ env, now = Date.now(), li
       AND courier_booking_id IS NOT NULL
     ORDER BY updated_at ASC
     LIMIT ?
-  \`).bind(courierAdapter.providerId,limit).all();
+  `).bind(courierAdapter.providerId,limit).all();
   if (!Array.isArray(pending?.results)) return fail('CORE_COURIER_RECONCILIATION_QUERY_FAILED');
 
   let updated=0, unchanged=0, failed=0, noticesQueued=0;
