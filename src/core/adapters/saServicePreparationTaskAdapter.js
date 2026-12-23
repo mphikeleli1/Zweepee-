@@ -228,13 +228,32 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         nextData: { adapter: ADAPTER, destination, stepIndex: index, answers }
       }, now);
       if (!advanced.ok) return advanced;
-      if (nextQuestion) {
-        const synced = await syncTaskQuestion(actorId, journey.taskId, nextQuestion, now);
+      // The journey store is authoritative after an advance or inbound replay.
+      // A duplicate inbound event returns the already-persisted journey; never
+      // sync the task from a locally recomputed (potentially stale) question.
+      const authoritativeJourney = advanced.journey;
+      if (authoritativeJourney?.status === 'ACTIVE' &&
+          authoritativeJourney.currentQuestion) {
+        const synced = await syncTaskQuestion(
+          actorId, journey.taskId, authoritativeJourney.currentQuestion, now
+        );
         return synced.ok
-          ? { ok: true, outcome: 'SA_SERVICE_INFORMATION_REQUIRED', journey: advanced.journey, task: synced.task }
+          ? {
+              ok: true, outcome: 'SA_SERVICE_INFORMATION_REQUIRED',
+              journey: authoritativeJourney, task: synced.task,
+              replay: advanced.replay === true
+            }
           : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
       }
-      return prepare(actorId, taskResult.task, destination, answers, now);
+      if (authoritativeJourney?.status === 'COMPLETED') {
+        const savedDestination = authoritativeJourney.data?.destination;
+        const savedAnswers = authoritativeJourney.data?.answers;
+        if (!savedDestination || !savedAnswers || typeof savedAnswers !== 'object') {
+          return fail('SA_SERVICE_RECONCILIATION_EVIDENCE_UNAVAILABLE', { retrySafe: true });
+        }
+        return prepare(actorId, taskResult.task, savedDestination, savedAnswers, now);
+      }
+      return fail('SA_SERVICE_JOURNEY_STATE_UNEXPECTED', { retrySafe: true });
     },
 
     async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
