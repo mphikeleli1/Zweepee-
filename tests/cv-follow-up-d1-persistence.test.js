@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 function makeJourneyDb() {
@@ -27,7 +27,7 @@ function makeJourneyDb() {
 }
 
 test('CV follow-up state survives the D1 universal journey save and restore path', async () => {
-  const engine = new EmploymentJourneyEngine(makeJourneyDb());
+  const engine = new EmploymentCandidateJourneyCoordinator(makeJourneyDb());
   const session = {
     cvAwaiting: true,
     parkedSessionJourneys: [{
@@ -74,7 +74,7 @@ test('a restarted WhatsApp session restores cvAwaiting from D1 and clears it aft
 
 
 test('selected Gmail message context survives the D1 universal journey save and restore path', async () => {
-  const engine = new EmploymentJourneyEngine(makeJourneyDb());
+  const engine = new EmploymentCandidateJourneyCoordinator(makeJourneyDb());
   const selectedGmailMessage = {
     id: 'gmail-message-123',
     threadId: 'gmail-thread-456',
