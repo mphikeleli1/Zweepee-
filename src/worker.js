@@ -3016,7 +3016,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                       !pendingApplicationRecord && noPendingEmployerQuestions && noPendingCvDocuments) {
                     const now = Date.now();
                     const coreJourney = {
-                      ...imported.journeyInput,schemaVersion:1,status:'ACTIVE',version:1,
+                      ...imported.journeyInput,schemaVersion:1,status:'ACTIVE',version:imported.journeyInput.version,
                       createdAt:now,updatedAt:now
                     };
                     const coreMessageText = String(incomingForIntent || messageText || '').trim();
