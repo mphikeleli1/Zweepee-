@@ -8,11 +8,30 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
 export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {}) {
-  return createCoreV2Runtime({
+  const runtime = createCoreV2Runtime({
     env,
     assertWriteOwnership,
     merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
   });
+  // Core owns the paid-order fulfilment decision. The Worker may supply the
+  // guarded legacy projection reader, but cannot inject an alternate executor.
+  const settle = runtime.settleLegacyFoodPayment;
+  runtime.settleLegacyFoodPayment = (input = {}) => {
+    const { fulfillOrder: _untrustedFulfilmentOverride, ...settlementInput } = input;
+    if (!input.restaurantOrders?.getOrderByPaymentReference) {
+      return Promise.resolve({
+        ok: false, reason: 'CORE_FOOD_LEGACY_ORDER_READER_REQUIRED',
+        fulfillmentStarted: false
+      });
+    }
+    return settle({
+      ...settlementInput,
+      fulfillOrder: (order, paymentReference) => fulfillVerifiedFoodOrder({
+        env, restaurantOrders: input.restaurantOrders, order, paymentReference, runtime
+      })
+    });
+  };
+  return runtime;
 }
 
 export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime = null }) {
