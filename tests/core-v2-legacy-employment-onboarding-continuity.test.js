@@ -30,7 +30,7 @@ test('prepares a Core employment journey from the exact active legacy KV intervi
   assert.deepEqual(result.journeyInput.data.onboardingState, state);
   assert.equal(result.journeyInput.data.legacySource.sourceHash, result.sourceHash);
   assert.equal(result.journeyInput.data.legacySource.verifiedPhone,'27821234567');
-  const contextIdentity = legacyWhatsAppJourneyIdentity({type:'employment',step:'AWAITING_INTENT',question:getActiveEmploymentQuestion({step:'AWAITING_INTENT',data:{}})});
+  const contextIdentity = legacyWhatsAppJourneyIdentity({type:'employment',step:'AWAITING_INTENT',question:getActiveEmploymentQuestion(state)});
   assert.equal(result.journeyInput.journeyId,contextIdentity.journeyId);
   assert.equal(result.journeyInput.currentQuestion.questionId,contextIdentity.questionId);
   assert.equal(result.journeyInput.version,contextIdentity.stateVersion);
