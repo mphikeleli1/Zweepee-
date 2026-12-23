@@ -9,12 +9,17 @@ const TRANSITIONS = Object.freeze({
   FAILED: [],
   CANCELLED: []
 });
-
+const PATCH_FIELDS = new Set([
+  'pendingQuestion', 'preparedActionRef', 'approvalRef', 'executionRef',
+  'completionEvidence', 'failureCode', 'reconciliationRef'
+]);
 const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function createTask({ taskId, actorId, intent, interpretation, now }) {
   if (![taskId, actorId, intent].every(isText) ||
-      !interpretation || !Number.isSafeInteger(now)) {
+      !isRecord(interpretation) || !Array.isArray(interpretation.missing) ||
+      !Number.isSafeInteger(now)) {
     return { ok: false, code: 'TASK_INPUT_INVALID' };
   }
   const status = interpretation.missing.length || interpretation.clarification
@@ -24,7 +29,7 @@ export function createTask({ taskId, actorId, intent, interpretation, now }) {
     task: {
       taskId, actorId, intent, status, version: 1,
       interpretation, createdAt: now, updatedAt: now,
-      pendingQuestion: interpretation.clarification
+      pendingQuestion: interpretation.clarification || null
     }
   };
 }
@@ -32,15 +37,15 @@ export function createTask({ taskId, actorId, intent, interpretation, now }) {
 export function transitionTask(task, { actorId, expectedVersion, nextStatus, patch = {}, now }) {
   if (!task || actorId !== task.actorId) return { ok: false, code: 'TASK_NOT_FOUND' };
   if (task.version !== expectedVersion) return { ok: false, code: 'TASK_VERSION_CONFLICT' };
+  if (!isRecord(patch) || Object.keys(patch).some((key) => !PATCH_FIELDS.has(key))) {
+    return { ok: false, code: 'TASK_PATCH_NOT_ALLOWED' };
+  }
   if (!Number.isSafeInteger(now) || !Object.hasOwn(TRANSITIONS, task.status) ||
       !TRANSITIONS[task.status].includes(nextStatus)) {
     return { ok: false, code: 'TASK_TRANSITION_NOT_ALLOWED' };
   }
-  if (task.status === 'UNCERTAIN' && nextStatus !== 'COMPLETED' && nextStatus !== 'FAILED') {
-    return { ok: false, code: 'UNCERTAIN_TASK_REQUIRES_RECONCILIATION' };
-  }
   if (nextStatus === 'COMPLETED' &&
-      (!patch.completionEvidence || patch.completionEvidence.verified !== true)) {
+      (!isRecord(patch.completionEvidence) || patch.completionEvidence.verified !== true)) {
     return { ok: false, code: 'VERIFIED_COMPLETION_EVIDENCE_REQUIRED' };
   }
   return {
