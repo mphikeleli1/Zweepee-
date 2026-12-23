@@ -170,3 +170,21 @@ test('missing official source fails closed after intake without fabricating resu
   assert.equal(result.task.preparedActionRef.sourceState, 'SOURCE_UNAVAILABLE');
   assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
 });
+
+test('source exceptions park a complete tender request in a durable retry-required state', async () => {
+  const stores = makeStores(plannedTask('PUBLIC_TENDER_DISCOVERY', [
+    entity('work_scope', 'Construction'),
+    entity('operating_location', 'Gauteng'),
+    entity('industry_category', 'Construction')
+  ]));
+  const adapter = createTenderTaskAdapter({
+    ...stores,
+    tenderSearchClient: { async search() { throw new Error('network unavailable'); } }
+  });
+  const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 100 });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'TENDER_SOURCE_UNAVAILABLE');
+  assert.equal(result.task.status, 'PREPARED');
+  assert.equal(result.task.preparedActionRef.sourceFailure.code, 'TENDER_SOURCE_UNAVAILABLE');
+  assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
+});
