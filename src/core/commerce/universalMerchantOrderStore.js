@@ -8,6 +8,7 @@
 const fail = (code) => ({ ok: false, code });
 const id = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(value);
 const cents = (value, allowZero = false) => Number.isSafeInteger(value) && (allowZero ? value >= 0 : value > 0);
+const validEmail = (value) => typeof value === 'string' && value.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
 const transitions = Object.freeze({
   PREPARED: new Set(['AWAITING_APPROVAL', 'CANCELLED']),
   AWAITING_APPROVAL: new Set(['APPROVED', 'CANCELLED']),
@@ -36,7 +37,7 @@ export function createUniversalMerchantOrderStore(db) {
       const margin = input?.platformMarginCents;
       const total = input?.customerTotalCents;
       if (!id(input?.orderId) || !id(input?.actorId) || !id(input?.taskId) ||
-          !id(input?.idempotencyKey) || !/^[a-f0-9]{64}$/i.test(String(input?.payloadHash || '')) ||
+          !id(input?.idempotencyKey) || !validEmail(input?.customerEmail) || !/^[a-f0-9]{64}$/i.test(String(input?.payloadHash || '')) ||
           !String(input?.merchantName || '').trim() || !String(input?.merchantCategory || '').trim() ||
           !String(input?.collectionAddress || '').trim() ||
           !(isCollection || (isDelivery && String(input?.deliveryAddress || '').trim())) ||
@@ -65,15 +66,15 @@ export function createUniversalMerchantOrderStore(db) {
         (order_id,actor_id,task_id,idempotency_key,payload_hash,merchant_id,merchant_name,merchant_category,
          branch_id,branch_name,collection_address,delivery_address,fulfilment_method,basket_json,
          goods_subtotal_cents,courier_provider_id,courier_quote_id,courier_amount_cents,
-         courier_quote_expires_at,platform_margin_cents,customer_total_cents,currency,delivery_status,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+         courier_quote_expires_at,platform_margin_cents,customer_total_cents,currency,customer_email,delivery_status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(input.orderId,input.actorId,input.taskId,input.idempotencyKey,input.payloadHash,
           input.merchantId || null,input.merchantName.trim(),input.merchantCategory.trim(),
           input.branchId || null,input.branchName || null,input.collectionAddress.trim(),
           input.deliveryAddress || null,input.fulfilmentMethod,safeJson(basket),goods,
           input.courierProviderId || null,input.courierQuoteId || null,isCollection ? null : courier,
           isCollection ? null : input.courierQuoteExpiresAt,
-          margin,total,'ZAR',isCollection ? 'NOT_REQUIRED' : 'NOT_BOOKED',now,now).run();
+          margin,total,'ZAR',input.customerEmail.toLowerCase(),isCollection ? 'NOT_REQUIRED' : 'NOT_BOOKED',now,now).run();
       const saved = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND task_id=? LIMIT 1')
         .bind(input.actorId,input.taskId).first();
       if (!saved || saved.payload_hash !== input.payloadHash || saved.idempotency_key !== input.idempotencyKey) {
