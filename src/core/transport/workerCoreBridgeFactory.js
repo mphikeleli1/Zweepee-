@@ -22,6 +22,7 @@ import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfas
 import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
 import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
 import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
+import { getSaPublicServiceExecutionPolicy, getSaPublicServiceGuide, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
 
 const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
   result?.status === 'closing' || result?.status === 'closed' ||
@@ -848,30 +849,24 @@ export function createWorkerCoreBridge({
           saPreparation.preparation?.kind === 'SA_PUBLIC_SERVICE_PREPARATION') {
         const connectors = executionService?.registry?.list?.() || [];
         const answers = saPreparation.preparation.answers || {};
-        const destination = String(saPreparation.preparation.destination || '').trim().toUpperCase();
-        const directProvider = 'sa-government-direct-' + destination.toLowerCase().replace(/_/g, '-');
+        const destination = resolveSaPublicServiceDestination(saPreparation.preparation.destination);
+        const servicePolicy = getSaPublicServiceExecutionPolicy(destination);
+        const directProvider = servicePolicy?.directProvider || null;
         const directConnectorReady = connectors.some((item) =>
           item.provider === directProvider && item.domains.includes('applications'));
         // When no authorised direct filing connector exists, prefer a verified
         // applicant-operated official portal route before considering a partner.
         // This is navigation only: the applicant authenticates, completes,
         // reviews and submits on the official site. mrAI does not file.
-        const portalHosts = {
-          HOME_AFFAIRS: 'myhomeaffairsonline.dha.gov.za',
-          SASSA: 'services.sassa.gov.za',
-          SARS: 'www.sars.gov.za',
-          CIPC: 'www.cipc.co.za',
-          CCMA: 'www.ccma.org.za'
-        };
         let officialGuideUrl = null;
         let officialPortalUrl = null;
-        const expectedPortalHost = portalHosts[destination];
+        const expectedPortal = servicePolicy?.portal || null;
         try {
           const candidate = new URL(String(saPreparation.preparation.officialUrl || ''));
           if (candidate.protocol === 'https:' && !candidate.username &&
               !candidate.password && !candidate.port) {
             officialGuideUrl = candidate.toString();
-            if (expectedPortalHost && candidate.hostname.toLowerCase() === expectedPortalHost) {
+            if (expectedPortal && candidate.hostname.toLowerCase() === expectedPortal.host &&\n                candidate.origin === new URL(expectedPortal.url).origin) {
               officialPortalUrl = candidate.toString();
             }
           }
@@ -1012,16 +1007,7 @@ export function createWorkerCoreBridge({
             preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
           } };
         }
-        const submissionActions = {
-          HOME_AFFAIRS: 'SUBMIT_APPLICATION',
-          SASSA: 'SUBMIT_APPLICATION',
-          NSFAS: 'SUBMIT_APPLICATION',
-          SARS: 'SUBMIT_TAX_FILING',
-          CIPC: 'SUBMIT_CIPC_FILING',
-          MUNICIPAL: 'SUBMIT_MUNICIPAL_REQUEST',
-          CCMA: 'SUBMIT_CCMA_REFERRAL'
-        };
-        const submissionAction = submissionActions[destination];
+        const submissionAction = servicePolicy?.submissionAction || null;
         if (!submissionAction) {
           return { ...result, governmentSubmission: {
             ok: false, code: 'GOVERNMENT_SUBMISSION_ACTION_UNSUPPORTED',
