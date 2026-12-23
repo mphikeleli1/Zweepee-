@@ -14,8 +14,15 @@ test('policy keeps candidate and employer registration ownership separate', () =
   );
   assert.equal(
     classifyLegacyContinuityField('employment.candidate', 'pendingApplicationPack').action,
-    'manual_review'
+    'revalidate'
   );
+});
+
+test('candidate onboarding fields require domain revalidation before transfer', () => {
+  for (const field of ['jobOnboardingActive','parkedJobOnboarding','pendingLeverQuestions',
+    'pendingApplicationPack','cvAwaiting']) {
+    assert.equal(classifyLegacyContinuityField('employment.candidate',field).action,'revalidate',field);
+  }
 });
 
 test('Google selections and pending executions cannot cross as approved actions', () => {
