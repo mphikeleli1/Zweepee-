@@ -105,7 +105,8 @@ export function createUniversalMerchantOrderStore(db) {
            try { const u = new URL(trackingUrl); return u.protocol === 'https:' && !u.username && !u.password; }
            catch { return false; }
          })());
-      if (!id(input.actorId) || !id(orderId) || !id(taskId) || !id(idempotencyKey) ||
+      if (!Number.isSafeInteger(now) || now < 0 ||
+          !id(input.actorId) || !id(orderId) || !id(taskId) || !id(idempotencyKey) ||
           !/^[a-f0-9]{64}$/i.test(String(input.payloadHash || '')) ||
           !String(input.legacyOrderId || '').match(/^[A-Za-z0-9_-]{1,80}$/) ||
           !String(input.restaurantId || '').trim() || !String(input.restaurantName || '').trim() ||
@@ -139,7 +140,7 @@ export function createUniversalMerchantOrderStore(db) {
       if (bookingId) {
         const map = {
           BOOKED:'BOOKED', COURIER_BOOKED:'BOOKED', PICKED_UP:'PICKED_UP',
-          IN_TRANSIT:'IN_TRANSIT', DELIVERED:'DELIVERED', DELIVERY_FAILED:'FAILED'
+          IN_TRANSIT:'IN_TRANSIT', DELIVERED:'DELIVERED', FAILED:'FAILED', DELIVERY_FAILED:'FAILED'
         };
         deliveryStatus = map[existingStatus] || 'BOOKED';
         bookingProvider = provider;
