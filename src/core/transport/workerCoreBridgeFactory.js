@@ -197,6 +197,86 @@ export function createWorkerCoreBridge({
     assertWriteOwnership
   });
 
+  async function employmentOwnerAction(action, { actorId, sourceHash, reservationId } = {}) {
+    try { await assertWriteOwnership(); }
+    catch (_) { return { ok:false, code:'EMPLOYMENT_OWNER_SENDER_FENCE_INVALID', retrySafe:true }; }
+    const response = await senderLock.stub.fetch('https://user-passport-do/employment-owner/' + action, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        lockToken:senderLock.token, lockFence:senderLock.fence,
+        actorId, sourceHash, reservationId
+      })
+    });
+    let result;
+    try { result = await response.json(); } catch (_) {
+      return { ok:false, code:'EMPLOYMENT_OWNER_RESPONSE_INVALID', retrySafe:true };
+    }
+    return response.ok && result?.ok === true
+      ? result
+      : { ok:false, code:result?.error || 'EMPLOYMENT_OWNER_ACTION_FAILED', retrySafe:true };
+  }
+
+  async function handoverEmploymentJourney(input = {}) {
+    const { identity, inboundClaim, sourcePayload, sourceVersion, coreJourney,
+      messageHash, now = Date.now() } = input;
+    if (typeof sourcePayload !== 'string' || !Number.isSafeInteger(sourceVersion) ||
+        !identity?.actorId || !coreJourney || !Number.isSafeInteger(now)) {
+      return { ok:false, code:'EMPLOYMENT_HANDOVER_INPUT_INVALID' };
+    }
+    const sourceDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourcePayload));
+    const sourceHash = [...new Uint8Array(sourceDigest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    const reservationId = crypto.randomUUID();
+    const reserved = await employmentOwnerAction('reserve', { actorId:identity.actorId, sourceHash, reservationId });
+    if (!reserved.ok) return reserved;
+    const prepared = await legacyHandover.prepare({
+      ...input, intentId:reservationId, sourceHash
+    });
+    if (!prepared.ok) {
+      const aborted = await employmentOwnerAction('abort', { actorId:identity.actorId, sourceHash, reservationId });
+      return aborted.ok
+        ? { ...prepared, ownerRestored:true }
+        : { ok:false, code:'EMPLOYMENT_HANDOVER_ABORT_PENDING', reservationId, prepareCode:prepared.code, retrySafe:true };
+    }
+    const committed = await legacyHandover.commitCore(reservationId, now);
+    if (!committed.ok) {
+      return { ok:false, code:'EMPLOYMENT_HANDOVER_CORE_COMMIT_PENDING',
+        reservationId, sourceHash, detail:committed.code, retrySafe:true };
+    }
+    const coreOwner = await employmentOwnerAction('commit', { actorId:identity.actorId, sourceHash, reservationId });
+    if (!coreOwner.ok) {
+      return { ok:false, code:'EMPLOYMENT_HANDOVER_OWNER_COMMIT_PENDING',
+        reservationId, sourceHash, detail:coreOwner.code, retrySafe:true };
+    }
+    const finalized = await legacyHandover.finalize({ intentId:reservationId }, now);
+    if (!finalized.ok) {
+      return { ok:false, code:'EMPLOYMENT_HANDOVER_FINALIZE_PENDING',
+        reservationId, sourceHash, detail:finalized.code, retrySafe:true };
+    }
+    return { ok:true, status:'COMPLETED', reservationId, actorId:identity.actorId,
+      sourceHash, journeyId:coreJourney.journeyId };
+  }
+
+  async function recoverEmploymentHandover(reservationId, now = Date.now()) {
+    const intent = await legacyHandover.inspect(reservationId);
+    if (!intent) return { ok:false, code:'EMPLOYMENT_HANDOVER_INTENT_NOT_FOUND' };
+    if (intent.phone_number !== senderPhoneNumber) return { ok:false, code:'EMPLOYMENT_HANDOVER_SENDER_MISMATCH' };
+    if (intent.status === 'COMPLETED') return { ok:true, status:'COMPLETED', reservationId };
+    const committed = await legacyHandover.commitCore(reservationId, now);
+    if (!committed.ok) return { ok:false, code:'EMPLOYMENT_HANDOVER_CORE_COMMIT_PENDING',
+      reservationId, detail:committed.code, retrySafe:true };
+    const coreOwner = await employmentOwnerAction('commit', {
+      actorId:intent.actor_id, sourceHash:intent.source_hash, reservationId
+    });
+    if (!coreOwner.ok) return { ok:false, code:'EMPLOYMENT_HANDOVER_OWNER_COMMIT_PENDING',
+      reservationId, detail:coreOwner.code, retrySafe:true };
+    const finalized = await legacyHandover.finalize({ intentId:reservationId }, now);
+    return finalized.ok
+      ? { ok:true, status:'COMPLETED', reservationId, actorId:intent.actor_id }
+      : { ok:false, code:'EMPLOYMENT_HANDOVER_FINALIZE_PENDING',
+          reservationId, detail:finalized.code, retrySafe:true };
+  }
+
   async function resolveActor({ provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
     if (typeof workerClaimToken !== 'string' || workerClaimToken.length < 16 || workerClaimToken.length > 256) {
       return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
@@ -1434,6 +1514,8 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
   return Object.freeze({
     runtime,
     legacyHandover,
+    handoverEmploymentJourney,
+    recoverEmploymentHandover,
 
     async authorizeProfessionalClientWhatsAppAction({ actorId, workTaskId, clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore?.authorizeMemberAction) {
