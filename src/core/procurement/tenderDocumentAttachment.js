@@ -103,8 +103,14 @@ export async function attachTenderDocument({
     try {
       resolved = await resolveDocumentMedia({ provider, eventId, mediaRef, mimeType, fileName });
     } catch (_) { return fail('TENDER_DOCUMENT_MEDIA_RESOLUTION_FAILED', { retrySafe: true }); }
+    // Provider resolvers expose their verified MIME as mimeType; Vault
+    // adapters historically use contentType. Normalize both at this boundary.
+    const resolvedContentType = typeof resolved?.contentType === 'string'
+      ? resolved.contentType.trim().toLowerCase()
+      : typeof resolved?.mimeType === 'string'
+        ? resolved.mimeType.trim().toLowerCase() : '';
     if (!resolved?.ok || (!(resolved.bytes instanceof Uint8Array) && !(resolved.bytes instanceof ArrayBuffer)) ||
-        !isText(resolved.contentType, 120)) {
+        !isText(resolvedContentType, 120)) {
       return fail('TENDER_DOCUMENT_MEDIA_UNAVAILABLE', { reason: resolved?.code || 'MEDIA_BYTES_UNAVAILABLE', retrySafe: true });
     }
     if (approval.status === 'PENDING') {
@@ -118,8 +124,10 @@ export async function attachTenderDocument({
     }
     const stored = await vaultStore.put(vaultOwnerId, {
       category: 'OTHER',
-      fileName: typeof fileName === 'string' && fileName.trim() ? fileName : 'tender-document',
-      contentType: resolved.contentType,
+      fileName: typeof resolved.fileName === 'string' && resolved.fileName.trim()
+        ? resolved.fileName.trim().slice(0, 180)
+        : typeof fileName === 'string' && fileName.trim() ? fileName : 'tender-document',
+      contentType: resolvedContentType,
       bytes: resolved.bytes,
       sourceEventKey,
       description: 'Document attached to a tender preparation task',
