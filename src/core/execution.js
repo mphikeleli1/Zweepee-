@@ -19,7 +19,14 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
-  if (outcome.status!=="succeeded") throw new CoreError("PROVIDER_REJECTED_ACTION");
+  if (outcome.status==="failed") {
+    return store.markFailed({attemptId:attempt.attemptId,actorId:plan.actorId,
+      failureCode:outcome.failureCode ?? "PROVIDER_REJECTED_ACTION"});
+  }
+  if (outcome.status!=="succeeded") {
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
+    return {status:"RECONCILING",attemptId:attempt.attemptId};
+  }
   const verified=await adapter.verifyReceipt(outcome.receipt,{plan,attempt});
   if (!verified || verified.verified!==true || !verified.providerReference) {
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_NOT_VERIFIED"});

@@ -1,6 +1,13 @@
 import { CoreError } from "./index.js";
 
 const json = (value) => JSON.stringify(value);
+const normalize = (value) => Array.isArray(value) ? value.map(normalize) :
+  value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key,normalize(value[key])])) : value;
+export async function hashActionPayload(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(normalize(payload)));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2,"0")).join("");
+}
 const required = (values, code) => {
   if (values.some((value) => value === undefined || value === null || value === "")) throw new CoreError(code);
 };
@@ -14,6 +21,7 @@ export class D1ExecutionStore {
   async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
     required([actorId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
     if (!Number.isInteger(stateVersion)) throw new CoreError("ACTION_PLAN_VERSION_REQUIRED");
+    if (await hashActionPayload(payload) !== payloadHash) throw new CoreError("ACTION_PAYLOAD_HASH_MISMATCH");
     const task = await this.db.prepare("SELECT state_version,status FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(taskId,actorId).first();
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
@@ -68,6 +76,22 @@ export class D1ExecutionStore {
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("RECOVERY_STATE_CONFLICT");
     return { status:"RECONCILING" };
+  }
+
+  async markFailed({ attemptId, actorId, failureCode }) {
+    required([attemptId,actorId,failureCode], "EXECUTION_FAILURE_EVIDENCE_INCOMPLETE");
+    const now=this.clock();
+    const attempt=await this.db.prepare("SELECT task_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+      .bind(attemptId,actorId).first();
+    if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
+    const results=await this.db.batch([
+      this.db.prepare("UPDATE mrai_execution_attempts SET status='FAILED',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status='STARTED'")
+        .bind(failureCode,now,attemptId,actorId),
+      this.db.prepare("UPDATE mrai_tasks SET status='FAILED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING'")
+        .bind(now,attempt.task_id,actorId)
+    ]);
+    if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("EXECUTION_FAILURE_STATE_CONFLICT");
+    return {status:"FAILED",attemptId};
   }
 
   async completeVerified({ attemptId, actorId, providerReference, receipt }) {
