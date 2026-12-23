@@ -33,3 +33,13 @@ test('empty profiles produce no fabricated relevance and input notices remain im
 test('invalid result collections fail closed to an empty list', () => {
   assert.deepEqual(rankTenderMatches(null, {}), []);
 });
+
+test('only an explicit notice-text signal is presented as a location text match', () => {
+  const [result] = rankTenderMatches([{
+    sourceId: 'gauteng',
+    title: 'Protective clothing for Gauteng facilities',
+    matchEvidence: { operatingLocation: 'TEXT_MATCH_IN_NOTICE' }
+  }], { workScope: 'protective clothing', operatingLocation: 'Gauteng' });
+  assert.equal(result.businessMatch.locationEvidence, 'EXPLICIT_NOTICE_TEXT_MATCH');
+  assert.equal(result.businessMatch.eligibility, 'NOT_ASSESSED');
+});
