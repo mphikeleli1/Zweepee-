@@ -1,11 +1,11 @@
 import { PayFastPaymentGateway } from '../../payments/payfast.js';
 
 const validEmail = value => typeof value === 'string' && value.length <= 254 &&
-  /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validReference = value => typeof value === 'string' &&
   /^[A-Za-z0-9._:-]{8,160}$/.test(value);
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
-  .replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+  .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const fromB64url = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
 const hmac = async (secret, value) => {
   const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),
@@ -26,11 +26,11 @@ export function createPayFastUniversalMerchantPaymentAdapter({
     env?.PAYFAST_PASSPHRASE,{sandbox:env?.PAYFAST_SANDBOX==='true',fetchImpl,now,
       notifyUrl:env?.PAYFAST_NOTIFY_URL,returnUrl:env?.PAYFAST_RETURN_URL,cancelUrl:env?.PAYFAST_CANCEL_URL});
   const handoffSecret=String(env?.PAYFAST_HANDOFF_SECRET||'');
-  const baseUrl=String(env?.PAYFAST_CHECKOUT_BASE_URL||'').replace(/\\/$/,'');
+  const baseUrl=String(env?.PAYFAST_CHECKOUT_BASE_URL||'').replace(/\/$/,'');
   let verifiedNotification=null;
 
   async function issueHandoffToken(reference,expiresAt) {
-    if(!handoffSecret||handoffSecret.length<32||!/^https:\\/\\//.test(baseUrl)) {
+    if(!handoffSecret||handoffSecret.length<32||!/^https:\/\//.test(baseUrl)) {
       throw new Error('PAYFAST_HOSTED_HANDOFF_NOT_CONFIGURED');
     }
     const payload=b64url(new TextEncoder().encode(JSON.stringify({r:reference,e:expiresAt})));
@@ -42,11 +42,9 @@ export function createPayFastUniversalMerchantPaymentAdapter({
     if(!payload||!signature||extra.length) return null;
     const expected=await hmac(handoffSecret,payload);
     const supplied=fromB64url(signature);
-    if(expected.length!==supplied.length||!crypto.subtle.timingSafeEqual) {
-      let diff=expected.length^supplied.length;
-      for(let i=0;i<Math.min(expected.length,supplied.length);i++) diff|=expected[i]^supplied[i];
-      if(diff!==0) return null;
-    } else if(!crypto.subtle.timingSafeEqual(expected,supplied)) return null;
+    let diff=expected.length^supplied.length;
+    for(let i=0;i<Math.min(expected.length,supplied.length);i++) diff|=expected[i]^supplied[i];
+    if(diff!==0) return null;
     let data;
     try{data=JSON.parse(new TextDecoder().decode(fromB64url(payload)));}catch{return null;}
     if(!validReference(data.r)||!Number.isSafeInteger(data.e)||data.e<=now()) return null;
@@ -58,7 +56,7 @@ export function createPayFastUniversalMerchantPaymentAdapter({
     async createSession({idempotencyKey,orderId,actorId,amountCents,currency,customerEmail,merchantName,description}={}) {
       if(!validReference(orderId)||!validReference(actorId)||!validEmail(customerEmail)||
          !Number.isSafeInteger(amountCents)||amountCents<500||currency!=='ZAR'||
-         !String(idempotencyKey||'').trim()||!/^https:\\/\\//.test(gateway.notifyUrl)) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
+         !String(idempotencyKey||'').trim()||!/^https:\/\//.test(gateway.notifyUrl)) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(idempotencyKey)));
       const reference='MRAI'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').slice(0,56);
       const expiresAt=now()+30*60*1000;
