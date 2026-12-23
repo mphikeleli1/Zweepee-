@@ -2557,8 +2557,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               savedWhatsAppSession?.jobOnboardingActive !== true &&
               savedWhatsAppSession?.parkedJobOnboarding !== true;
             const noPendingApplicationPack = !activePackRef && !pendingApplicationPackQuestionContext;
-            const noPendingEmployerQuestions = pendingEmployerState?.pending !== true &&
-              pendingEmployerState?.ok !== false;
+            const noPendingEmployerQuestions =
+              (pendingEmployerState?.success === true && pendingEmployerState.pending === null) ||
+              pendingEmployerState?.status === 'CANDIDATE_NOT_FOUND';
             const noPendingCvDocuments = savedWhatsAppSession?.cvAwaiting !== true &&
               !savedWhatsAppSession?.pendingDocumentIntake;
             if (phoneNumber && onboardingRecordValid && noActiveOnboarding &&
