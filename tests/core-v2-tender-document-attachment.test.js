@@ -114,6 +114,46 @@ test('does not resolve or store a document when exact consent is absent', async 
   assert.deepEqual(taskStore.current(), task);
 });
 
+test('recovers a Vault write after approval was consumed without downloading twice', async () => {
+  const taskStore = makeTaskStore(task);
+  const { approvalStore, consentStore } = await evidence();
+  const payloadHash = await buildTenderDocumentPayloadHash(request);
+  const { consumeApproval } = await import('../src/core/policy/approvalManager.js');
+  const consumed = await consumeApproval(approvalStore, {
+    approvalId: 'approval-1', actorId: request.actorId, taskId: request.taskId,
+    actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION, targetRef: request.taskId,
+    payloadHash, previewHash: payloadHash, stateVersion: task.version
+  }, 1050);
+  assert.equal(consumed.ok, true);
+  const sourceEventKeyBytes = new Uint8Array(await crypto.subtle.digest(
+    'SHA-256', new TextEncoder().encode('mrai-tender-document-v1|' + request.provider + '|' + request.eventId)
+  ));
+  const sourceEventKey = Array.from(sourceEventKeyBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+  let resolveCount = 0;
+  const vaultStore = {
+    async findBySourceEvent() {
+      return { item: {
+        itemId: 'vault-item-recovered',
+        custody: {
+          consentId: 'consent-1', approvalId: 'approval-1',
+          workflowRef: request.taskId, purpose: TENDER_DOCUMENT_ATTACHMENT_PURPOSE
+        }
+      } };
+    },
+    async put() { throw new Error('existing Vault item must be reused'); }
+  };
+  const result = await attachTenderDocument({
+    taskStore, approvalStore, consentStore, vaultStore,
+    resolveDocumentMedia: async () => { resolveCount++; throw new Error('must not download'); },
+    vaultOwnerId: 'vault-owner-1', ...request,
+    consentId: 'consent-1', approvalId: 'approval-1', now: 1100
+  });
+  assert.equal(result.outcome, 'TENDER_DOCUMENT_ATTACHED');
+  assert.equal(result.vaultItemId, 'vault-item-recovered');
+  assert.equal(resolveCount, 0);
+  assert.equal(taskStore.current().preparedActionRef.bidPack.vaultDocuments[0].sourceEventKey, sourceEventKey);
+});
+
 test('accepts the provider media resolver MIME contract and preserves its filename', async () => {
   const taskStore = makeTaskStore(task);
   const { approvalStore, consentStore } = await evidence();
