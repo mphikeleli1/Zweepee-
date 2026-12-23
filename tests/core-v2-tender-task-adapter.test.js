@@ -163,6 +163,10 @@ test('missing official source fails closed after intake without fabricating resu
   ]));
   const adapter = createTenderTaskAdapter(stores);
   const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 100 });
-  assert.deepEqual(result, { ok: false, code: 'TENDER_SOURCE_NOT_CONFIGURED', retrySafe: true });
-  assert.equal(stores.currentTask().status, 'PLANNED');
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'TENDER_SOURCE_NOT_CONFIGURED');
+  assert.equal(result.task.status, 'PREPARED');
+  assert.equal(result.task.preparedActionRef.preparationStatus, 'SOURCE_RETRY_REQUIRED');
+  assert.equal(result.task.preparedActionRef.sourceState, 'SOURCE_UNAVAILABLE');
+  assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
 });
