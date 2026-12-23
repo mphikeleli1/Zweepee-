@@ -70,6 +70,12 @@ When an applicant-controlled Live View link is successfully delivered through th
 The Live View expiry is enforced independently of the longer Browser Run session TTL: ownership lookup rejects a session once either expiry is reached, and the five-minute scheduled cleanup clears ciphertext when either expiry is reached. If the Close session button cannot be delivered, the Live View still expires automatically. This WhatsApp control is source-wired only; it has not been exercised end-to-end.
 
 
+### Universal public-service preparation coverage
+
+The single `services.sa_administration` Core capability now accepts additional guide-backed public-service destinations through the same adapter: licensing and permits, business regulatory approvals, agriculture support/authorisations, and public tenders. The intake prompt is open-ended so the user can describe a department, regulator, licence, permit, grant or municipal service in ordinary language instead of choosing from a closed seven-item list. Destination aliases resolve to existing source-backed guides; the same task/journey, one-question-at-a-time intake, saved progress and WhatsApp response path are reused.
+
+This is an extension of preparation coverage only. These destinations do not gain an official portal automation route by being added to the guide registry. Their official channels, current requirements, delegated-automation permissions, exact host allowlists, submission evidence and recovery paths must be reviewed separately before any portal handoff or filing is enabled. Unrecognised or unconfigured destinations remain safely unavailable rather than being guessed.
+
 ### Core coverage extension: CIPC business registration
 
 The canonical `BUSINESS_REGISTRATION` intent now maps to `services.sa_administration`, and the Core SA preparation adapter recognises it as a supported intent. If the task identifies CIPC, the adapter selects the CIPC preparation guide and official route. This is preparation and applicant-controlled portal handoff only; it does not create a CIPC filing API or claim that a company registration/filing was submitted. The planner regression test is added but has not been run.
