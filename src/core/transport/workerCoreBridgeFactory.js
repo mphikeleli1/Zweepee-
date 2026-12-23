@@ -441,7 +441,13 @@ export function createWorkerCoreBridge({
         });
         if (!owned?.ok) return owned;
         try {
-          await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId);
+          if (typeof governmentPortalBrowser.browser?.closeSession !== 'function') {
+            return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNAVAILABLE', retrySafe:false };
+          }
+          const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
+          if (closed?.success === false || closed?.ok === false) {
+            return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
+          }
         } catch {
           return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
         }
