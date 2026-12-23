@@ -1209,20 +1209,20 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             return fail('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED');
           }
           const approved = await approveApplicationPackCv({
-          db,resumesStore,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
-          vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
-          cvObjectKey:data.applicationIdentity?.cvObjectKey,approvedAt:now
-        });
-        if (!approved.ok) return approved;
-        data.cvApprovedAt = approved.approvedAt;
-        data.cvApprovedSha256 = approved.cvSha256;
-        data.cvObjectKey = approved.cvObjectKey;
-        data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
-        nextQuestion = {
-          questionId: 'application:pack-review:' + data.applicationRef,
-          text: 'Your exact tailored CV is approved for this application only. Now inspect the cover letter and every employer answer in the application pack. If all are accurate, reply PACK REVIEWED ' + data.applicationRef + '. This does not approve or submit the application.',
-          answerContract: { type: 'free_text', maxLength: 100 }
-        };
+            db,resumesStore,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
+            vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
+            cvObjectKey:data.applicationIdentity?.cvObjectKey,approvedAt:now
+          });
+          if (!approved.ok) return approved;
+          data.cvApprovedAt = approved.approvedAt;
+          data.cvApprovedSha256 = approved.cvSha256;
+          data.cvObjectKey = approved.cvObjectKey;
+          data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
+          nextQuestion = {
+            questionId: 'application:pack-review:' + data.applicationRef,
+            text: 'Your exact tailored CV is approved for this application only. Now inspect the cover letter and every employer answer in the application pack. If all are accurate, reply PACK REVIEWED ' + data.applicationRef + '. This does not approve or submit the application.',
+            answerContract: { type: 'free_text', maxLength: 100 }
+          };
           outcome = 'APPLICATION_CV_APPROVED_AWAITING_PACK_REVIEW';
         }
       } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
