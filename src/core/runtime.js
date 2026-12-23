@@ -24,6 +24,7 @@ import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCand
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createD1ConsentEvidenceStore } from './policy/d1ConsentEvidenceStore.js';
+import { recordConsent, verifyConsent, revokeConsent } from './policy/consentEvidence.js';
 import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
@@ -1109,6 +1110,23 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     eventStore,
     approvalStore,
     consentStore,
+    // These APIs are for trusted structured interaction handlers only. A
+    // free-form message must never be translated into consent evidence.
+    async recordConsentEvidence(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      try { if (assertWriteOwnership) await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      return recordConsent(consentStore, input, Number.isSafeInteger(input.now) ? input.now : Date.now());
+    },
+    async verifyConsentEvidence(input = {}) {
+      return verifyConsent(consentStore, input, Number.isSafeInteger(input.now) ? input.now : Date.now());
+    },
+    async revokeConsentEvidence(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      try { if (assertWriteOwnership) await assertWriteOwnership(); }
+      catch (_) { return { ok: false, code: 'WHATSAPP_SENDER_OWNERSHIP_LOST', retrySafe: true }; }
+      return revokeConsent(consentStore, input, Number.isSafeInteger(input.now) ? input.now : Date.now());
+    },
     responseOutbox,
     universalMerchantOrders,
     async prepareUniversalMerchantOrder(input = {}) {
