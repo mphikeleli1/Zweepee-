@@ -57,3 +57,32 @@ test('Core rejects malformed stale-notice recovery windows',async()=>{
   assert.equal(result.code,'LEGACY_FOOD_NOTICE_RECOVERY_INVALID');
   assert.equal(calls.length,0);
 });
+
+test('Core resolves an uncertain restaurant notification with audit in one fenced batch',async()=>{
+  const {db,calls}=makeDb();
+  let ownershipChecks=0;
+  const store=createLegacyFoodOrderStore(createOwnershipGuardedD1(db,async()=>{ownershipChecks++;}));
+  const result=await store.resolveRestaurantNotification({
+    reconciliationId:'recon_123456',orderId:'order_123',resolution:'REJECTED',
+    reviewer:'operator-1',evidenceReference:'provider-ticket-123',now:900000,staleBefore:600000
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.changes,1);
+  assert.equal(result.auditChanges,1);
+  assert.equal(ownershipChecks,1);
+  assert.equal(calls[0].kind,'batch');
+  assert.equal(calls[0].count,2);
+  assert.match(calls[1].sql,/operations_reconciliation_audit/);
+  assert.deepEqual(calls[1].values,['recon_123456','REJECTED','operator-1','provider-ticket-123',900000,'order_123',600000]);
+});
+
+test('Core refuses operator notification resolution without sufficient evidence',async()=>{
+  const {db,calls}=makeDb();
+  const store=createLegacyFoodOrderStore(db);
+  const result=await store.resolveRestaurantNotification({
+    reconciliationId:'recon_123456',orderId:'order_123',resolution:'SENT',
+    reviewer:'x',evidenceReference:'short',now:900000,staleBefore:600000
+  });
+  assert.equal(result.code,'LEGACY_FOOD_NOTIFICATION_RESOLUTION_INVALID');
+  assert.equal(calls.length,0);
+});
