@@ -373,6 +373,7 @@ test('application approval rejects a candidate profile revision changed after pa
   };
   const engine = new EmploymentJourneyEngine(db);
   const snapshot = {...approvedSnapshotFor('vac_profile_revision','candidate_profile_revision'),applicationRef:'MR-PROFILE-REVISION'};
+  snapshot.profileRevisionRequired = true;
   snapshot.candidateProfile.profileUpdatedAt = 21;
   const result = await engine.approveApplication('27820000004','MR-PROFILE-REVISION',snapshot);
   assert.equal(result.success,false);
