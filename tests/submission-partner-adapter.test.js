@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HttpSubmissionPartnerAdapter,
-  createSubmissionPartnerAdapters
+  createSubmissionPartnerAdapters,
+  SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER
 } from '../src/commerce/submissionPartnerAdapter.js';
 
 async function sign(secret, value) {
@@ -22,6 +23,7 @@ const config = {
 test('connector is unavailable without contracted credentials and destination allowlist', () => {
   assert.equal(new HttpSubmissionPartnerAdapter({}).isConfigured(), false);
   assert.deepEqual(createSubmissionPartnerAdapters({}), {});
+  assert.deepEqual(Object.keys(createSubmissionPartnerAdapters(config)), [SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER]);
 });
 
 test('preparation uses Core action context and rejects destinations outside the allowlist', async () => {
