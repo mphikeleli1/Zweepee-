@@ -46,11 +46,11 @@ const POLICIES = Object.freeze({
     defaultAction: 'manual_review',
     reason: 'Candidate-owned profile data requires actor ownership and consent checks.',
     fields: Object.freeze({
-      jobOnboardingActive: 'manual_review',
-      parkedJobOnboarding: 'manual_review',
-      pendingLeverQuestions: 'manual_review',
-      pendingApplicationPack: 'manual_review',
-      cvAwaiting: 'manual_review'
+      jobOnboardingActive: 'revalidate',
+      parkedJobOnboarding: 'revalidate',
+      pendingLeverQuestions: 'revalidate',
+      pendingApplicationPack: 'revalidate',
+      cvAwaiting: 'revalidate'
     })
   }),
   'employment.employer.review': Object.freeze({
