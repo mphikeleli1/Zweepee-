@@ -3107,6 +3107,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // sender's current Durable Object lock and never guesses the owner.
         if (coreHandoffEmploymentTask && ['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner) &&
             env?.CORE_DB?.prepare && senderLock && inboundEventClaim?.token && inboundMessageId) {
+          employmentOwnerState = {owner:'UNAVAILABLE'};
           try {
             const recoveryBridge = createWorkerCoreBridge({
               env, senderLock,
@@ -3115,7 +3116,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               previewOnly:false
             });
             const recovered = await recoveryBridge.recoverEmploymentOwnerState(Date.now());
-            if (recovered?.ok) {
+            if (!recovered?.ok) throw new Error(recovered?.code || 'EMPLOYMENT_HANDOVER_RECOVERY_PENDING');
+            {
               const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
                 method:'POST',
                 headers:{'Content-Type':'application/json'},
