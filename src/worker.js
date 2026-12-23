@@ -6011,9 +6011,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const noticeRecoveryClaim = await noticeRecoveryLease.checkAndLock(noticeRecoveryKey);
       if (noticeRecoveryClaim.isDuplicate) return {skipped:true,reason:'NOTICE_RECOVERY_ALREADY_CLAIMED'};
       const assertNoticeRecoveryOwnership = () => noticeRecoveryLease.assertOwned(noticeRecoveryKey);
+      try {
       const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertNoticeRecoveryOwnership);
       const foodCoreRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertNoticeRecoveryOwnership});
-      try {
       const staleBefore = now - 5 * 60 * 1000;
       const staleNotices = await foodCoreRuntime.quarantineLegacyFoodNoticeClaims({now,staleBefore});
       if (!staleNotices?.ok) throw new Error(staleNotices?.code || 'CORE_FOOD_NOTICE_RECOVERY_UNAVAILABLE');
