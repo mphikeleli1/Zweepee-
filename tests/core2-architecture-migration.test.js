@@ -49,6 +49,8 @@ test('scheduled employment submission and recovery are Core-owned and sender-fen
     coreOnboardingCoordinatorComposed: true,
     legacyJobOnboardingModuleRetired: true,
     candidateMatchingRemainsSeparateAndFenced: true,
-    coreCoordinatorDoesNotWrapLegacyEngine: true
+    coreCoordinatorDoesNotWrapLegacyEngine: true,
+    sessionEmploymentLifecycleUsesCoreOnly: true,
+    sessionHasNoLegacyEmploymentEngineDependency: true
   });
 });
