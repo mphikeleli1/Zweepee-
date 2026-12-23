@@ -2646,18 +2646,19 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (priorRaw) {
             try { state = JSON.parse(priorRaw); } catch { return { success:false, status:'DELIVERY_STATE_CORRUPT' }; }
           }
-          if (state?.status === 'DELIVERED' && typeof state.receiptId === 'string') {
-            const exactArtifacts = generatedArtifacts.every(artifact => {
-              const saved = state.artifacts?.[String(artifact?.objectKey || '')];
-              return saved?.status === 'SENT' && saved.sha256 === artifact.sha256;
-            });
-            if (!exactArtifacts) return {success:false,status:'APPLICATION_PACK_ARTIFACT_VERSION_CONFLICT'};
-            return { success:true, receiptId:state.receiptId, replay:true };
-          }
           if (!state) state = { schemaVersion:1, actorId, applicationRef, status:'DELIVERING', artifacts:{} };
           if (state.schemaVersion !== 1 || state.actorId !== actorId ||
               state.applicationRef !== applicationRef || !state.artifacts || typeof state.artifacts !== 'object') {
             return { success:false, status:'DELIVERY_STATE_IDENTITY_MISMATCH' };
+          }
+          if (state.status === 'DELIVERED' && typeof state.receiptId === 'string') {
+            const exactArtifacts = Object.keys(state.artifacts).length === generatedArtifacts.length &&
+              generatedArtifacts.every(artifact => {
+                const saved = state.artifacts?.[String(artifact?.objectKey || '')];
+                return saved?.status === 'SENT' && saved.sha256 === artifact.sha256;
+              });
+            if (!exactArtifacts) return {success:false,status:'APPLICATION_PACK_ARTIFACT_VERSION_CONFLICT'};
+            return { success:true, receiptId:state.receiptId, replay:true };
           }
           const messageIds = [];
           for (const artifact of generatedArtifacts) {
@@ -2674,7 +2675,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             if (prior && prior.sha256 !== artifact.sha256) {
               return {success:false,status:'APPLICATION_PACK_ARTIFACT_VERSION_CONFLICT'};
             }
-            if (prior?.status === 'SENT' && typeof prior.messageId === 'string') {
+            if (prior?.status === 'SENT') {
+              if (typeof prior.messageId !== 'string' || !prior.messageId) {
+                return {success:false,status:'DELIVERY_STATE_CORRUPT'};
+              }
               messageIds.push(prior.messageId);
               continue;
             }
