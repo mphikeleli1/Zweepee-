@@ -66,6 +66,7 @@ import { createProfessionalClientRoomAccessStore } from './core/profession/profe
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { dispatchCoreResponseOutbox } from './core/transport/scheduledResponseOutboxDispatcher.js';
 import { createD1GovernmentPortalSessionStore } from './core/transport/d1GovernmentPortalSessionStore.js';
+import { CloudflareBrowserRunBridge } from './commerce/cloudflareBrowserRun.js';
 import { reconcileCoreCourierDeliveries } from './core/transport/scheduledCourierDeliveryReconciler.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
