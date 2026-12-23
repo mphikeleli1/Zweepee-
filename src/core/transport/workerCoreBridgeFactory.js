@@ -950,10 +950,11 @@ export function createWorkerCoreBridge({
                 try {
                   const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
                   if (closed?.success === true || closed?.ok === true) {
-                    await governmentPortalSessionStore.revoke({
+                    const revoked = await governmentPortalSessionStore.revoke({
                       actorId: identity.actorId, taskId: saPreparation.task.taskId,
                       sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
                     });
+                    if (!revoked?.ok) cleanupPending = true;
                   } else cleanupPending = true;
                 } catch { cleanupPending = true; }
               } else cleanupPending = true;
