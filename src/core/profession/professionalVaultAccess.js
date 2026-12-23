@@ -29,17 +29,30 @@ export function createProfessionalVaultAccessAuthorizer({
       return { ok: false, code: 'PROFESSIONAL_VAULT_CONSENT_PROVIDER_NOT_CONFIGURED' };
     }
     const consent = await verifyConsent({ actorId, action, taskId, itemId, purpose });
-    if (consent !== true) return { ok: false, code: 'PROFESSIONAL_VAULT_CONSENT_NOT_CONFIRMED' };
+    if (consent !== true && (!consent || typeof consent !== 'object' ||
+        consent.ok !== true || typeof consent.consentId !== 'string' ||
+        !consent.consentId.trim() || consent.consentId.length > 180)) {
+      return { ok: false, code: 'PROFESSIONAL_VAULT_CONSENT_NOT_CONFIRMED' };
+    }
+    const consentId = consent && typeof consent === 'object' ? consent.consentId.trim() : null;
     if (action !== 'LIST' && typeof verifyActionApproval !== 'function') {
       return { ok: false, code: 'PROFESSIONAL_VAULT_APPROVAL_PROVIDER_NOT_CONFIGURED' };
     }
+    let approvalId = null;
     if (action !== 'LIST') {
       const approved = await verifyActionApproval({ actorId, action, taskId, itemId, purpose });
-      if (approved !== true) return { ok: false, code: 'PROFESSIONAL_VAULT_ACTION_NOT_APPROVED' };
+      if (approved !== true && (!approved || typeof approved !== 'object' ||
+          approved.ok !== true || typeof approved.approvalId !== 'string' ||
+          !approved.approvalId.trim() || approved.approvalId.length > 180)) {
+        return { ok: false, code: 'PROFESSIONAL_VAULT_ACTION_NOT_APPROVED' };
+      }
+      approvalId = approved && typeof approved === 'object' ? approved.approvalId.trim() : null;
     }
     return {
       ok: true, actorId, vaultOwnerId, pinVerified: true,
-      consentGranted: true, actionApproved: action === 'LIST' ? false : true
+      consentGranted: true, actionApproved: action === 'LIST' ? false : true,
+      ...(consentId ? { consentId } : {}),
+      ...(approvalId ? { approvalId } : {})
     };
   };
 }
