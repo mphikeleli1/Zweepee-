@@ -250,3 +250,15 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 
 
 - Follow-up hardening: the pending publication approval reference is now bound onto the seller-owned draft with a version-checked update. Retries reuse the same pending/consumed approval, while an expired or revoked approval can be replaced without leaving the listing permanently blocked. Publication remains bound to the listing version and private-contact setting.
+
+
+## Marketplace buyer discovery and seller enquiries — 23 December 2026
+
+- Reused the existing Core Marketplace buyer request and published-listing search. Buyer search matches are now presented in WhatsApp with item, condition, asking price and locality; up to three results receive structured **Ask about 1/2/3** buttons.
+- Added a dedicated authenticated Core typed-button adapter for enquiry initiation. The button carries only a published listing ID; buyer identity comes from the authenticated Core envelope. Self-enquiries and unavailable/expired listings remain rejected by the durable Marketplace store.
+- Enquiries are persisted against the listing and both participant actor IDs. Buyer-facing projections do not expose the seller actor ID or phone number.
+- A new enquiry triggers a durable Core response-outbox notification to the seller only when the seller has a recent, verified Green-API WhatsApp recipient. If that cannot be verified, the enquiry remains saved and no unverified number is contacted.
+- The seller notification includes the listing title and buyer's initial enquiry message, but does not reveal the buyer's phone number. Buyer receives confirmation that their number was not shared.
+- The notification uses the existing Core response outbox and its no-auto-replay treatment for uncertain sends.
+- **Still outstanding:** conversational seller replies and buyer replies through the enquiry thread, inbox/listing management buttons, buyer search pagination, withdrawal/sold interactions, and verified sale/collection/delivery integrations. Payment and escrow remain disabled.
+- Source only; no tests/builds, migrations, merge or deployment were run. Separate Core D1 provisioning is still a prerequisite for activation.
