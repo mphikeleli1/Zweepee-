@@ -180,3 +180,6 @@ Remaining cutover gates:
 - The Durable Object records a hash-bound `CLEAN_EMPLOYMENT_STATE` activation, permits exact replay, and refuses activation over `TRANSFER_PENDING` or any non-LEGACY owner.
 - Core employment task/journey records are created in `CORE_DB`; existing candidate/profile/consent/application domain data is read and written through the shared sender-fenced Worker D1 compatibility boundary. This avoids copying completed profiles or creating a second candidate database.
 - This is a source implementation. It has not been tested or enabled in Cloudflare. Existing active legacy journeys still require a separately verified handover; this activation path deliberately does not migrate them.
+
+
+- The clean-activation caller treats the Durable Object response as potentially ambiguous: it blocks legacy routing before attempting activation and always re-reads the authoritative owner afterward. If the owner cannot be confirmed, the request fails closed instead of allowing a legacy write after a possible Core commit.
