@@ -859,17 +859,20 @@ export function createWorkerCoreBridge({
           CIPC: 'www.cipc.co.za',
           CCMA: 'www.ccma.org.za'
         };
+        let officialGuideUrl = null;
         let officialPortalUrl = null;
         const expectedPortalHost = portalHosts[destination];
         try {
           const candidate = new URL(String(saPreparation.preparation.officialUrl || ''));
-          if (expectedPortalHost && candidate.protocol === 'https:' &&
-              candidate.hostname.toLowerCase() === expectedPortalHost &&
-              !candidate.username && !candidate.password && !candidate.port) {
-            officialPortalUrl = candidate.toString();
+          if (candidate.protocol === 'https:' && !candidate.username &&
+              !candidate.password && !candidate.port) {
+            officialGuideUrl = candidate.toString();
+            if (expectedPortalHost && candidate.hostname.toLowerCase() === expectedPortalHost) {
+              officialPortalUrl = candidate.toString();
+            }
           }
         } catch {}
-        if (!directConnectorReady && officialPortalUrl) {
+        if (!directConnectorReady && officialGuideUrl) {
           if (previewOnly || !responseDispatcher || !runtime.responseOutbox ||
               typeof input.eventId !== 'string' || !input.eventId) {
             return { ...result, governmentPortalHandoff: {
@@ -880,7 +883,8 @@ export function createWorkerCoreBridge({
           let portalText;
           let handoffMode = 'OFFICIAL_URL_ONLY';
           let liveSessionRecordId = null;
-          const managedHandoffReady = governmentPortalBrowser && governmentPortalSessionStore &&
+          const managedHandoffReady = Boolean(officialPortalUrl) &&
+            governmentPortalBrowser && governmentPortalSessionStore &&
             typeof env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY === 'string' &&
             env.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY.length >= 32;
           if (managedHandoffReady) {
@@ -915,10 +919,14 @@ export function createWorkerCoreBridge({
           if (!portalText) {
             portalText = [
               'Your government-service preparation is saved.',
-              'Official portal: ' + officialPortalUrl,
-              'Open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+              (officialPortalUrl ? 'Official portal: ' : 'Official information route: ') + officialGuideUrl,
+              officialPortalUrl
+                ? 'Open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.'
+                : 'Use this official information page to confirm the correct application channel and current requirements. It is not being presented as a verified filing portal.',
               'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
-              'A managed browser session is not being shared until its encrypted delivery is available.',
+              officialPortalUrl
+                ? 'A managed browser session is not being shared until its encrypted delivery is available.'
+                : 'No direct filing connector or verified portal handoff is currently connected for this destination.',
               'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
                 ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
                 : 'Review the information and documents requested by the official portal.')
