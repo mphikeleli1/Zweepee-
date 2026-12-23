@@ -28,7 +28,7 @@ const destinationFromTask = (task) => {
   const explicit = entityValue(task, ['destination', 'destination_id', 'service']);
   const key = explicit.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
   if (DESTINATIONS[key]) return DESTINATIONS[key];
-  return DESTINATIONS[task?.intent] || null;
+  return DESTINATIONS[task?.intent] || (task?.intent === 'BUSINESS_REGISTRATION' ? DESTINATIONS.CIPC : null);
 };
 const destinationQuestion = {
   questionId: 'sa-service-destination',
@@ -105,7 +105,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
 
   return Object.freeze({
     capabilityId: 'services.sa_administration',
-    supportedIntents: Object.freeze(['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS']),
+    supportedIntents: Object.freeze(['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
