@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCandidateCvReviewButtonAdapter } from '../src/core/transport/candidateCvReviewButtonAdapter.js';
 
-function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'.repeat(64), approvalHash=taskHash, currentProfileUpdatedAt=1 } = {}) {
+function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'.repeat(64), approvalHash=taskHash, currentProfileUpdatedAt=1, currentProfilePhone=actorId } = {}) {
   const approvalId='cv-test-approval-1234567890';
   const task={
     schemaVersion:1,taskId:'task-cv-1',actorId,status:'PREPARED',version:4,
@@ -37,7 +37,7 @@ function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'
       approvals.set(id,structuredClone(next));return true;
     }
   };
-  const db={prepare(){return {bind(){return this;},async first(){return {updated_at:currentProfileUpdatedAt};}};}};
+  const db={prepare(){return {bind(){return this;},async first(){return {updated_at:currentProfileUpdatedAt,phone_number:currentProfilePhone};}};}};
   const adapter=createCandidateCvReviewButtonAdapter({db,approvalStore,taskStore});
   const input={actorId,envelope:{
     provider:'GREEN_API',eventId:'wamid-cv-review-1',actorId,
@@ -89,5 +89,13 @@ test('candidate CV approval rejects a profile revision that superseded the deliv
   const result=await h.adapter.handle(h.input);
   assert.equal(result.ok,false);
   assert.equal(result.code,'CANDIDATE_CV_VERSION_SUPERSEDED');
+  assert.equal(h.approvals.get(h.approval.approvalId).status,'PENDING');
+});
+
+test('candidate CV approval rejects a candidate profile not linked to the authenticated WhatsApp phone',async()=>{
+  const h=harness({currentProfilePhone:'27821111111'});
+  const result=await h.adapter.handle(h.input);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'CANDIDATE_CV_CANDIDATE_BINDING_MISMATCH');
   assert.equal(h.approvals.get(h.approval.approvalId).status,'PENDING');
 });
