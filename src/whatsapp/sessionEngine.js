@@ -25,7 +25,7 @@ import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
-import { CoreJobSeekerOnboardingCoordinator, getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../core/adapters/jobSeekerOnboardingCoordinator.js';
+import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../core/adapters/jobSeekerOnboardingCoordinator.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
@@ -110,7 +110,7 @@ import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}, coreExecutionRuntime = null, employmentCoordinator = null) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}, coreExecutionRuntime = null, employmentCoordinator = null, jobSeekerOnboardingCoordinator = null) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
@@ -146,7 +146,11 @@ export class WhatsAppSessionEngine {
     };
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
-    this.jobOnboardingEngine = new CoreJobSeekerOnboardingCoordinator(kvUsers);
+    this.jobOnboardingEngine = jobSeekerOnboardingCoordinator || {
+      getOnboardingState: async () => ({ step:'CORE_UNAVAILABLE',data:{} }),
+      saveOnboardingState: async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE' }),
+      handleJobSeekerMessage: async () => ({ success:false,text:'Employment services are temporarily unavailable. Your saved information has not been changed.' })
+    };
     this.employmentCoordinator = employmentCoordinator;
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
