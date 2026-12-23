@@ -58,7 +58,7 @@ import { createUniversalMerchantPaymentCoordinator } from './commerce/universalM
 import { createUniversalMerchantRefundCoordinator } from './commerce/universalMerchantRefundCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
-import { settleVerifiedFoodOrder } from '../commerce/foodPaymentSettlement.js';
+import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { createD1EducationStore } from '../education/d1EducationStore.js';
 import { validateProfessionalProfile, resolveProfessionalContext, buildProfessionalTaskContext, proposeProfessionalAdaptation } from './profession/professionalContext.js';
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
