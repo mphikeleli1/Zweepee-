@@ -34,6 +34,7 @@ export function createWorkerCoreBridge({
   merchantPaymentAdapter = null,
   merchantOrderAdapter = null,
   merchantCourierAdapter = null,
+  authorizeMerchantRefundReview = null,
   verifyProfessionalVaultConsent = null,
   verifyProfessionalVaultActionApproval = null
 } = {}) {
@@ -133,6 +134,7 @@ export function createWorkerCoreBridge({
     merchantPaymentAdapter: resolvedMerchantPaymentAdapter,
     merchantOrderAdapter,
     merchantCourierAdapter,
+    authorizeMerchantRefundReview,
     professionalClientIntakeTokenStore,
     professionalClientWhatsAppIdentityStore,
     queueTradesNotification,
@@ -1129,6 +1131,25 @@ export function createWorkerCoreBridge({
     deliverPendingResponses(actorId, options) {
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
+    },
+    async requestUniversalMerchantRefund({ orderId, idempotencyKey, amountCents, reason, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      return runtime.requestUniversalMerchantRefund({
+        actorId: identity.actorId, orderId, idempotencyKey, amountCents, reason
+      }, now);
+    },
+    async approveAndSubmitUniversalMerchantRefund({ refundId, approvedBy, reviewedBy, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      return runtime.approveAndSubmitUniversalMerchantRefund({
+        actorId: identity.actorId, refundId, approvedBy, reviewedBy
+      }, now);
+    },
+    async reconcileUniversalMerchantRefund({ refundReference, provider = 'PAYSTACK', eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const identity = await resolveActor({ provider: provider === 'PAYSTACK' ? 'GREEN_API' : provider, eventId, workerClaimToken, senderAddress, now });
+      if (!identity?.ok) return identity;
+      return runtime.reconcileUniversalMerchantRefund({ provider: 'PAYSTACK', refundReference }, now);
     },
     async listMarketplaceEnquiries({ provider, eventId, workerClaimToken, senderAddress, limit = 30, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
