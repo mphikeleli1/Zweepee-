@@ -34,7 +34,7 @@ function createRuntime(env) {
       const proposal=await gateway({event,task});
       const updated=await tasks.applyInterpretation({taskId:task.id,actorId:event.actorId,
         expectedVersion:task.stateVersion,proposal});
-      const reply=updated.pendingQuestion??"I understand what you need. I’ll check the requirements before anything is submitted or changed.";
+      const reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
       await whatsapp.sendText({recipient:event.from,text:reply});
       return updated;
     },
