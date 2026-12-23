@@ -11,8 +11,14 @@ export function createUniversalExecutionRuntime(env) {
   if (!env?.DB?.prepare) return { registry: new ConnectorRegistry(), service: null, googleOAuth: null };
   const registry = new ConnectorRegistry();
   let googleOAuth = null;
-  for (const [provider, adapter] of Object.entries(createSubmissionPartnerAdapters(env))) {
-    registry.register({ provider: provider || SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER, domains: ['applications', 'forms'], adapter });
+  const partnerAdapters = createSubmissionPartnerAdapters(env);
+  const governmentSubmissionPartner = partnerAdapters[SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER];
+  if (governmentSubmissionPartner) {
+    registry.register({
+      provider: SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER,
+      domains: ['applications', 'forms'],
+      adapter: governmentSubmissionPartner
+    });
   }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY && env.EXECUTION_DATA_ENCRYPTION_KEY) {
