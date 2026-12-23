@@ -82,3 +82,37 @@ test('preserves retryable modality outcomes in the durable recovery ledger', asy
   assert.equal(result.retrySafe, true);
   assert.equal(store.rows.get('GREEN_API:event-1').status, 'RECOVERY_REQUIRED');
 });
+
+test('passes trusted Worker adapter context to document handlers and recovery without putting it in the envelope', async () => {
+  const store = eventStore();
+  const trustedResolver = async ({ mediaRef }) => ({ ok: true, bytes: new Uint8Array([1, 2, 3]), mediaRef });
+  const seen = [];
+  const documentEnvelope = {
+    ...envelope,
+    eventId: 'document-event-1',
+    content: { type: 'DOCUMENT', mediaRef: 'opaque:provider:media-1', mimeType: 'application/pdf', fileName: 'bid.pdf' }
+  };
+  const adapters = {
+    DOCUMENT: {
+      async handle(input) {
+        seen.push(input.resolveDocumentMedia);
+        const resolved = await input.resolveDocumentMedia({ mediaRef: input.envelope.content.mediaRef });
+        assert.equal(resolved.ok, true);
+        return { ok: true, outcome: 'DOCUMENT_CONTEXT_RECEIVED' };
+      },
+      async reconcile(input) {
+        seen.push(input.resolveDocumentMedia);
+        return { ok: true, outcome: 'DOCUMENT_RECOVERED' };
+      }
+    }
+  };
+  const result = await coordinateTypedInboundEvent({
+    envelope: documentEnvelope,
+    eventStore: store,
+    modalityAdapters: adapters,
+    adapterContext: { resolveDocumentMedia: trustedResolver }
+  });
+  assert.equal(result.outcome, 'DOCUMENT_CONTEXT_RECEIVED');
+  assert.equal(seen[0], trustedResolver);
+  assert.equal(Object.hasOwn(documentEnvelope, 'resolveDocumentMedia'), false);
+});
