@@ -23,8 +23,6 @@ import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
-import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
-import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../core/adapters/jobSeekerOnboardingCoordinator.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
@@ -144,8 +142,6 @@ export class WhatsAppSessionEngine {
       beginPortalHandoff: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
       recordUserReportedSubmission: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' })
     };
-    this.employmentEngine = new EmploymentReadinessEngine();
-    this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = jobSeekerOnboardingCoordinator || {
       getOnboardingState: async () => ({ step:'CORE_UNAVAILABLE',data:{} }),
       saveOnboardingState: async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE' }),
