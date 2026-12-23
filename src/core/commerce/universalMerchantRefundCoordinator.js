@@ -13,7 +13,8 @@ export function createUniversalMerchantRefundCoordinator({
   orderStore, paymentAdapter, authorizeRefundReview = null, assertWriteOwnership = null
 } = {}) {
   if (!orderStore || typeof orderStore.createRefundRequest !== 'function' ||
-      typeof orderStore.approveRefund !== 'function' ||
+      typeof orderStore.getRefundById !== 'function' ||
+      typeof orderStore.recordRefundReviewApproval !== 'function' ||
       typeof orderStore.claimRefundSubmission !== 'function' ||
       typeof orderStore.getRefundByReference !== 'function' ||
       typeof orderStore.recordRefundProviderResult !== 'function' ||
@@ -40,13 +41,9 @@ export function createUniversalMerchantRefundCoordinator({
       refundReference: identity.refundReference, amountCents, currency: 'ZAR', replay: result.replay === true };
   }
 
-  async function approveAndSubmitRefund({ actorId, refundId, approvedBy, reviewedBy } = {}, now = Date.now()) {
-    if (!validId(actorId) || !validId(refundId) ||
-        typeof approvedBy !== 'string' || !approvedBy.trim() ||
-        typeof reviewedBy !== 'string' || !reviewedBy.trim() ||
-        approvedBy.trim().toLowerCase() === reviewedBy.trim().toLowerCase() ||
-        approvedBy.trim().toLowerCase() === actorId.trim().toLowerCase() ||
-        reviewedBy.trim().toLowerCase() === actorId.trim().toLowerCase()) {
+  async function approveAndSubmitRefund({ refundId, reviewerId, role } = {}, now = Date.now()) {
+    if (!validId(refundId) || !validId(reviewerId) ||
+        !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(role)) {
       return fail('MERCHANT_REFUND_APPROVAL_INVALID');
     }
     if (!paymentAdapter || typeof paymentAdapter.createRefund !== 'function' ||
@@ -56,17 +53,26 @@ export function createUniversalMerchantRefundCoordinator({
     if (typeof authorizeRefundReview !== 'function') {
       return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_NOT_CONFIGURED', { sideEffects: false });
     }
+    const requested = await orderStore.getRefundById(refundId);
+    if (!requested.ok) return requested;
+    if (requested.refund.actor_id === reviewerId) return fail('MERCHANT_REFUND_REQUESTER_CANNOT_APPROVE');
     try {
-      const approved = await authorizeRefundReview({ actorId, refundId, reviewerId: approvedBy, role: 'MERCHANT_REFUND_APPROVER' });
-      const reviewed = await authorizeRefundReview({ actorId, refundId, reviewerId: reviewedBy, role: 'INDEPENDENT_REFUND_REVIEWER' });
-      if (approved !== true || reviewed !== true) return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_REJECTED', { sideEffects: false });
+      const authorized = await authorizeRefundReview({
+        actorId: requested.refund.actor_id, refundId, reviewerId, role
+      });
+      if (authorized !== true) return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_REJECTED', { sideEffects: false });
     } catch { return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_UNAVAILABLE', { sideEffects: false }); }
 
     try { await assertWriteOwnership?.(); }
     catch { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { sideEffects: false }); }
-    const approval = await orderStore.approveRefund({ refundId, actorId, approvedBy, reviewedBy }, now);
+    const approval = await orderStore.recordRefundReviewApproval({ refundId, reviewerId, role }, now);
     if (!approval.ok) return approval;
-    const claim = await orderStore.claimRefundSubmission({ refundId, actorId }, now);
+    if (approval.refund.status !== 'AWAITING_REVIEW') {
+      return { ok: true, outcome: 'MERCHANT_REFUND_REVIEW_RECORDED',
+        refundId, nextApprovalRole: role === 'MERCHANT_REFUND_APPROVER'
+          ? 'INDEPENDENT_REFUND_REVIEWER' : 'MERCHANT_REFUND_APPROVER' };
+    }
+    const claim = await orderStore.claimRefundSubmission({ refundId }, now);
     if (!claim.ok) return claim;
     const refund = claim.refund;
     if (refund.provider !== paymentAdapter.providerId) {
