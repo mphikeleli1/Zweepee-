@@ -5,7 +5,8 @@ import { interruptJourney } from '../src/core/journeys/journeyManager.js';
 import { dispatchPlannedTasks } from '../src/core/orchestration/inboundCoordinator.js';
 
 const profile = {
-  candidateId: 'candidate-1', fullName: 'Thabo Example', phone: '+27123456789',
+  candidateId: 'candidate-1', identityId: 'identity-1', profileUpdatedAt: 1,
+  fullName: 'Thabo Example', phone: '+27123456789',
   email: 'thabo@example.com', targetRole: 'Store Manager',
   skills: ['stock control'], experience: [{ title: 'Store Manager', description: 'Managed stock control.' }],
   education: [{ qualification: 'Matric' }]
