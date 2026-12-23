@@ -158,7 +158,7 @@ test('Core owns universal operational reconciliation and requires an audit row i
   const batches = [];
   const db = {
     prepare(sql) {
-      return { bind(...args) { return { sql, args }; };
+      return { bind(...args) { return { sql, args }; } };
     },
     async batch(statements) {
       batches.push(statements);
@@ -181,7 +181,7 @@ test('Core owns universal operational reconciliation and requires an audit row i
 
 test('Core rejects universal reconciliation when its audit insert did not occur', async () => {
   const db = {
-    prepare(sql) { return { bind(...args) { return { sql, args }; }; }; },
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; }; },
     async batch() { return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }]; }
   };
   const store = new D1ExecutionStore(db, 'test-execution-encryption-secret-more-than-32-chars');
