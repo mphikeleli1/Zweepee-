@@ -286,3 +286,9 @@ Remaining cutover gates:
 - A prior inspection incorrectly described an SQL guard expression as an orphaned SQL fragment and claimed it had been removed. That claim was not substantiated. The current source has one exported `createEmploymentTaskAdapter` implementation; the unsupported fragment check has been removed from the architecture audit.
 - No runtime or load defect is claimed from that earlier inspection. The employment adapter's verified-phone ownership, sender-fenced correction writes, CV content hashing and application-pack delegation remain the intended boundaries. Tests and the architecture audit have not been run.
 - Standalone CV approval remains limited to the candidate's exact draft. Employer use follows the separate vacancy-specific CV approval, complete application-pack review, and exact application approval stages; submission status remains distinct from approval/queueing.
+
+
+### Clean employment ownership activation now blocks every nonterminal application
+- The clean-account LEGACY-to-CORE activation check previously blocked only a narrow set of pending application statuses. It could miss an already approved `QUEUED` application, a `SUBMITTING` handoff, an `SUBMISSION_UNCERTAIN` provider outcome, or a candidate-action-required application state. That could transfer routing ownership while legacy application work still needed recovery.
+- The activation query now treats every application row as blocking unless its status is one of the explicit terminal states `SUBMITTED`, `DECLINED`, `EXPIRED`, or `CANCELLED`. Unknown, null, queued, submitting, failed, and uncertain states therefore fail closed and retain LEGACY ownership for reconciliation.
+- The static architecture audit now checks for this terminal-state allowlist. The audit and tests have not been run; this is source-level protection only.
