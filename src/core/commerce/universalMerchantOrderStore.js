@@ -105,7 +105,7 @@ export function createUniversalMerchantOrderStore(db) {
       if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
           !transitions[fromStatus]?.has(toStatus)) return fail('MERCHANT_ORDER_TRANSITION_INVALID');
       const allowed = new Set(['approval_id','approval_payload_hash','payment_provider','payment_reference',
-        'payment_status','merchant_order_reference','merchant_status','courier_booking_id',
+        'payment_status','payment_transaction_id','merchant_order_reference','merchant_status','courier_booking_id',
         'courier_tracking_url','delivery_status']);
       const entries = Object.entries(patch);
       if (entries.some(([key]) => !allowed.has(key))) return fail('MERCHANT_ORDER_PATCH_REJECTED');
