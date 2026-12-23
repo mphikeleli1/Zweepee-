@@ -18,7 +18,7 @@ const candidate = {
   profile: {
     email: 'candidate@example.com',
     applicationCvDocuments: {
-      'MR-CREDENTIAL-123': { objectKey: 'approved/credential-cv.pdf', approved: true, classification: 'CV' }
+      'MR-CREDENTIAL-123': { objectKey: 'approved/credential-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
     }
   }
 };
