@@ -940,20 +940,27 @@ export function createWorkerCoreBridge({
             ...(handoffMode === 'MANAGED_APPLICANT_LIVE_VIEW' ? { sensitive: true } : {})
           }, typeof input.now === 'function' ? input.now() : Date.now());
           if (!queued?.ok) {
+            let cleanupPending = false;
             if (liveSessionRecordId) {
               const owned = await governmentPortalSessionStore.getOwned({
                 actorId: identity.actorId, taskId: saPreparation.task.taskId,
                 sessionRecordId: liveSessionRecordId
               });
-              if (owned?.ok) try { await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId); } catch {}
-              await governmentPortalSessionStore.revoke({
-                actorId: identity.actorId, taskId: saPreparation.task.taskId,
-                sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
-              });
+              if (owned?.ok && typeof governmentPortalBrowser.browser?.closeSession === 'function') {
+                try {
+                  const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
+                  if (closed?.success === true || closed?.ok === true) {
+                    await governmentPortalSessionStore.revoke({
+                      actorId: identity.actorId, taskId: saPreparation.task.taskId,
+                      sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
+                    });
+                  } else cleanupPending = true;
+                } catch { cleanupPending = true; }
+              } else cleanupPending = true;
             }
             return { ...result, governmentPortalHandoff: {
             ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
-            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+            cleanupPending, preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
           } };
           }
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
