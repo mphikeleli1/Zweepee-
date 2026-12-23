@@ -95,3 +95,41 @@ test('encrypted journey lists fail closed instead of silently hiding unreadable 
     /CORE_JOURNEY_PERSISTENCE_RECORD_UNREADABLE/
   );
 });
+
+
+test('WorkLife journey records are encrypted before D1 insert', async () => {
+  const { createCoreRecordKeyRing, decryptCoreRecord } = await import('../src/core/persistence/recordEncryption.js');
+  const keyRing = createCoreRecordKeyRing({ activeKeyVersion: 'v1', keys: { v1: 'journey-secret-'.padEnd(40, 'x') } });
+  const sensitive = 'confidential salary and disciplinary details';
+  let values;
+  const db = {
+    prepare(sql) {
+      return { bind(...bound) {
+        values = bound;
+        return { async run() { return { meta: { changes: 1 } }; } };
+      } };
+    }
+  };
+  const journey = record({
+    journeyId: 'worklife-j-1', capability: 'employment.worklife',
+    data: { adapter: 'core.worklife-intake.v1', answers: { details: sensitive } },
+    confirmedAnswers: [{ key: 'details', value: sensitive }]
+  });
+  assert.equal(await createD1JourneyStore(db, { keyRing }).insert(journey), true);
+  const envelope = JSON.parse(values[5]);
+  assert.equal(JSON.stringify(envelope).includes(sensitive), false);
+  assert.equal(values[6].startsWith('mrai-core-record:v2:v1:'), true);
+  assert.equal(values[6].includes(sensitive), false);
+  const opened = await decryptCoreRecord(values[6], {
+    table: 'core_v2_journeys', actorId: journey.actorId,
+    recordId: journey.journeyId, schemaVersion: journey.schemaVersion
+  }, keyRing);
+  assert.equal(opened.record.data.answers.details, sensitive);
+});
+
+test('WorkLife journey creation is refused when the encryption key ring is absent', async () => {
+  const db = fakeDb({ changes: 1 });
+  assert.equal(await createD1JourneyStore(db).insert(record({
+    capability: 'employment.worklife'
+  })), false);
+});

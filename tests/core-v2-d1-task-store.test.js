@@ -189,3 +189,46 @@ test('encrypted task lists fail closed instead of silently hiding unreadable row
     /CORE_TASK_PERSISTENCE_RECORD_UNREADABLE/
   );
 });
+
+
+test('WorkLife task records are encrypted before D1 insert and can be reopened', async () => {
+  const { createCoreRecordKeyRing, decryptCoreRecord } = await import('../src/core/persistence/recordEncryption.js');
+  const keyRing = createCoreRecordKeyRing({ activeKeyVersion: 'v1', keys: { v1: 'task-secret-'.padEnd(40, 'x') } });
+  const sensitive = 'confidential grievance narrative';
+  let insertValues;
+  const db = {
+    prepare(sql) {
+      return { bind(...values) {
+        if (sql.startsWith('SELECT')) return { async first() { return null; } };
+        return { values, async run() { return { meta: { changes: 1 } }; } };
+      } };
+    },
+    async batch(statements) {
+      insertValues = statements[0].values;
+      return [{ meta: { changes: 1 } }];
+    }
+  };
+  const workTask = {
+    ...task, taskId: 'worklife-task-1', capabilityId: 'employment.worklife',
+    intent: 'WORKPLACE_GRIEVANCE', confirmedInputs: [{ key: 'details', value: sensitive }],
+    preparedActionRef: { kind: 'WORKLIFE_PREPARATION', answers: { details: sensitive } }
+  };
+  assert.equal(await createD1TaskStore(db, { keyRing }).createBatch([workTask]), true);
+  const envelope = JSON.parse(insertValues[13]);
+  assert.equal(JSON.stringify(envelope).includes(sensitive), false);
+  assert.equal(insertValues[14].startsWith('mrai-core-record:v2:v1:'), true);
+  assert.equal(insertValues[14].includes(sensitive), false);
+  const opened = await decryptCoreRecord(insertValues[14], {
+    table: 'core_v2_tasks', actorId: workTask.actorId,
+    recordId: workTask.taskId, schemaVersion: workTask.schemaVersion
+  }, keyRing);
+  assert.equal(opened.record.confirmedInputs[0].value, sensitive);
+});
+
+test('WorkLife task creation is refused when the encryption key ring is absent', async () => {
+  const db = fakeDb();
+  assert.equal(await createD1TaskStore(db).createBatch([{
+    ...task, capabilityId: 'employment.worklife', intent: 'WORKPLACE_GRIEVANCE'
+  }]), false);
+  assert.equal(db.calls.some((call) => call.batch), false);
+});
