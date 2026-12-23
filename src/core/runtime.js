@@ -1671,6 +1671,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     withdrawMarketplaceListing(input = {}) {
       return marketplaceStore.withdrawListing(input, input.now ?? Date.now());
     },
+    setMarketplaceListingStatus(input = {}) {
+      if (previewOnly) return {ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'};
+      if (assertWriteOwnership) {
+        try { assertWriteOwnership(); }
+        catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+      }
+      return marketplaceStore.setPublishedListingStatus(input, input.now ?? Date.now());
+    },
     createMarketplaceEnquiry(input = {}) {
       return marketplaceStore.createEnquiry(input, input.now ?? Date.now());
     },
