@@ -50,7 +50,7 @@ export function createPaystackUniversalMerchantPaymentAdapter({
   return Object.freeze({
     providerId: 'PAYSTACK',
 
-    async lookupSession({ idempotencyKey, reference, orderId, amountCents, currency }) {
+    async lookupSession({ idempotencyKey, reference, orderId, actorId, amountCents, currency }) {
       const stable = reference || await stableReference(idempotencyKey);
       if (!validReference(stable)) return { found: false, definitive: false };
       let response;
@@ -73,7 +73,8 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       }
       if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) ||
           Number(data.amount) !== amountCents || String(data.currency || '').toUpperCase() !== currency ||
-          String(metadata.order_id || '') !== orderId) {
+          String(metadata.order_id || '') !== orderId ||
+          String(metadata.actor_id || '') !== actorId) {
         throw new Error('PAYSTACK_EXISTING_TRANSACTION_BINDING_MISMATCH');
       }
       // Paystack's verification response does not guarantee the original hosted
