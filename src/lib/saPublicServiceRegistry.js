@@ -57,7 +57,7 @@ export function resolveSaPublicServiceDestination(value) {
   return canonical && getHeavyweightGuide(canonical) ? canonical : null;
 }
 
-export function getSaPublicServiceExecutionPolicy(destination) {\n  const canonical = resolveSaPublicServiceDestination(destination);\n  return canonical ? (EXECUTION_POLICIES[canonical] || null) : null;\n}\n\nexport function getSaPublicServiceGuide(destination) {
+export function getSaPublicServiceExecutionPolicy(destination) {\n  const canonical = resolveSaPublicServiceDestination(destination);\n  if (!canonical) return null;\n  const policy = EXECUTION_POLICIES[canonical] || {};\n  return Object.freeze({\n    ...policy,\n    directProvider: 'sa-government-direct-' + canonical.toLowerCase().replace(/_/g, '-')\n  });\n}\n\nexport function getSaPublicServiceGuide(destination) {
   const canonical = resolveSaPublicServiceDestination(destination);
   return canonical ? getHeavyweightGuide(canonical) : null;
 }
