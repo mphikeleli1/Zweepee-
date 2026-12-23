@@ -1,15 +1,6 @@
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
 import { legacyWhatsAppJourneyIdentity } from './legacyWhatsAppJourneyIdentity.js';
 
-const hash = (value) => {
-  let result = 2166136261;
-  for (const char of String(value || '')) {
-    result ^= char.codePointAt(0);
-    result = Math.imul(result, 16777619);
-  }
-  return result >>> 0;
-};
-
 function answerSchemaFor(contract) {
   const type = contract?.type;
   const values = Array.isArray(contract?.values) ? contract.values.map(String) : [];
