@@ -224,3 +224,10 @@ Remaining cutover gates:
 - Core computes a SHA-256 fingerprint of the exact generated CV text and persists it with the prepared candidate-CV task reference.
 - The Worker WhatsApp delivery adapter requires that fingerprint, records it with the delivery state, and refuses to replay a completed or uncertain delivery if the same actor/task is later presented with different CV content. This prevents a delivery receipt for an older file from being attached to a newer CV draft after a partial task-state failure.
 - The content hash is a consistency binding, not candidate approval. The candidate must still review and explicitly approve the exact draft before it is used, shared or submitted. Runtime delivery and review behaviour remain untested.
+
+
+### Food payment webhook acknowledgement boundary
+- A failed authoritative Core settlement is no longer converted into a successful webhook outcome merely because a secondary reconciliation note could be written.
+- Failed split-ledger writes, paid-order compare-and-set conflicts, and other settlement failures remain failed webhook processing outcomes so the provider can retry against the transaction-ID-idempotent settlement path.
+- Only a successful settlement result or a separately persisted unmatched/mismatch reconciliation result is acknowledged as handled.
+- Added a regression test for a split-ledger write failure; it has not been run. This is source-level correction only, not runtime verification.
