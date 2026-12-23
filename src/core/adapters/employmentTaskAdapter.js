@@ -13,7 +13,7 @@ import {
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { getJourney } from '../journeys/journeyManager.js';
 import { createApplicationPackJourneyAdapter } from './applicationPackJourney.js';
-import { createApproval } from '../policy/approvalManager.js';
+import { createApproval, revokeApproval } from '../policy/approvalManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -96,6 +96,11 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       if (!existingTask.ok) return existingTask;
       if (existingTask.task.status === 'PREPARED') {
         const preparedRef = existingTask.task.preparedActionRef;
+        if (preparedRef?.kind === 'CANDIDATE_CV_DRAFT' &&
+            preparedRef.approvalStatus === 'PENDING_CANDIDATE_REVIEW' &&
+            Number.isSafeInteger(preparedRef.approvalExpiresAt) && preparedRef.approvalExpiresAt <= now) {
+          return fail('CANDIDATE_CV_REVIEW_EXPIRED',{retrySafe:false});
+        }
         if (preparedRef?.kind === 'CANDIDATE_CV_DRAFT' &&
             preparedRef.approvalStatus === 'PENDING_CANDIDATE_REVIEW' &&
             typeof deliverCandidateCvReviewButton === 'function') {
@@ -200,7 +205,10 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
           approvalExpiresAt,
           approvalStatus:'PENDING_CANDIDATE_REVIEW'
         });
-        if (!saved.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        if (!saved.ok) {
+          await revokeApproval(approvalStore,{actorId,approvalId},now);
+          return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        }
         let reviewDelivery;
         try {
           reviewDelivery = await deliverCandidateCvReviewButton({
