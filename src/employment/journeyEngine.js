@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
 /**
  * Deterministic employment execution pipeline.
  *
@@ -87,6 +88,9 @@ export class EmploymentJourneyEngine {
     this.db = db;
     this.employerOutreachAdapter = adapters.employerOutreach || null;
     this.applicationAdapter = adapters.application || null;
+    if (this.applicationAdapter && !hasProviderAdapterContract(this.applicationAdapter, ['submitApplication'], { requireProviderId: false })) {
+      throw new TypeError('Employment application provider must satisfy the shared Core adapter contract');
+    }
     this.selfAwareness = adapters.selfAwareness || new AgentSelfAwareness(db);
     this.aiEnv = adapters.aiEnv || null;
   }
