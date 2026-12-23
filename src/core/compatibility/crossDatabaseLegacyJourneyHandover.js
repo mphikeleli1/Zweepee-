@@ -250,14 +250,13 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
         guard(guardedWorkerDb),
         guardedWorkerDb.prepare(`UPDATE whatsapp_inbound_events
           SET core_actor_id=?,core_message_hash=?,core_updated_at=?
-          WHERE provider=? AND message_id=? AND status='PROCESSING'
-            AND processing_token=? AND identity_verified=1 AND actor_id IN (?,?,?)
+          WHERE provider=? AND message_id=? AND identity_verified=1 AND actor_id IN (?,?,?)
             AND (core_actor_id IS NULL OR core_actor_id=?)
             AND (core_message_hash IS NULL OR core_message_hash=?)
             AND EXISTS (SELECT 1 FROM mrai_journey_state
               WHERE phone_number=? AND journey_owner='CORE' AND updated_at=? AND state_json=?)`)
           .bind(intent.actor_id,intent.message_hash,now,intent.provider,intent.message_id,
-            intent.processing_token,...accepted,intent.actor_id,intent.message_hash,
+            ...accepted,intent.actor_id,intent.message_hash,
             intent.phone_number,intent.source_version,intent.source_payload),
         guard(guardedWorkerDb),
         guardedWorkerDb.prepare(`UPDATE core_v2_legacy_handover_intents SET status='COMPLETED',updated_at=?
