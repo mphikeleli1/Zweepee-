@@ -107,3 +107,19 @@ test('exact provider transaction replay on an already-paid order is delegated id
   assert.equal(result.ok,true);
   assert.equal(h.calls.settlement.length,1);
 });
+
+
+test('failed authoritative settlement remains retryable and is not acknowledged as reconciled', async () => {
+  const h = harness({
+    order_id:'order-123', payment_reference:paymentData.reference,
+    customer_total_cents:1000, payment_status:'PENDING', status:'PAYMENT_PENDING'
+  }, { settlement:{ ok:false, reason:'CORE_FOOD_PAYMENT_SPLIT_LEDGER_WRITE_FAILED' } });
+  const result = await processLegacyFoodPaymentWebhook({
+    ...h, env:{core:true}, paymentData, eventId:'event-123'
+  });
+  assert.equal(result.ok,false);
+  assert.equal(result.reason,'CORE_FOOD_PAYMENT_SPLIT_LEDGER_WRITE_FAILED');
+  assert.equal(result.fulfillmentStarted,false);
+  assert.equal(h.calls.settlement.length,1);
+  assert.equal(h.calls.reconciliation.length,0);
+});
