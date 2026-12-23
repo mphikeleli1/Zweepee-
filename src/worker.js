@@ -4418,35 +4418,51 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
                   throw new Error('CORE_FOOD_NOTIFICATION_OUTBOX_NOT_CONFIGURED');
                 }
-                const foodRuntime = createCoreV2Runtime({env});
-                const foodActorLinks = createD1WhatsAppActorLinkStore(env.DB);
-                const identity = await foodActorLinks.resolveActorForVerifiedSender({
-                  provider:'GREEN_API',senderAddress:o.to,now:Date.now()
-                });
-                if (!identity?.ok || !foodRuntime.responseOutbox?.enqueue) {
-                  throw new Error('FOOD_NOTIFICATION_RECIPIENT_NOT_VERIFIED');
-                }
-                const recipient = await foodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
-                const phone = recipient?.address?.replace(/@c\.us$/,'');
-                const expectedPhone = String(o.to || '').replace(/@c\.us$/,'').replace(/^\\+/,'');
-                if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
-                    recipient.provider !== 'GREEN_API' || typeof phone !== 'string' ||
-                    !/^\d{7,15}$/.test(phone) || phone !== expectedPhone) {
-                  throw new Error('FOOD_NOTIFICATION_RECIPIENT_IDENTITY_MISMATCH');
-                }
                 const orderId = String(o.foodOrderId);
                 const executionId = 'core-food-notice:'+orderId+':restaurant-order-request';
-                const queued = await foodRuntime.responseOutbox.enqueue({
-                  actorId:identity.actorId,provider:'GREEN_API',
-                  inboundEventId:executionId,taskId:'food-notice-task:'+orderId,
-                  executionId,recipient:phone,responseText:String(o.text || '').slice(0,4000)
-                },Date.now());
-                if (!queued?.ok) throw new Error(queued?.code || 'FOOD_NOTIFICATION_CORE_QUEUE_FAILED');
-                await env.DB.prepare(`UPDATE restaurant_orders
-                  SET core_notification_queued_at=COALESCE(core_notification_queued_at,?),
-                      core_notification_outbox_id=COALESCE(core_notification_outbox_id,?)
-                  WHERE order_id=?`)
-                  .bind(Date.now(),queued.outboxId,orderId).run();
+                const noticeClaimKey = 'food_outbound_notice_'+orderId+'_restaurant-order-request';
+                const noticeLease = new IdempotencyManager(env.DB,env.SESSIONS_KV);
+                const noticeClaim = await noticeLease.checkAndLock(noticeClaimKey);
+                if (noticeClaim.isDuplicate) {
+                  note = 'This restaurant notice is already queued or being processed. I will not create a duplicate.';
+                  try { await transportAdapter.sendMessage(sender,{text:note}); } catch (_) {}
+                  continue;
+                }
+                const assertNoticeOwnership = () => noticeLease.assertOwned(noticeClaimKey);
+                try {
+                  const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertNoticeOwnership);
+                  const foodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertNoticeOwnership});
+                  const foodActorLinks = createD1WhatsAppActorLinkStore(guardedFoodDb);
+                  const identity = await foodActorLinks.resolveActorForVerifiedSender({
+                    provider:'GREEN_API',senderAddress:o.to,now:Date.now()
+                  });
+                  if (!identity?.ok || !foodRuntime.responseOutbox?.enqueue) {
+                    throw new Error('FOOD_NOTIFICATION_RECIPIENT_NOT_VERIFIED');
+                  }
+                  const recipient = await foodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
+                  const phone = recipient?.address?.replace(/@c\\.us$/,'');
+                  const expectedPhone = String(o.to || '').replace(/@c\\.us$/,'').replace(/^\\+/,'');
+                  if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
+                      recipient.provider !== 'GREEN_API' || typeof phone !== 'string' ||
+                      !/^\\d{7,15}$/.test(phone) || phone !== expectedPhone) {
+                    throw new Error('FOOD_NOTIFICATION_RECIPIENT_IDENTITY_MISMATCH');
+                  }
+                  await assertNoticeOwnership();
+                  const queued = await foodRuntime.responseOutbox.enqueue({
+                    actorId:identity.actorId,provider:'GREEN_API',
+                    inboundEventId:executionId,taskId:'food-notice-task:'+orderId,
+                    executionId,recipient:phone,responseText:String(o.text || '').slice(0,4000)
+                  },Date.now());
+                  if (!queued?.ok) throw new Error(queued?.code || 'FOOD_NOTIFICATION_CORE_QUEUE_FAILED');
+                  const recorded = await foodRuntime.recordLegacyFoodNotificationQueued({
+                    orderId,outboxId:String(queued.outboxId),now:Date.now()
+                  });
+                  if (!recorded?.ok) throw new Error(recorded?.code || 'FOOD_NOTIFICATION_CORE_RECORD_FAILED');
+                  await noticeLease.complete(noticeClaimKey,{orderId,executionId,outboxId:queued.outboxId});
+                } catch (error) {
+                  try { await noticeLease.abandon(noticeClaimKey); } catch (_) {}
+                  throw error;
+                }
                 note = 'The restaurant order notice has been safely queued through mrAI Core. Delivery status is tracked in the Core outbox.';
                 try { await transportAdapter.sendMessage(sender,{text:note}); } catch (_) {}
                 continue;
