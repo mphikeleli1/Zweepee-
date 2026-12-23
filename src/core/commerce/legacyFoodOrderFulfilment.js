@@ -49,7 +49,8 @@ export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurant
         fulfillmentStarted:false, reason:'ORDER_AMOUNT_OR_STATE_MISMATCH' };
     }
     const settlement = await runtime.settleLegacyFoodPayment({
-      env, restaurantOrders, order, paymentData,
+      env, restaurantOrders, order,
+      paymentData:{...paymentData,reference,transactionId,amountCents,currency:'ZAR'},
       source:'PAYSTACK_WEBHOOK', eventId:String(eventId)
     });
     if (!settlement?.ok) {
