@@ -160,7 +160,12 @@ export function createWorkerCoreBridge({
     executionService,
     capabilityAdapters,
     modalityAdapters,
-    modalityAdapterContext,
+    modalityAdapterContext: {
+      ...modalityAdapterContext,
+      authenticatedSenderPhone: senderPhoneNumber,
+      ...(typeof sendInteractiveApproval === 'function' ? { sendInteractiveApproval } : {}),
+      ...(typeof sendResponseMessage === 'function' ? { sendResponseMessage } : {})
+    },
     interpretInbound,
     assertWriteOwnership,
     inboundEventStore,
