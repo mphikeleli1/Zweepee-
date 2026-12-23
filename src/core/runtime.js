@@ -55,6 +55,7 @@ import { createD1MarketplaceStore } from './commerce/d1MarketplaceStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 import { createUniversalMerchantCollectionConfirmationAdapter } from './transport/universalMerchantCollectionConfirmationAdapter.js';
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
+import { createUniversalMerchantRefundCoordinator } from './commerce/universalMerchantRefundCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
 import { createD1EducationStore } from '../education/d1EducationStore.js';
@@ -72,7 +73,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, authorizeMerchantRefundReview = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -177,6 +178,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const universalMerchantOrders = createUniversalMerchantOrderStore(db);
   const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
+  });
+  const universalMerchantRefunds = createUniversalMerchantRefundCoordinator({
+    orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter,
+    authorizeRefundReview: authorizeMerchantRefundReview, assertWriteOwnership
   });
   const universalMerchantCheckout = createUniversalMerchantCheckoutCoordinator({
     orderStore: universalMerchantOrders, merchantAdapter: merchantOrderAdapter, assertWriteOwnership
@@ -1041,6 +1046,22 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     startUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantPayments.startOrRecover(input);
+    },
+    requestUniversalMerchantRefund(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantRefunds.requestRefund(input);
+    },
+    approveAndSubmitUniversalMerchantRefund(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantRefunds.approveAndSubmitRefund(input);
+    },
+    reconcileUniversalMerchantRefund(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantRefunds.reconcileRefund(input);
+    },
+    settleUniversalMerchantRefund(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantRefunds.settleVerifiedRefund(input);
     },
     async getUniversalMerchantCollectionConfirmationPrompt({ actorId, orderId } = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
