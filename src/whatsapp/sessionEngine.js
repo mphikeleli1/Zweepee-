@@ -15,8 +15,6 @@ import { erasePersonalAccount } from '../privacy/accountErasure.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
-import { A2ACommerceEngine } from '../trust/a2aCommerce.js';
-import { P2PCommerceEngine } from '../trust/p2pFeatures.js';
 import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
@@ -137,8 +135,6 @@ export class WhatsAppSessionEngine {
     this.disputeEngine = new DisputeResolutionEngine(db);
     this.antiAbuse = new AntiAbuseGuardEngine(db);
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
-    this.a2aEngine = new A2ACommerceEngine();
-    this.p2pEngine = new P2PCommerceEngine(db);
     this.agentFactory = new AgentFactory(db);
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
@@ -4180,9 +4176,16 @@ export class WhatsAppSessionEngine {
     const hasTaskIntent = (...intents) => groundedIntents.some(task => intents.includes(task.intent));
     const intentMode = hasTaskIntent('BUSINESS_HELP') ? INTENT_MODES.BUSINESS_AGENCY_REQUEST
       : hasTaskIntent('HEALTH_REFERRAL', 'LEGAL_HELP', 'INSURANCE') ? INTENT_MODES.SERVICE_REFERRAL
-      : hasTaskIntent('SELL_ITEM') ? INTENT_MODES.A2A_SELL
       : hasTaskIntent('CV_REQUEST', 'GOV_APPLICATION') ? INTENT_MODES.EMPLOYMENT_PACK
       : null;
+
+    // Marketplace has no legacy execution path. The Core adapter owns this
+    // capability; if Core did not accept the task, fail closed without side effects.
+    if (hasTaskIntent('SELL_ITEM', 'BUY_USED_ITEM')) {
+      return {
+        text: 'Marketplace requests are handled through Core only. Core has not accepted this request, so no listing, search, enquiry or transaction was started.'
+      };
+    }
 
     // Travel can only be selected by a grounded TRAVEL_BOOKING task.
     if (hasTaskIntent('TRAVEL_BOOKING')) {
@@ -4411,12 +4414,6 @@ export class WhatsAppSessionEngine {
           `───────────────\n\n` +
           `As your myAI™ Personal Agent, I do *not* provide direct medical, financial, or legal advice.\n\n` +
           `Instead, I can connect you directly with licensed, verified healthcare providers, registered financial advisors, or legal experts for a consultation!`
-      };
-    }
-
-    if (intentMode === INTENT_MODES.A2A_SELL) {
-      return {
-        text: 'I understand that you want to sell an item. The verified seller-listing workflow is not available yet, so I cannot publish or create a listing. Nothing has been created or shared.'
       };
     }
 
