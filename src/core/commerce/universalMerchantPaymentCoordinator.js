@@ -205,7 +205,11 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     let canonical;
     try { canonical = await paymentAdapter.lookupPayment({ reference }); }
     catch (_) { return fail('PAYMENT_SETTLEMENT_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
-    return recordCanonicalPayment(provider, reference, canonical, now);
+    const orderHint = canonical?.orderHint &&
+      typeof canonical.orderHint.actor_id === 'string' &&
+      typeof canonical.orderHint.order_id === 'string'
+      ? canonical.orderHint : null;
+    return recordCanonicalPayment(provider, reference, canonical, now, orderHint);
   }
 
   return Object.freeze({ startOrRecover, settleVerifiedPayment });
