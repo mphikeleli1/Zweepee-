@@ -136,7 +136,6 @@ export async function collectCore2ArchitectureAudit() {
 
   const executionAuthorities = [
     ['src/execution/index.js', /export class ExecutionService/],
-    ['src/lib/executionEngine.js', /export class AgentExecutionEngine/],
     ['src/employment/journeyEngine.js', /export class EmploymentJourneyEngine/],
     ['src/whatsapp/sessionEngine.js', /export class WhatsAppSessionEngine/]
   ].filter(([file, pattern]) => pattern.test(get(file))).map(([file]) => file);
@@ -173,6 +172,7 @@ export async function collectCore2ArchitectureAudit() {
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
     legacySessionCalls,
+    legacyExecutionEngineRetired: !contents.has('src/lib/executionEngine.js') && !worker.includes("from './lib/executionEngine.js'"),
     independentExecutionAuthorities: executionAuthorities,
     status: 'LEGACY_ORCHESTRATION_REMAINS',
     limitations: [
