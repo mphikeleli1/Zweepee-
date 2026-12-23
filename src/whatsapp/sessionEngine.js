@@ -142,7 +142,7 @@ export class WhatsAppSessionEngine {
       beginPortalHandoff: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
       recordUserReportedSubmission: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' })
     };
-    this.jobOnboardingEngine = jobSeekerOnboardingCoordinator || {
+    this.jobSeekerOnboarding = jobSeekerOnboardingCoordinator || {
       getOnboardingState: async () => ({ step:'CORE_UNAVAILABLE',data:{} }),
       saveOnboardingState: async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE' }),
       handleJobSeekerMessage: async () => ({ success:false,text:'Employment services are temporarily unavailable. Your saved information has not been changed.' })
@@ -3004,7 +3004,7 @@ export class WhatsAppSessionEngine {
     }
     if (!buttonPayload && hasExactGateIntent('CV_REQUEST') &&
         /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
-      const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const seekerState = await this.jobSeekerOnboarding.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
       }
@@ -3018,7 +3018,7 @@ export class WhatsAppSessionEngine {
     }
     if (!buttonPayload && hasGroundedJobSeekingTask &&
         /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
-      const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const seekerState = await this.jobSeekerOnboarding.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'Let’s finish your job-seeker profile first. Tell me what kind of work you want and I’ll start your profile.' };
@@ -3038,7 +3038,7 @@ export class WhatsAppSessionEngine {
       hasExactGateIntent('JOB_SEEKING', 'RESUME_SAVED_TASK') &&
       /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim());
     if (isJobOnboardingContinue && !session.flow && !session.parkedFlow) {
-      const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const seekerState = await this.jobSeekerOnboarding.getOnboardingState(waId);
       const interview = seekerState?.data?.workHistoryInterview;
       const hasParkedInterviewCheckpoint = !!seekerState?.data?.workHistoryInterviewPausedAt &&
         interview && typeof interview === 'object' && !Array.isArray(interview);
@@ -3050,7 +3050,7 @@ export class WhatsAppSessionEngine {
         seekerState.step = 'WORK_HISTORY_INTERVIEW';
         seekerState.isPaused = false;
         delete seekerState.data.workHistoryInterviewPausedAt;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, seekerState);
+        await this.jobSeekerOnboarding.saveOnboardingState(waId, seekerState);
         session.parkedJobOnboarding = false;
         session.jobOnboardingActive = true;
         await this.saveSession(waId, session);
@@ -3063,7 +3063,7 @@ export class WhatsAppSessionEngine {
         session.parkedJobOnboarding = false;
         session.jobOnboardingActive = true;
         await this.saveSession(waId, session);
-        const resumed = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, 'RESUME');
+        const resumed = await this.jobSeekerOnboarding.handleJobSeekerMessage(waId, 'RESUME');
         return { text: resumed.text };
       }
     }
@@ -3383,7 +3383,7 @@ export class WhatsAppSessionEngine {
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
-      const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const jstate = await this.jobSeekerOnboarding.getOnboardingState(waId);
       const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       if (!exitWords && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim()) &&
           jstate?.step === 'WORK_HISTORY_INTERVIEW' &&
@@ -3405,7 +3405,7 @@ export class WhatsAppSessionEngine {
         classifiedUnrelatedTask;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+        await this.jobSeekerOnboarding.saveOnboardingState(waId, jstate);
         session.jobOnboardingActive = false;
         session.parkedJobOnboarding = true;
         await this.saveSession(waId, session);
@@ -3422,7 +3422,7 @@ export class WhatsAppSessionEngine {
       }
       if (exitWords) {
         session.jobOnboardingActive = false;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.jobSeekerOnboarding.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
         return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
       }
@@ -3430,7 +3430,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Hi! Your job-profile progress is still saved. Please answer the current question when you are ready, or tell me if you want to start a different request.' };
       }
       {
-        const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
+        const jres = await this.jobSeekerOnboarding.handleJobSeekerMessage(waId, text);
         if (jres.completed) {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
@@ -3492,13 +3492,13 @@ export class WhatsAppSessionEngine {
     }
     if (!buttonPayload && !session.jobOnboardingActive && hasGroundedJobSeekingTask) {
       session.jobOnboardingActive = true;
-      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.jobSeekerOnboarding.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
       const rest = text.replace(/[^a-z0-9 ]/gi, ' ').trim();
       if (rest.split(/\s+/).filter(Boolean).length < 2) {
         return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
       }
-      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
+      const jres = await this.jobSeekerOnboarding.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
     const nameChange = !buttonPayload && hasExactGateIntent('WORK_ASSISTANT') &&
@@ -4341,7 +4341,7 @@ export class WhatsAppSessionEngine {
       }
       if (!hasJobProfile(userProfile)) {
         session.jobOnboardingActive = true;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.jobSeekerOnboarding.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
         return { text: `📄 I'll build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
       }
@@ -4359,7 +4359,7 @@ export class WhatsAppSessionEngine {
       const profile = userProfile.jobProfile || {};
       if (!hasJobProfile(userProfile)) {
         session.jobOnboardingActive = true;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.jobSeekerOnboarding.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
         await this.saveSession(waId, session);
         return { text: `💼 Let's build your professional job-seeker profile first. What kind of work are you looking for?` };
       }
