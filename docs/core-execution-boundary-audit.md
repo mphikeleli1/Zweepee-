@@ -102,3 +102,11 @@ Remaining cutover gates:
 - The signed Paystack `charge.success` food path now passes that claim assertion into `createFoodCoreRuntime`; each guarded legacy-D1 statement rechecks the live claim through the existing ownership-guarded D1 wrapper.
 - Added focused source tests for matching, completed/replaced, and unavailable claims. They have not been run.
 - Operator evidence recovery and scheduled courier recovery still construct the food runtime without a compatible operation-scoped lease. The new compatibility store therefore remains unavailable on those paths and fails closed; they must not be switched to an empty/no-op ownership callback. Their own authenticated single-operation leases are the next required integration.
+
+
+### Operator and scheduled food recovery leases
+- The audited operator Paystack recovery now claims a durable D1 idempotency lease keyed by order and verified provider transaction. It passes the live claim assertion into Core and completes the claim only after a non-retry settlement result; ambiguous/safe-retry outcomes retain the lease until stale-claim recovery.
+- Scheduled paid-food courier recovery now claims a durable per-order D1 lease. The Core runtime and `RestaurantMenuService` both receive the same operation guard, so Core ledger writes, compatibility projection/audit writes, and legacy payment-state CAS statements recheck ownership before each D1 operation.
+- `fulfillVerifiedFoodOrder` now refuses to run without an injected operation-leased Core runtime. This prevents any remaining caller from silently constructing an unguarded runtime.
+- Courier failures do not release their lease immediately. After the existing stale-lease window, a later attempt re-enters Core's provider-lookup-first recovery; it does not blindly submit another booking.
+- The scheduler's surrounding legacy notice and stale-notice bookkeeping remains Worker-owned and has not been migrated in this step. No legacy tables were deleted. Regression tests and end-to-end verification remain outstanding.
