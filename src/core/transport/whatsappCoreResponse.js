@@ -132,6 +132,18 @@ function dashboardText(result) {
 }
 
 
+function governmentApplicationsListText(result) {
+  const applications = result?.startedTask?.result?.applications || result?.applications;
+  if (!Array.isArray(applications)) return '';
+  if (!applications.length) return "You don't have any saved government applications in progress yet.";
+  return "Your saved government applications:\\n" + applications.slice(0, 10).map((item) => {
+    const destination = text(item?.destination, 100) || 'Government service';
+    const status = item?.status === 'PAUSED' ? 'Paused' :
+      item?.status === 'IN_PROGRESS' ? 'In progress' : 'Prepared';
+    return item.number + '. ' + destination + ' — ' + status;
+  }).join('\\n') + "\\n\\nTo continue one, tell me which service it is. I will verify the saved record before resuming it.";
+}
+
 function professionalWorkListText(result) {
   const tasks = result?.startedTask?.result?.tasks || result?.tasks;
   if (!Array.isArray(tasks)) return '';
@@ -158,9 +170,9 @@ export function renderWhatsAppCoreOutcome(result) {
 
   const detail = questionText(result);
   const dashboard = dashboardText(result);
-  const workList = professionalWorkListText(result);
+  const workList = professionalWorkListText(result);\n  const governmentList = governmentApplicationsListText(result);
   if (result.ok === true) {
-    const merchantSummary = merchantOrderSummary(result);
+    if (outcome === 'SA_GOVERNMENT_APPLICATIONS_LISTED') {\n      return { text: governmentList, handled: true, outcome, retrySafe: false };\n    }\n    const merchantSummary = merchantOrderSummary(result);
     if (merchantSummary) {
       return { ...merchantSummary, handled: true, outcome, retrySafe: false };
     }
