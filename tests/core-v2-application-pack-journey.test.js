@@ -58,13 +58,14 @@ function stores() {
   return { journeyStore, taskStore, journeys, tasks, resumesStore, documents };
 }
 
-function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
+function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [], failDecisionBatch = false } = {}) {
   const applications = new Map();
   const events = [];
   const candidate = { candidate_id:'candidate-1', status:'ACTIVE', application_mandate:1, consent_revoked_at:null, updated_at:1 };
   return {
     applications, events, candidate,
     async batch(statements) {
+      if (failDecisionBatch) throw new Error('simulated application audit batch failure');
       const beforeApplications = structuredClone([...applications.entries()]);
       const beforeEvents = structuredClone(events);
       try {
@@ -654,7 +655,7 @@ test('application is not queued when its action-specific approval audit is unava
   store.tasks.set('wa:27820000000:' + task.taskId, task);
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
-    db: makeDb({ questions: [] }), ...store,
+    db: makeDb({ questions: [], failDecisionBatch: true }), ...store,
     async resolveCandidateProfile() { return profile; }
   });
   const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
