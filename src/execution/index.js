@@ -238,10 +238,14 @@ export class ExecutionService {
       .every((value) => typeof value === 'string' && value.trim())) {
       return { success: false, status: 'INVALID_CALLBACK' };
     }
+    let parsedSourceUrl = null;
+    try { parsedSourceUrl = new URL(sourceUrl); } catch { /* invalid callback URL */ }
     if (!/^[A-Za-z0-9._:-]{2,160}$/.test(executionId) ||
         !/^[A-Za-z0-9._-]{2,80}$/.test(providerId) ||
-        providerReference.length > 160 || /[\\r\\n<>\\\\]/.test(providerReference) ||
-        !/^https:\\/\\//i.test(sourceUrl) ||
+        providerReference.length > 160 || providerReference.includes('\\') ||
+        providerReference.includes('\n') || providerReference.includes('\r') ||
+        providerReference.includes('<') || providerReference.includes('>') ||
+        !parsedSourceUrl || parsedSourceUrl.protocol !== 'https:' ||
         !Number.isFinite(Date.parse(confirmedAt)) ||
         !Number.isFinite(Date.parse(sentAt)) ||
         Math.abs(Date.parse(this.clock()) - Date.parse(sentAt)) > 5 * 60 * 1000 ||
