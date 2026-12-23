@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCandidateCvReviewButtonAdapter } from '../src/core/transport/candidateCvReviewButtonAdapter.js';
 
-function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'.repeat(64), approvalHash=taskHash } = {}) {
+function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'.repeat(64), approvalHash=taskHash, currentProfileUpdatedAt=1 } = {}) {
   const approvalId='cv-test-approval-1234567890';
   const task={
     schemaVersion:1,taskId:'task-cv-1',actorId,status:'PREPARED',version:4,
@@ -37,7 +37,7 @@ function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'
       approvals.set(id,structuredClone(next));return true;
     }
   };
-  const db={prepare(){return {bind(){return this;},async first(){return {updated_at:1};}};}};
+  const db={prepare(){return {bind(){return this;},async first(){return {updated_at:currentProfileUpdatedAt};}};}};
   const adapter=createCandidateCvReviewButtonAdapter({db,approvalStore,taskStore});
   const input={actorId,envelope:{
     provider:'GREEN_API',eventId:'wamid-cv-review-1',actorId,
@@ -82,4 +82,12 @@ test('candidate CV approval replay is idempotent after the exact version is appr
   assert.equal(first.outcome,'CANDIDATE_CV_APPROVED');
   assert.equal(replay.ok,true);
   assert.equal(replay.outcome,'CANDIDATE_CV_ALREADY_APPROVED');
+});
+
+test('candidate CV approval rejects a profile revision that superseded the delivered draft',async()=>{
+  const h=harness({currentProfileUpdatedAt:2});
+  const result=await h.adapter.handle(h.input);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'CANDIDATE_CV_VERSION_SUPERSEDED');
+  assert.equal(h.approvals.get(h.approval.approvalId).status,'PENDING');
 });
