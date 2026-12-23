@@ -391,9 +391,9 @@ export async function reconcileEmploymentCandidateProfileSave({
     return fail('CANDIDATE_PROFILE_SAVE_NOT_PENDING');
   }
   if (!db || typeof db.prepare !== 'function') return fail('CANDIDATE_PROFILE_STORE_UNAVAILABLE');
+  const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
   let saved;
   try {
-    const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
     saved = await new EmploymentJourneyEngine(db).upsertCandidate({
       phone: candidatePhone,
       name: journey.data.candidateProfile.name || journey.data.candidateProfile.fullName,
