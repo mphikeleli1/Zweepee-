@@ -2665,11 +2665,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           return { success:true, receiptId:state.receiptId };
         };
 
-        const deliverCoreCandidateCv = async ({ actorId, taskId, cv } = {}) => {
+        const deliverCoreCandidateCv = async ({ actorId, taskId, cv, cvSha256 } = {}) => {
           if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
               typeof env.USERS_KV.put !== 'function' || typeof taskId !== 'string' ||
               !taskId.trim() || typeof actorId !== 'string' || !actorId.trim() ||
-              typeof cv?.text !== 'string' || !cv.text.trim()) {
+              typeof cv?.text !== 'string' || !cv.text.trim() ||
+              !/^[a-f0-9]{64}$/.test(cvSha256 || '')) {
             return { ok:false, code:'CANDIDATE_CV_DELIVERY_UNAVAILABLE' };
           }
           const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actorId+':'+taskId));
@@ -2680,8 +2681,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (priorRaw) {
             try { state = JSON.parse(priorRaw); } catch { return { ok:false, code:'CANDIDATE_CV_DELIVERY_STATE_CORRUPT' }; }
           }
+          if (state && state.cvSha256 !== cvSha256) {
+            return { ok:false, code:'CANDIDATE_CV_CONTENT_VERSION_CONFLICT', retrySafe:false };
+          }
           if (state?.status === 'DELIVERED' && state.receiptId) {
-            return { ok:true, receiptId:state.receiptId, objectKey:state.objectKey, replay:true };
+            return { ok:true, receiptId:state.receiptId, objectKey:state.objectKey, cvSha256, replay:true };
           }
           if (state?.status === 'SENDING' || state?.status === 'UNCERTAIN') {
             return { ok:false, code:'CANDIDATE_CV_DELIVERY_UNCERTAIN', retrySafe:false };
@@ -2724,7 +2728,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           await assertDeliveryOwnership();
           await resumeStore.put(pdfKey,pdfBinary,{expirationTtl:15552000});
           await resumeStore.put(docxKey,docxBinary,{expirationTtl:15552000});
-          state = {schemaVersion:1,actorId,taskId,status:'SENDING',pdfKey,docxKey,pdfToken,docxToken};
+          state = {schemaVersion:1,actorId,taskId,cvSha256,status:'SENDING',pdfKey,docxKey,pdfToken,docxToken};
           await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
           try {
             await assertDeliveryOwnership();
@@ -2751,7 +2755,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             state.status = 'DELIVERED';
             state.receiptId = pdfReceipt.messageId+','+docxReceipt.messageId;
             await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
-            return {ok:true,receiptId:state.receiptId,objectKey:pdfKey};
+            return {ok:true,receiptId:state.receiptId,objectKey:pdfKey,cvSha256};
           } catch (_) {
             try {
               await assertDeliveryOwnership();
