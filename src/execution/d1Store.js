@@ -135,6 +135,36 @@ export class D1ExecutionStore {
     return Number(result.meta?.changes || 0) === 1;
   }
 
+  async confirmLegacyProviderEvidence({ executionId, providerId, providerReference, confirmedAt, sourceUrl }, now) {
+    const row = await this.db.prepare(
+      'SELECT status, user_reported_reference FROM agent_executions WHERE execution_id = ?'
+    ).bind(executionId).first();
+    if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (!['AWAITING_USER_PORTAL', 'USER_REPORTED_SUBMISSION'].includes(row.status)) {
+      return { success: false, status: 'NOT_AWAITING_PROVIDER_CONFIRMATION' };
+    }
+    if (row.user_reported_reference && row.user_reported_reference !== providerReference) {
+      return { success: false, status: 'PROVIDER_REFERENCE_MISMATCH' };
+    }
+    const evidence = JSON.stringify({
+      providerId, providerReference, confirmedAt, sourceUrl,
+      verification: 'SIGNED_PROVIDER_CALLBACK'
+    });
+    const result = await this.db.prepare(`
+      UPDATE agent_executions SET status='COMPLETED', provider_reference=?,
+        evidence_json=?, proof_status='PROVIDER_VERIFIED', completed_at=?, updated_at=?
+      WHERE execution_id=? AND status IN ('AWAITING_USER_PORTAL','USER_REPORTED_SUBMISSION')
+        AND (user_reported_reference IS NULL OR user_reported_reference=?)
+    `).bind(providerReference, evidence, now, now, executionId, providerReference).run();
+    if (Number(result.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'CALLBACK_ALREADY_PROCESSED' };
+    }
+    return {
+      success: true, status: 'COMPLETED', providerReference,
+      evidence: { providerId, providerReference, confirmedAt, sourceUrl, verification: 'SIGNED_PROVIDER_CALLBACK' }
+    };
+  }
+
   async compareAndSet(id, expectedState, patch) {
     if (!VALID_STATES.has(expectedState) || !VALID_STATES.has(patch.state)) {
       throw new Error('INVALID_EXECUTION_STATE');
