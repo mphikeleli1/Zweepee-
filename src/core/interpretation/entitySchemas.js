@@ -10,6 +10,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language', 'vacancy_reference', 'operation'],
   CV_REQUEST: ['operation', 'section', 'change'],
   GOV_APPLICATION: ['destination', 'service', 'application_reference'],
+  GOVERNMENT_APPLICATION_RESUME: ['destination', 'service', 'application_number', 'application_reference'],
   NSFAS: ['destination', 'service', 'application_reference', 'institution'],
   SASSA: ['destination', 'service', 'application_reference'],
   TRADES_HIRE: ['service', 'trade', 'location', 'budget', 'urgency', 'appointment_window', 'property_type', 'access_constraints', 'materials', 'job_size'],
