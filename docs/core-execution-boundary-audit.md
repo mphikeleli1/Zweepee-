@@ -112,3 +112,10 @@ Remaining cutover gates:
 - The scheduler's surrounding legacy notice and stale-notice bookkeeping remains Worker-owned and has not been migrated in this step. No legacy tables were deleted. Regression tests and end-to-end verification remain outstanding.
 
 - The remaining unmatched Paystack charge event is also recorded through the same Core compatibility store under the live webhook lease. It remains a payment-ingress reconciliation record, not a claimed food-order payment.
+
+
+### Unresolved recovery lease lifecycle
+- Added `IdempotencyManager.abandon()`: it stops local lease renewal while retaining the durable D1 PROCESSING row and its owner token. The row is not deleted or marked completed.
+- `assertOwned()` now rejects a claim whose last durable renewal is at least 120 seconds old. A later worker can reclaim only through the existing compare-and-set on the exact observed timestamp and previous lock token.
+- Operator recovery abandons unresolved claims on rejected, safe-retry, and exception exits. Scheduled courier recovery completes only after a confirmed booking; otherwise it abandons the lease for stale-window recovery. This prevents returned requests from continuing to renew abandoned work indefinitely.
+- Added tests for stale-claim rejection, abandoned-claim persistence, concurrent D1 claim exclusion, ambiguous courier lookup (no rebooking), definitive not-found (one booking), and provider-found recovery (persist without resubmission). Tests have not been run.
