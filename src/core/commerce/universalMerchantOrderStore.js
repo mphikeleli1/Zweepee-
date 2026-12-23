@@ -241,16 +241,31 @@ export function createUniversalMerchantOrderStore(db) {
       if (!id(refundId) || typeof providerRefundId !== 'string' || !/^[0-9]{1,20}$/.test(providerRefundId) ||
           typeof refundReference !== 'string' || !/^MRAIR_[A-Za-z0-9_-]{16,56}$/.test(refundReference) ||
           !cents(amountCents) || currency !== 'ZAR' || !allowed.has(status)) return fail('MERCHANT_REFUND_PROVIDER_EVIDENCE_INVALID');
+      const current = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? LIMIT 1')
+        .bind(refundId).first();
+      if (!current || current.refund_reference !== refundReference ||
+          Number(current.amount_cents) !== amountCents || current.currency !== 'ZAR') {
+        return fail('MERCHANT_REFUND_STATE_CONFLICT');
+      }
+      if (current.status === status) return { ok: true, refund: current, replay: true };
+      const progression = {
+        PROCESSING: new Set(['PENDING','PROCESSING','NEEDS_ATTENTION','FAILED','PROCESSED']),
+        UNCERTAIN: new Set(['PENDING','PROCESSING','NEEDS_ATTENTION','FAILED','PROCESSED']),
+        PENDING: new Set(['PENDING','PROCESSING','NEEDS_ATTENTION','FAILED','PROCESSED']),
+        NEEDS_ATTENTION: new Set(['NEEDS_ATTENTION','FAILED','PROCESSED']),
+        FAILED: new Set(['FAILED']),
+        PROCESSED: new Set(['PROCESSED'])
+      };
+      if (!progression[current.status]?.has(status)) return fail('MERCHANT_REFUND_STATUS_REGRESSION');
       const result = await db.prepare(`UPDATE core_v2_merchant_refunds
         SET status=?,provider_refund_id=?,provider_updated_at=?,error_code=NULL,updated_at=?
-        WHERE refund_id=? AND refund_reference=? AND amount_cents=? AND currency='ZAR'
-          AND status IN ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')`)
-        .bind(status,providerRefundId,now,now,refundId,refundReference,amountCents).run();
+        WHERE refund_id=? AND refund_reference=? AND amount_cents=? AND currency='ZAR' AND status=?`)
+        .bind(status,providerRefundId,now,now,refundId,refundReference,amountCents,current.status).run();
       const refund = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? LIMIT 1')
         .bind(refundId).first();
       return Number(result?.meta?.changes || 0) === 1
         ? { ok: true, refund }
-        : refund?.status === status ? { ok: true, refund, replay: true } : fail('MERCHANT_REFUND_STATE_CONFLICT');
+        : fail('MERCHANT_REFUND_STATE_CONFLICT');
     },
 
     async markRefundUncertain(refundId, reason = 'PROVIDER_OUTCOME_UNKNOWN', now = Date.now()) {
