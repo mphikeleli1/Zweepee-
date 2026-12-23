@@ -70,7 +70,107 @@ export class ExecutionService {
     this.outcomeObserver = outcomeObserver;
   }
 
-  async prepare({ userId, provider, domain, action, input, accountId }) {
+
+  async prepareLegacy({ actorId, destination, action, payload, summary, expiresAt } = {}) {
+    actorId = requiredString(actorId, 'actorId');
+    destination = requiredString(destination, 'destination');
+    action = requiredString(action, 'action');
+    record(payload);
+    if (typeof this.store.prepareLegacyExecution !== 'function') return { success: false, status: 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' };
+    const now = this.clock();
+    const expiry = expiresAt || new Date(Date.parse(now) + 10 * 60 * 1000).toISOString();
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const payloadHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return this.store.prepareLegacyExecution({
+      executionId: 'exec_' + this.idFactory(), actorId, destination, action, payload,
+      payloadHash, summary, expiresAt: expiry, now
+    });
+  }
+
+  async executeApproved(executionId, approval = {}) {
+    executionId = requiredString(executionId, 'executionId');
+    const actorId = requiredString(approval.actorId, 'actorId');
+    if (approval.approved !== true || typeof approval.payloadHash !== 'string' ||
+        !Number.isFinite(Date.parse(approval.approvedAt || ''))) {
+      return { success: false, status: 'EXPLICIT_APPROVAL_REQUIRED' };
+    }
+    const row = await this.store.getLegacyExecution?.(executionId, actorId);
+    if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL', currentStatus: row.status };
+    if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
+      await this.store.setLegacyExecutionStatus(executionId, 'AWAITING_APPROVAL', 'EXPIRED', this.clock());
+      return { success: false, status: 'APPROVAL_EXPIRED' };
+    }
+    const payload = (() => { try { return JSON.parse(row.payload_json); } catch { return null; } })();
+    const digest = payload ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload))) : null;
+    const actualHash = digest ? [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+    if (!payload || actualHash !== row.payload_hash || approval.payloadHash !== row.payload_hash) {
+      await this.store.setLegacyExecutionStatus(executionId, 'AWAITING_APPROVAL', 'REJECTED', this.clock());
+      return { success: false, status: 'APPROVAL_PAYLOAD_MISMATCH' };
+    }
+    const claimed = await this.store.claimLegacyExecution(executionId, actorId, approval.approvedAt, this.clock());
+    if (!claimed) return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
+    let connector;
+    try { connector = this.registry.resolve('sa-government-submissions', 'applications').adapter; }
+    catch { return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId }; }
+    try {
+      const operation = { destination: row.destination, action: row.action, payload, actorId };
+      const context = { userId: actorId, executionId, idempotencyKey: executionId, action: row.action };
+      const submission = await connector.execute(operation, context);
+      const verification = await connector.verify(submission, context);
+      if (verification?.verified !== true || !verification.evidence?.reference) {
+        await this.store.setLegacyExecutionStatus(executionId, 'EXECUTING', 'UNVERIFIED_RESPONSE', this.clock());
+        return { success: false, status: 'UNVERIFIED_PROVIDER_RESPONSE', executed: 'UNKNOWN', executionId };
+      }
+      const evidence = {
+        providerReference: verification.evidence.reference,
+        confirmedAt: verification.evidence.confirmedAt,
+        sourceUrl: verification.evidence.sourceUrl,
+        partnerId: verification.evidence.partnerId,
+        verification: 'SIGNED_PARTNER_RECEIPT'
+      };
+      const saved = await this.store.completeLegacyExecution(executionId, evidence.providerReference, evidence, this.clock());
+      if (!saved) return { success: false, status: 'EXECUTION_STATE_CONFLICT', executionId };
+      try { await this.outcomeObserver?.recordOutcome?.(actorId, {
+        action: row.action, destination: row.destination, outcome: 'VERIFIED_COMPLETION',
+        providerReference: evidence.providerReference, verified: true, status: 'COMPLETED'
+      }); } catch { /* telemetry cannot change provider-confirmed state */ }
+      return { success: true, status: 'COMPLETED', executed: true, executionId, providerReference: evidence.providerReference, evidence };
+    } catch {
+      await this.store.setLegacyExecutionStatus(executionId, 'EXECUTING', 'EXECUTION_UNCERTAIN', this.clock());
+      return { success: false, status: 'EXECUTION_UNCERTAIN', executed: 'UNKNOWN', retryAllowed: false, executionId };
+    }
+  }
+
+  async beginPortalHandoff(executionId, actorId, portalUrl) {
+    executionId = requiredString(executionId, 'executionId');
+    actorId = requiredString(actorId, 'actorId');
+    let url;
+    try { url = new URL(portalUrl); } catch { return { success: false, status: 'INVALID_PORTAL_URL' }; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+      return { success: false, status: 'INVALID_PORTAL_URL' };
+    }
+    const now = this.clock();
+    const expiresAt = new Date(Date.parse(now) + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const success = await this.store.beginLegacyPortalHandoff(executionId, actorId, url.toString(), now, expiresAt);
+    return success ? { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl: url.toString() } :
+      { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF' };
+  }
+
+  async recordUserReportedSubmission(executionId, actorId, providerReference) {
+    const reference = String(providerReference || '').trim();
+    if (!reference || reference.length > 160 || /[\\|\r\n<>]/.test(reference)) {
+      return { success: false, status: 'INVALID_PROVIDER_REFERENCE' };
+    }
+    const now = this.clock();
+    const success = await this.store.recordLegacyUserReference(executionId, actorId, reference, now);
+    return success ? { success: true, status: 'USER_REPORTED_SUBMISSION', providerReference: reference, reportedAt: now } :
+      { success: false, status: 'NOT_AWAITING_PORTAL_SUBMISSION' };
+  }
+
+  async prepare({ userId, provider, domain, action, input, accountId, actorId, destination, payload, summary, expiresAt }) {
+    if (actorId) return this.prepareLegacy({ actorId, destination, action, payload, summary, expiresAt });
     userId = requiredString(userId, 'userId');
     action = requiredString(action, 'action');
     if (!EXECUTION_DOMAINS.includes(domain)) throw new Error('UNSUPPORTED_DOMAIN');
@@ -329,7 +429,13 @@ export class ExecutionService {
     });
   }
 
-  async get({ executionId, userId }) {
+  async get(input, actorId) {
+    if (typeof input === 'string') {
+      const row = await this.store.getLegacyExecution?.(requiredString(input, 'executionId'), requiredString(actorId, 'actorId'));
+      if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+      return { success: true, execution: row };
+    }
+    const { executionId, userId } = input || {};
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
     return this.#public(item);
