@@ -90,7 +90,8 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
     const saved = await orderStore.recordPaymentSession({
       actorId, orderId, expectedVersion: order.version,
-      provider: paymentAdapter.providerId, reference: session.reference
+      provider: paymentAdapter.providerId, reference: session.reference,
+      checkoutUrl: session.checkoutUrl, expiresAt: session.expiresAt
     }, now);
     if (!saved.ok) return { ...saved, retrySafe: true, sideEffects: 'UNKNOWN' };
     return {
