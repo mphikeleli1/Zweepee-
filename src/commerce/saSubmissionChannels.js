@@ -49,14 +49,6 @@ export const SA_SUBMISSION_CHANNELS = Object.freeze({
     apiStatus: 'NO_NATIONAL_SUBMISSION_API_VERIFIED',
     note: 'Complaint forms and filing routes vary by province; identify the responsible provincial department before lodging.'
   },
-  TENDERS: {
-    provider: 'National Treasury eTenders and procuring entities',
-    mode: 'TENDER_SPECIFIC_SUBMISSION_CHANNEL',
-    status: 'TENDER_NOTICE_ROUTE_REQUIRED',
-    portalUrls: ['https://www.etenders.gov.za/'],
-    apiStatus: 'NO_GENERAL_BID_SUBMISSION_API_VERIFIED',
-    note: 'The tender notice determines whether bids are submitted through eTenders, an entity portal, or another specified channel.'
-  }
 });
 
 export function getSubmissionChannel(destinationId) {
