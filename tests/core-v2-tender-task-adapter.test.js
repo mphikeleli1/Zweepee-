@@ -225,3 +225,36 @@ test('discovery attaches conservative relevance evidence without claiming suppli
   assert.equal(match.eligibility, 'NOT_ASSESSED');
   assert.equal(match.compliance, 'NOT_VERIFIED');
 });
+
+
+test('bid preparation records supplier declarations as unverified and builds source-document review items', async () => {
+  const stores = makeStores(plannedTask('PUBLIC_TENDER_BID_PREPARATION', [
+    entity('tender_reference', 'TND-123'),
+    entity('business_name', 'Example Supplies'),
+    entity('bid_scope', 'Protective clothing'),
+    entity('supplier_readiness_declaration', 'CSD registration and B-BBEE affidavit available')
+  ]));
+  const adapter = createTenderTaskAdapter({
+    ...stores,
+    tenderSearchClient: {
+      async lookupReference() {
+        return {
+          ok: true, found: true, source: 'NATIONAL_TREASURY_ETENDERS_OCDS',
+          tender: {
+            title: 'Protective clothing supply',
+            documents: [{ title: 'Invitation to Bid', url: 'https://example.gov.za/itb.pdf' }]
+          }
+        };
+      }
+    }
+  });
+  const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 700 });
+  assert.equal(result.ok, true);
+  const readiness = result.task.preparedActionRef.supplierReadiness;
+  assert.equal(readiness.state, 'USER_DECLARATION_CAPTURED_UNVERIFIED');
+  assert.equal(readiness.declaration.provenance, 'USER_DECLARED_UNVERIFIED');
+  assert.equal(readiness.checks.find((item) => item.key === 'csd_registration').status, 'NOT_VERIFIED');
+  assert.equal(readiness.sourceDocumentChecklist[0].mandatory, 'NOT_ASSESSED');
+  assert.equal(readiness.eligibility, 'NOT_ASSESSED');
+  assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
+});
