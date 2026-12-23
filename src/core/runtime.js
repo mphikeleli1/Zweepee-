@@ -15,6 +15,7 @@ import { buildAssistantOperatingDashboard } from './orchestration/assistantOpera
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
+import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
@@ -76,7 +77,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton, verifiedWhatsAppPhone = null, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, authorizeMerchantRefundReview = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton, verifiedWhatsAppPhone = null, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, authorizeMerchantRefundReview = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null, employmentApplicationProvider = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -256,6 +257,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const employment = createEmploymentTaskAdapter({
     db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, assertWriteOwnership, verifiedWhatsAppPhone, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
   });
+  // Core owns application submission/recovery; the existing Lever adapter is
+  // injected only as the external provider connection. The coordinator writes
+  // the preserved Worker employment records through the same sender fence.
+  const employmentApplicationSubmission = employmentApplicationProvider
+    ? createEmploymentApplicationSubmissionCoordinator({
+        db:employmentDomainDb, provider:employmentApplicationProvider, assertWriteOwnership
+      })
+    : null;
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
   const publicMerchantDelivery = createPublicClickCollectTaskAdapter({
@@ -898,6 +907,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const runtime = {
     executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
+    async dispatchEmploymentApplications(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (!employmentApplicationSubmission) return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_PROVIDER_NOT_CONFIGURED' };
+      try { return await employmentApplicationSubmission.dispatch(input); }
+      catch (_) { return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_DISPATCH_FAILED', retrySafe: true }; }
+    },
+    async reconcileStaleEmploymentApplications(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (!employmentApplicationSubmission) return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_PROVIDER_NOT_CONFIGURED' };
+      try { return await employmentApplicationSubmission.reconcileStaleSubmissions(input); }
+      catch (_) { return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_RECOVERY_FAILED', retrySafe: true }; }
+    },
     listPendingTradesProviderReviews(input) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return tradesProviderVerification.listPending(input);
