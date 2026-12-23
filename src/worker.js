@@ -6129,12 +6129,19 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         restaurant_name,item_name,item_price_cents,items_json,pickup_address,delivery_address,customer_email,
         customer_total_cents,payment_reference,paystack_transaction_id,paid_at,payment_split_state,
+        paystack_restaurant_subaccount_code,paystack_courier_subaccount_code,
         expected_restaurant_share_cents,expected_courier_share_cents,expected_platform_share_cents,
+        actual_restaurant_share_cents,actual_courier_share_cents,actual_integration_share_cents,
+        actual_paystack_share_cents,paystack_fee_cents,
         courier_provider,courier_quote_id,quote_expires_at,courier_booking_id,courier_tracking_url,delivery_status,
-        courier_booking_state,courier_failure_customer_notice_state,courier_failure_owner_notice_state
-        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
+        courier_booking_state,courier_booking_customer_notice_state,courier_booking_owner_notice_state,
+        courier_failure_customer_notice_state,courier_failure_owner_notice_state
+        FROM restaurant_orders WHERE status IN ('PAID','COURIER_BOOKED','DELIVERED') AND payment_status='PAID'
+          AND payment_split_state='VERIFIED'
+          AND ((courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
+            AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING'))
+            OR (courier_booking_id IS NOT NULL AND
+              (courier_booking_customer_notice_state='PENDING' OR courier_booking_owner_notice_state='PENDING')))
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
