@@ -84,6 +84,9 @@ test('D1 task store treats an exact full-batch retry as idempotent', async () =>
   const db = fakeDb({ row });
   assert.equal(await createD1TaskStore(db).createBatch([task]), true);
   assert.equal(db.calls.some((call) => call.batch), false);
+  assert.equal(await createD1TaskStore(db).createBatch([{
+    ...task, taskId: 'tender-task-1', capabilityId: 'procurement.public_tenders', intent: 'PUBLIC_TENDER_DISCOVERY'
+  }]), false);
 });
 
 
