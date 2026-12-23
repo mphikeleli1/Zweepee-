@@ -152,8 +152,17 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       });
     },
 
-    async lookupRefund({ refundReference }) {
-      return gateway.getRefundByReference(refundReference);
+    async lookupRefund({ refundReference, transactionReference }) {
+      const refund = await gateway.getRefundByReference(refundReference);
+      if (refund?.found !== true) return refund;
+      if (typeof transactionReference !== 'string' || !transactionReference.trim()) {
+        throw new Error('PAYSTACK_REFUND_ORIGINAL_TRANSACTION_REFERENCE_REQUIRED');
+      }
+      const transaction = await gateway.lookupTransactionByReference(transactionReference);
+      if (!refund.transactionId || refund.transactionId !== transaction.transactionId) {
+        throw new Error('PAYSTACK_REFUND_ORIGINAL_TRANSACTION_ID_MISMATCH');
+      }
+      return { ...refund, transactionReference: transaction.reference };
     }
   });
 }
