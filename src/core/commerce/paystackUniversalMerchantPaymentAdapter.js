@@ -82,7 +82,7 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       if (!checkoutUrl) return { found: true, definitive: true, unrecoverableCheckout: true, reference: stable };
       return {
         found: true, success: true, provider: 'PAYSTACK', reference: stable,
-        amountCents, currency, checkoutUrl, expiresAt: Number(data.metadata?.checkout_expires_at)
+        amountCents, currency, checkoutUrl, expiresAt: Number(metadata.checkout_expires_at)
       };
     },
 
