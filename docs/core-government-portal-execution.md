@@ -56,3 +56,10 @@ A route stays DISABLED until all are evidenced:
 - No government portal browser executor is registered or live.
 - The current Browser Run bridge is read-only and short-lived.
 - Until the missing authenticated browser handoff and per-authority permission evidence exist, the service remains preparation plus official-portal handoff. Do not tell users mrAI has submitted an application.
+
+
+### WhatsApp session closure control
+
+When an applicant-controlled Live View link is successfully delivered through the encrypted Core outbox, the Worker sends a separate WhatsApp interactive **Close session** button. Its opaque protocol payload contains only the Core task ID and encrypted-session record ID; it never contains the bearer URL or portal credentials. The button is accepted only through the authenticated structured WhatsApp protocol route, resolves the sender to the verified Core actor, and loads the session with actor-and-task ownership checks. Core closes the Browser Run session before revoking the encrypted record. A close failure is reported as uncertain and does not falsely mark the session revoked.
+
+The Live View expiry is enforced independently of the longer Browser Run session TTL: ownership lookup rejects a session once either expiry is reached, and the five-minute scheduled cleanup clears ciphertext when either expiry is reached. If the Close session button cannot be delivered, the Live View still expires automatically. This WhatsApp control is source-wired only; it has not been exercised end-to-end.
