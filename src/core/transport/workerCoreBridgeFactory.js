@@ -1480,8 +1480,8 @@ export function createWorkerCoreBridge({
       if (!result?.ok) return result;
       const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
       if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
-        const phone = identity.address.replace(/@c\\.us$/,'');
-        if (/^\\d{7,15}$/.test(phone)) {
+        const phone = identity.address.replace(/@c\.us$/,'');
+        if (/^\d{7,15}$/.test(phone)) {
           const courier = result.courier;
           const responseText = courier?.ok && courier.trackingUrl
             ? 'Your order '+input.orderId+' has been accepted and your courier is booked. Track it here: '+courier.trackingUrl
