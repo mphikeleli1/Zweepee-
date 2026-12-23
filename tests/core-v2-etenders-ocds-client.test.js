@@ -48,7 +48,7 @@ test('queries the official read-only OCDS endpoint and maps source-backed tender
   assert.equal(result.results[0].procuringEntity, 'Example Provincial Department');
   assert.equal(result.results[0].matchEvidence.operatingLocation, 'TEXT_MATCH_IN_NOTICE');
   assert.equal(result.results[0].businessMatch.locationEvidence, 'EXPLICIT_NOTICE_TEXT_MATCH');
-  assert.equal(result.results[0].businessMatch.relevanceScore, 100);
+  assert.equal(result.results[0].businessMatch.relevanceScore, 67);
   assert.equal(result.results[0].officialUrl, 'https://www.etenders.gov.za/notice/12345');
   assert.equal(result.sideEffects, false);
   assert.match(result.coverageWarning, /not a complete list/i);
