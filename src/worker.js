@@ -2967,9 +2967,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             const pendingApplicationRecord = candidateRecord ? await env.DB.prepare(`
               SELECT application_id FROM employment_applications
               WHERE candidate_id = ?
-                AND (
-                  UPPER(COALESCE(status,'')) IN ('PENDING','AWAITING_APPROVAL','SUBMISSION_PENDING')
-                  OR UPPER(COALESCE(approval_status,'')) IN ('PENDING','AWAITING_APPROVAL')
+                AND UPPER(COALESCE(status,'')) NOT IN (
+                  'SUBMITTED','DECLINED','EXPIRED','CANCELLED'
                 )
               LIMIT 1
             `).bind(candidateRecord.candidate_id).first() : null;
