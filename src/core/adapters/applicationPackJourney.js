@@ -520,7 +520,7 @@ async function reconcileApplicationDecision({ db, resumesStore, resolveProfile, 
       };
       const approvedSnapshot = {
         candidateId:snapshot.candidateId,applicationRef:data.applicationRef,packVersion:snapshot.packVersion,
-        candidateProfile,
+        profileRevisionRequired:true,candidateProfile,
         vacancySnapshot:{
           id:data.vacancyReference,title:data.vacancy?.title || '',company:data.vacancy?.company_name || '',
           location:data.vacancy?.location || '',applicationUrl:data.vacancy?.application_url || null,
