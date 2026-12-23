@@ -131,3 +131,10 @@ Remaining cutover gates:
 - Added deterministic Core-store tests for settlement evidence persistence, three-account aggregation, and invalid transaction references. These tests have not been run.
 - Final source scan of `src/worker.js` on this branch found no remaining direct `INSERT`, `UPDATE`, or `DELETE` statements against `restaurant_orders`. Food order state, settlement summaries, notice-state transitions, reconciliation audit, courier projections, and outbox linkage now cross the Core compatibility boundary. Worker still performs read-side orchestration and invokes Core/provider adapters; this is not a claim that every legacy food table has been removed.
 - The Sentinel-approved restaurant-order notice handoff now uses a durable per-order notice lease, guarded actor-link reads, Core response-outbox enqueue, and Core-owned outbox-link persistence. Duplicate or concurrently processing notices are not queued again; an ambiguous enqueue/recording failure leaves the claim to expire safely and the outbox's stable execution ID prevents a duplicate send.
+
+
+### Paystack food webhook business-boundary consolidation
+- Core now exposes `processLegacyFoodPaymentWebhook()`. It performs the legacy order lookup through the Worker's ownership-guarded read adapter, validates the order/payment state, routes mismatches to Core reconciliation, and invokes the existing Core-owned split-evidence settlement and fulfilment coordinator.
+- The Worker Paystack handler is reduced to provider-event authentication/validation, durable inbound idempotency lease management, guarded adapter construction, Core invocation, and HTTP acknowledgement/retry handling. It no longer decides whether a food order is eligible for settlement or interprets the order/payment mismatch.
+- The unmatched-payment record remains an explicit Core compatibility-store write under the same event lease. Concierge payment references retain their existing separate flow.
+- This is a source-level ownership consolidation only. No tests/builds have been run; no migrations, merge, or deployment were performed.
