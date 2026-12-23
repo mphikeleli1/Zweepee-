@@ -253,18 +253,23 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
           if (!corrected.ok) return corrected;
           profile = corrected.profile;
           if (typeof taskStore.listByActor === 'function') {
-            const priorTasks = await taskStore.listByActor(actorId);
+            let priorTasks;
+            try { priorTasks = await taskStore.listByActor(actorId); }
+            catch (_) { return fail('CANDIDATE_CV_OLDER_REVIEW_LOOKUP_PENDING',{retrySafe:true}); }
             for (const prior of priorTasks || []) {
               if (prior.taskId === task.taskId || prior.status !== 'PREPARED' ||
                   prior.preparedActionRef?.kind !== 'CANDIDATE_CV_DRAFT' ||
                   prior.preparedActionRef?.approvalStatus !== 'PENDING_CANDIDATE_REVIEW') continue;
               if (prior.preparedActionRef.approvalId) {
-                await revokeApproval(approvalStore,{actorId,approvalId:prior.preparedActionRef.approvalId},now);
+                try { await revokeApproval(approvalStore,{actorId,approvalId:prior.preparedActionRef.approvalId},now); } catch (_) {}
               }
               const cancelled = await transitionTask(taskStore,{actorId,taskId:prior.taskId,
                 expectedVersion:prior.version,nextStatus:'CANCELLED',patch:{}},now);
-              if (!cancelled.ok && cancelled.code !== 'TASK_VERSION_CONFLICT') {
-                return fail('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING',{retrySafe:true});
+              if (!cancelled.ok) {
+                const latest = await getTask(taskStore,actorId,prior.taskId);
+                if (!latest.ok || latest.task.status !== 'CANCELLED') {
+                  return fail('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING',{retrySafe:true});
+                }
               }
             }
           }
