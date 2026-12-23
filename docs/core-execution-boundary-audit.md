@@ -95,3 +95,10 @@ Remaining cutover gates:
 - Core runtime creates it only from the existing ownership-guarded Worker D1 binding. Settlement and fulfilment call Core runtime methods; those coordinators no longer issue direct Worker D1 writes for reconciliation events, operator audit entries, or courier projection updates.
 - Existing legacy records and tables are retained. This is boundary consolidation, not data migration or production cutover. Legacy order lookup and payment-state CAS remain on the existing restaurant-order service pending a separately verified authoritative read/settlement migration.
 - Tests remain unrun.
+
+
+### Food compatibility operation-ownership guard
+- Added `IdempotencyManager.assertOwned()`, which verifies the exact live D1 processing row and lock token and rejects completed, replaced, missing, or non-D1 claims.
+- The signed Paystack `charge.success` food path now passes that claim assertion into `createFoodCoreRuntime`; each guarded legacy-D1 statement rechecks the live claim through the existing ownership-guarded D1 wrapper.
+- Added focused source tests for matching, completed/replaced, and unavailable claims. They have not been run.
+- Operator evidence recovery and scheduled courier recovery still construct the food runtime without a compatible operation-scoped lease. The new compatibility store therefore remains unavailable on those paths and fails closed; they must not be switched to an empty/no-op ownership callback. Their own authenticated single-operation leases are the next required integration.
