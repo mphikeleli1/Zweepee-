@@ -155,7 +155,7 @@ export function createUniversalMerchantOrderStore(db) {
         deliveryStatus = 'UNCERTAIN';
         lifecycleStatus = 'RECONCILIATION_REQUIRED';
       }
-      const result = await db.prepare(\`
+      const result = await db.prepare(`
         INSERT OR IGNORE INTO core_v2_merchant_orders
           (order_id,actor_id,task_id,idempotency_key,payload_hash,merchant_id,merchant_name,merchant_category,
            collection_address,delivery_address,fulfilment_method,basket_json,goods_subtotal_cents,
@@ -165,7 +165,7 @@ export function createUniversalMerchantOrderStore(db) {
            merchant_order_reference,merchant_status,courier_booking_id,courier_tracking_url,
            courier_booking_provider,delivery_status,lifecycle_status,version,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,? ,?,'DELIVERY',?,?,?,?,?,?,?,?, 'ZAR',?,'PAYSTACK',?,'PAID',?,?,?,'ACCEPTED',?,?,?,?,?,1,?,?)
-      \`).bind(
+      `).bind(
         orderId,input.actorId,taskId,idempotencyKey,input.payloadHash,
         String(input.restaurantId),String(input.restaurantName).slice(0,160),'FOOD',
         String(input.collectionAddress).slice(0,500),String(input.deliveryAddress).slice(0,500),
