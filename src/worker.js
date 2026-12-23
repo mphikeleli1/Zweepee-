@@ -1498,7 +1498,14 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         } catch (employmentCoreError) {
           console.warn('[employment-core] unavailable; legacy employment execution remains disabled:', employmentCoreError?.message || 'unknown error');
           employmentCoordinatorFacade = new Proxy({}, {
-            get() { return async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE',code:'CORE_EMPLOYMENT_UNAVAILABLE' }); }
+            get(_target, property) {
+              if (property === 'jobSeekerOnboarding') return {
+                getOnboardingState:async()=>({step:'CORE_UNAVAILABLE',data:{}}),
+                saveOnboardingState:async()=>({success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE'}),
+                handleJobSeekerMessage:async()=>({success:false,text:'Employment services are temporarily unavailable. Your saved information has not been changed.'})
+              };
+              return async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE',code:'CORE_EMPLOYMENT_UNAVAILABLE' });
+            }
           });
         }
         const coreExecutionRuntime = createUniversalExecutionRuntime(env);
