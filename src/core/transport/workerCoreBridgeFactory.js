@@ -18,7 +18,8 @@ import { createProfessionalClientIntakeTokenStore } from '../profession/professi
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from '../commerce/paystackUniversalMerchantPaymentAdapter.js';
-import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';\nimport { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
+import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';
+import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
 
 export function createWorkerCoreBridge({
   env,
