@@ -160,7 +160,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     const settled = await orderStore.transition({
       actorId: order.actor_id, orderId: order.order_id, expectedVersion: order.version,
       fromStatus: 'PAYMENT_PENDING', toStatus: 'MERCHANT_PENDING',
-      patch: { payment_status: 'PAID', merchant_status: 'SUBMISSION_PENDING' }
+      patch: { payment_status: 'PAID', payment_transaction_id: canonical.transactionId || null, merchant_status: 'SUBMISSION_PENDING' }
     }, now);
     if (!settled.ok) {
       const latest = await orderStore.getOwnedOrder(order.actor_id, order.order_id);
