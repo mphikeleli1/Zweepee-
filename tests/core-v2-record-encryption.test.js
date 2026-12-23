@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createCoreRecordKeyRing, encryptCoreRecord, decryptCoreRecord
+  createCoreRecordKeyRing, encryptCoreRecord, decryptCoreRecord, requiresCoreRecordEncryption
 } from '../src/core/persistence/recordEncryption.js';
 
 const ring = createCoreRecordKeyRing({
@@ -66,4 +66,12 @@ test('Core record encryption rejects weak or malformed key configuration', () =>
   assert.throws(() => createCoreRecordKeyRing({
     activeKeyVersion: 'bad version', keys: { 'bad version': 'x'.repeat(40) }
   }), /KEY_RING_INVALID/);
+});
+
+test('sensitive Core capability records share the same mandatory encryption policy', () => {
+  assert.equal(requiresCoreRecordEncryption({ capabilityId: 'employment.worklife' }), true);
+  assert.equal(requiresCoreRecordEncryption({ capability: 'employment.worklife' }), true);
+  assert.equal(requiresCoreRecordEncryption({ capabilityId: 'procurement.public_tenders' }), true);
+  assert.equal(requiresCoreRecordEncryption({ capability: 'procurement.public_tenders' }), true);
+  assert.equal(requiresCoreRecordEncryption({ capabilityId: 'commerce.food' }), false);
 });
