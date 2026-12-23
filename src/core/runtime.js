@@ -1869,7 +1869,36 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
               taskId: refundId, executionId: 'merchant-refund-review:' + refundId + ':' + role,
               recipient, responseText
             });
-            return { ...reviewed, reviewNoticeQueued: notice?.ok === true };
+            let customerNoticeQueued = false;
+            if (['MERCHANT_REFUND_SUBMITTED','MERCHANT_REFUND_PROCESSED'].includes(reviewed.outcome) &&
+                refundRecord.refund.actor_id && refundRecord.refund.order_id && tradesActorLinkStore) {
+              try {
+                const customer = await tradesActorLinkStore.resolveRecipient({
+                  actorId: refundRecord.refund.actor_id
+                });
+                const customerOrder = await universalMerchantOrders.getOwnedOrder(
+                  refundRecord.refund.actor_id, refundRecord.refund.order_id
+                );
+                if (customer?.ok && customer.provider === 'GREEN_API' &&
+                    typeof customer.address === 'string' && customerOrder?.ok) {
+                  const customerPhone = customer.address.replace(/@c\\.us$/,'');
+                  if (/^\\d{7,15}$/.test(customerPhone)) {
+                    const customerNotice = await responseOutbox.enqueue({
+                      actorId: refundRecord.refund.actor_id, provider: 'GREEN_API',
+                      inboundEventId: 'core-refund-submitted:' + refundRecord.refund.refund_reference,
+                      taskId: customerOrder.order.task_id,
+                      executionId: 'merchant-refund-submitted:' + refundId,
+                      recipient: customerPhone,
+                      responseText: reviewed.outcome === 'MERCHANT_REFUND_PROCESSED'
+                        ? 'Paystack reports that your refund has been processed. Your bank may take up to 10 business days to credit the account.'
+                        : 'Your refund has been submitted to Paystack. It is not complete yet; mrAI will update you when the provider confirms its status.'
+                    });
+                    customerNoticeQueued = customerNotice?.ok === true;
+                  }
+                }
+              } catch {}
+            }
+            return { ...reviewed, reviewNoticeQueued: notice?.ok === true, customerNoticeQueued };
           }
         }
         return reviewed;
