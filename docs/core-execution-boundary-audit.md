@@ -73,3 +73,18 @@ The current Core `mrai_executions` lifecycle uses a different state model (`PREP
 
 ### Cutover rule
 The production Core front-door route remains explicitly gated by `CORE_V2_WHATSAPP_ENABLED` and a separately provisioned `CORE_DB`. Source-level adapter registration is not proof of operational cutover. Keep the legacy route intact as the controlled fallback until the Core route has passing regression evidence and real provider configuration is verified.
+
+
+### Food payment and fulfilment ownership update
+- Food settlement orchestration now lives at `src/core/commerce/foodPaymentSettlement.js` and is invoked through Core runtime's `settleLegacyFoodPayment()` method for both signed Paystack webhook settlement and operator recovery.
+- The Worker no longer imports or owns the settlement coordinator. It supplies provider-verified payment evidence and authenticated legacy order access to the Core runtime.
+- Paid legacy-order import, courier lookup/booking, and customer/merchant notice queueing now live in `src/core/commerce/legacyFoodOrderFulfilment.js`. The same Core runtime instance is reused for settlement and fulfilment within each payment operation.
+- Existing `restaurant_orders` rows are retained as compatibility projections; the Core merchant-order store remains the authoritative new lifecycle. Worker DB projection writes remain until a separately verified dual-read/cutover migration is completed.
+- Scheduled recovery still reads eligible legacy rows and delegates fulfilment to Core. It does not directly book couriers or send WhatsApp notices.
+- Added fail-closed Core fulfilment tests. No tests/builds were run, and no database migrations, merge or deployment occurred.
+
+Remaining cutover gates:
+1. Move legacy restaurant-order read/write projections and payment-reconciliation audit writes behind explicit Core compatibility-store methods.
+2. Verify all Paystack webhook, operator-recovery and scheduled-recovery paths against existing ledger rows and provider callbacks.
+3. Prove duplicate payment webhooks, concurrent recovery, courier timeouts, ambiguous booking lookups and notice retries cannot duplicate charges, orders, bookings or messages.
+4. Only then plan a lossless migration and remove the legacy restaurant ledger.
