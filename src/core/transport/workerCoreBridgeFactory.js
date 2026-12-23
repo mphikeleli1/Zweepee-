@@ -331,11 +331,11 @@ export function createWorkerCoreBridge({
           'Condition: '+String(item.condition_label || 'Not stated').slice(0,80),
           'Price: '+price,
           'Area: '+String(item.locality || 'Not stated').slice(0,100)
-        ].join('\\n');
+        ].join('\n');
       });
-      text = 'I found '+matches.length+' published Marketplace match'+(matches.length===1?'':'es')+' for your search:\\n\\n'+
-        lines.join('\\n\\n')+
-        '\\n\\nChoose a listing below to send the seller an enquiry. Your phone number is not shared.';
+      text = 'I found '+matches.length+' published Marketplace match'+(matches.length===1?'':'es')+' for your search:\n\n'+
+        lines.join('\n\n')+
+        '\n\nChoose a listing below to send the seller an enquiry. Your phone number is not shared.';
     }
     try {
       await assertWriteOwnership();
@@ -1120,7 +1120,7 @@ export function createWorkerCoreBridge({
         'New enquiry on your mrAI Marketplace listing: '+String(listingTitle || 'your listing').slice(0,160),
         'Buyer message: '+String(buyerMessage || 'I am interested in this listing. Is it still available?').slice(0,1000),
         'Open mrAI and ask to view your Marketplace enquiries to continue. The buyer’s phone number has not been shared.'
-      ].join('\\n\\n');
+      ].join('\n\n');
       const queued = await runtime.responseOutbox.enqueue({
         actorId:sellerActorId,provider:'GREEN_API',inboundEventId:eventId,
         taskId:enquiryId,executionId:'marketplace-enquiry:'+enquiryId,
@@ -1128,8 +1128,50 @@ export function createWorkerCoreBridge({
       },now);
       if (!queued?.ok) return queued;
       const delivery = await responseDispatcher.deliverPending(sellerActorId,{now});
+      let quickReplies = null;
+      const sent = delivery?.outcomes?.some((item)=>item.ok && item.status==='SENT') === true;
+      if (sent && typeof sendInteractiveApproval === 'function') {
+        try {
+          await assertWriteOwnership();
+          const buttons = [
+            {buttonId:'core:v1:marketplace-reply:'+enquiryId+':available',buttonText:'Yes, available'},
+            {buttonId:'core:v1:marketplace-reply:'+enquiryId+':offer',buttonText:'Ask for offer'},
+            {buttonId:'core:v1:marketplace-reply:'+enquiryId+':details',buttonText:'More details'}
+          ];
+          const receipt = await sendInteractiveApproval(phone,{
+            text:'Choose a quick reply to this buyer. This sends a message through mrAI; it does not share either phone number.',
+            buttons
+          });
+          quickReplies = receipt?.success===true ? 'SENT' : 'DELIVERY_UNCERTAIN';
+        } catch (_) { quickReplies='DELIVERY_UNCERTAIN'; }
+      }
       return {ok:true,outcome:delivery?.ok?'MARKETPLACE_SELLER_NOTIFIED':'MARKETPLACE_SELLER_NOTIFICATION_QUEUED',
-        delivery};
+        quickReplies,delivery};
+    },
+    async notifyMarketplaceEnquiryParticipant({ recipientActorId, enquiryId, message, provider, eventId, now = Date.now() } = {}) {
+      if (previewOnly || !responseDispatcher || provider !== 'GREEN_API' ||
+          typeof recipientActorId !== 'string' || !recipientActorId ||
+          typeof enquiryId !== 'string' || !enquiryId || typeof eventId !== 'string' || !eventId) {
+        return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_NOT_CONFIGURED'};
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+      const recipient = await actorLinkStore.resolveRecipient({actorId:recipientActorId,now});
+      if (!recipient?.ok || recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') {
+        return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_WHATSAPP_NOT_VERIFIED'};
+      }
+      const phone = recipient.address.replace(/@c\\.us$/,'');
+      if (!/^\\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_RECIPIENT_INVALID'};
+      const queued = await runtime.responseOutbox.enqueue({
+        actorId:recipientActorId,provider:'GREEN_API',inboundEventId:eventId,
+        taskId:enquiryId,executionId:'marketplace-message:'+enquiryId+':'+eventId,
+        recipient:phone,
+        responseText:'New message in your mrAI Marketplace enquiry: '+String(message || '').slice(0,1500)+
+          '\n\nReply using the Marketplace enquiry options in WhatsApp. Phone numbers remain private.'
+      },now);
+      if (!queued?.ok) return queued;
+      const delivery = await responseDispatcher.deliverPending(recipientActorId,{now});
+      return {ok:true,outcome:delivery?.ok?'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFIED':'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_QUEUED',delivery};
     },
     prepareAndSendUniversalMerchantOrderApproval,
     async prepareAndSendTaskExecutionRequest(input = {}) {
