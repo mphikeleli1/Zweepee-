@@ -8,7 +8,7 @@
 const fail = (code) => ({ ok: false, code });
 const id = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(value);
 const cents = (value, allowZero = false) => Number.isSafeInteger(value) && (allowZero ? value >= 0 : value > 0);
-const validEmail = (value) => typeof value === 'string' && value.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+const validEmail = (value) => typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const transitions = Object.freeze({
   PREPARED: new Set(['AWAITING_APPROVAL', 'CANCELLED']),
   AWAITING_APPROVAL: new Set(['APPROVED', 'CANCELLED']),
