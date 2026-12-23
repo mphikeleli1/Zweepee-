@@ -1,7 +1,7 @@
 import { PaystackPaymentGateway } from '../../payments/paystack.js';
 
 const validEmail = value => typeof value === 'string' && value.length <= 254 &&
-  /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validReference = value => typeof value === 'string' &&
   /^[A-Za-z0-9.=-]{8,100}$/.test(value);
 const validCheckoutUrl = value => {
