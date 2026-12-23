@@ -1,5 +1,11 @@
 import { createUniversalMerchantOrderStore } from './universalMerchantOrderStore.js';
 
+// Retry only when the courier provider explicitly guarantees no booking exists.
+// Ambiguous outcomes must go through provider lookup/reconciliation, never replay.
+function isRetryableCourierBookingFailure(booking) {
+  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
+}
+
 /**
  * Shared, fail-closed settlement coordinator for signed Paystack webhooks and
  * audited operator recovery. Provider transaction IDs are never conflated with
@@ -7,7 +13,7 @@ import { createUniversalMerchantOrderStore } from './universalMerchantOrderStore
  */
 export async function settleVerifiedFoodOrder({
   env, restaurantOrders, legacyFoodOrderStore, order, paymentData, source, eventId,
-  getSettlementEvidence, fulfillOrder, isRetryableCourierBookingFailure,
+  getSettlementEvidence, fulfillOrder,
   reviewer = null, evidenceReference = null
 }) {
   const reference = String(paymentData?.reference || '');
@@ -17,7 +23,6 @@ export async function settleVerifiedFoodOrder({
   const sourceName = String(source || '').toUpperCase();
   if (!legacyFoodOrderStore || !restaurantOrders || !order ||
       typeof getSettlementEvidence !== 'function' || typeof fulfillOrder !== 'function' ||
-      typeof isRetryableCourierBookingFailure !== 'function' ||
       !['PAYSTACK_WEBHOOK', 'OPERATOR_RECOVERY'].includes(sourceName) ||
       !reference || reference !== String(order.payment_reference || '') ||
       currency !== 'ZAR' || !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
