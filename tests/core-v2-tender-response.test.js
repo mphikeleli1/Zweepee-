@@ -117,3 +117,16 @@ test('repeats the persisted question when a tender journey resumes', () => {
   });
   assert.match(result, /Which industry category/);
 });
+
+test('explains when the official tender source is not configured', () => {
+  const result = renderTenderCoreResponse({ outcome: 'TENDER_SOURCE_NOT_CONFIGURED' });
+  assert.match(result, /not configured here yet/i);
+  assert.match(result, /https:\/\/www\.etenders\.gov\.za\//);
+  assert.match(result, /Nothing has been submitted/i);
+});
+
+test('explains a temporary source outage without inventing tender results', () => {
+  const result = renderTenderCoreResponse({ outcome: 'TENDER_SOURCE_UNAVAILABLE' });
+  assert.match(result, /could not reach the official National Treasury tender-data feed/i);
+  assert.match(result, /no current tender result or status has been confirmed/i);
+});
