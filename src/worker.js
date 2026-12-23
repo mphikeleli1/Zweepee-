@@ -4735,13 +4735,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
             (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(),
-              'Verified charge did not match the pending order amount, transaction or state')
-            .run();
+          const paymentClaimKey = `paystack_${eventId}`;
+          const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
+          const mismatchRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertPaymentClaimOwnership});
+          const recorded = await mismatchRuntime.recordLegacyFoodPaymentReconciliation({
+            eventId:String(eventId),paymentReference:String(txId),amountCents,
+            status:'NEEDS_RECONCILIATION',
+            resolutionNote:'Verified charge did not match the pending order amount, transaction or state',now:Date.now()
+          });
+          if (!recorded?.ok) return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:recorded?.code||'CORE_RECONCILIATION_STORE_UNAVAILABLE'}),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
@@ -4765,12 +4767,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           isRetryableCourierBookingFailure
         });
         if (!settlement.ok) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, Date.now(),
-              `Shared settlement coordinator rejected payment: ${String(settlement.reason || 'unknown').slice(0,300)}`).run();
+          const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
+            eventId:String(eventId),paymentReference:String(txId),amountCents,status:'NEEDS_RECONCILIATION',
+            resolutionNote:`Shared settlement coordinator rejected payment: ${String(settlement.reason || 'unknown').slice(0,300)}`,now:Date.now()
+          });
+          if (!recorded?.ok) return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:recorded?.code||'CORE_RECONCILIATION_STORE_UNAVAILABLE'}),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
           await idempotency.complete(`paystack_${eventId}`, {
             processed: false, reconciliationRequired: true, reason: settlement.reason
           });
