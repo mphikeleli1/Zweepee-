@@ -17,6 +17,11 @@ import { createApplicationPackJourneyAdapter } from './applicationPackJourney.js
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function taskEntity(task, type) {
   const item = Array.isArray(task?.entities) ? task.entities.find((entity) => entity?.type === type) : null;
   return text(item?.value, 160);
@@ -133,13 +138,14 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       if (profile && task.intent === 'CV_REQUEST') {
         const prepared = prepareCandidateCv({ profile, version: 'master' });
         if (!prepared.ok) return prepared;
+        const cvSha256 = await sha256Hex(prepared.cv.text);
         if (typeof deliverCandidateCv !== 'function') {
           return fail('CANDIDATE_CV_DELIVERY_UNAVAILABLE', { retrySafe:true });
         }
         let delivery;
         try {
           delivery = await deliverCandidateCv({
-            actorId,taskId:task.taskId,profile,cv:prepared.cv,quality:prepared.quality
+            actorId,taskId:task.taskId,profile,cv:prepared.cv,cvSha256,quality:prepared.quality
           });
         } catch (_) {
           return fail('CANDIDATE_CV_DELIVERY_PENDING', { retrySafe:true });
@@ -155,6 +161,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
           identityId: profile.identityId,
           quality: prepared.quality,
           cvObjectKey:delivery.objectKey,
+          cvSha256,
           deliveryReceiptId:delivery.receiptId,
           approvalStatus:'PENDING_CANDIDATE_REVIEW'
         });
