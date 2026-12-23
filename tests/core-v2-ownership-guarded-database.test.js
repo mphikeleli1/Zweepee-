@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOwnershipGuardedD1 } from '../src/core/transport/ownershipGuardedDatabase.js';
+import { createOwnershipGuardedD1, createOwnershipGuardedKV } from '../src/core/transport/ownershipGuardedDatabase.js';
 
 function fakeD1() {
   const executed = [];
@@ -74,4 +74,35 @@ test('D1 exec is fence-checked', async () => {
 test('guard requires a live sender ownership assertion', () => {
   const { db } = fakeD1();
   assert.throws(() => createOwnershipGuardedD1(db, null), /sender ownership assertion/);
+});
+
+
+test('Core employment KV reads and writes are checked against the sender fence', async () => {
+  const executed=[];
+  const namespace={
+    async get(key){executed.push(['get',key]);return 'saved';},
+    async put(key,value,options){executed.push(['put',key,value,options]);},
+    async delete(key){executed.push(['delete',key]);},
+    async list(options){executed.push(['list',options]);return {keys:[]};}
+  };
+  let checks=0;
+  const guarded=createOwnershipGuardedKV(namespace,async()=>{checks++;});
+  assert.equal(await guarded.get('candidate:1'),'saved');
+  await guarded.put('candidate:1','updated',{expirationTtl:60});
+  await guarded.delete('candidate:1');
+  await guarded.list({prefix:'candidate:'});
+  assert.equal(checks,4);
+  assert.equal(executed.length,4);
+});
+
+test('a lost sender fence prevents employment onboarding KV mutation', async () => {
+  const executed=[];
+  const namespace={
+    async get(){return null;},
+    async put(...args){executed.push(args);},
+    async delete(){executed.push('delete');}
+  };
+  const guarded=createOwnershipGuardedKV(namespace,async()=>{throw new Error('SENDER_FENCE_LOST');});
+  await assert.rejects(guarded.put('candidate:1','unsafe'),/SENDER_FENCE_LOST/);
+  assert.equal(executed.length,0);
 });
