@@ -137,7 +137,7 @@ export class D1ExecutionStore {
 
   async confirmLegacyProviderEvidence({ executionId, providerId, providerReference, confirmedAt, sourceUrl }, now) {
     const row = await this.db.prepare(
-      'SELECT status, user_reported_reference FROM agent_executions WHERE execution_id = ?'
+      'SELECT status, user_reported_reference, actor_id, destination, action FROM agent_executions WHERE execution_id = ?'
     ).bind(executionId).first();
     if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
     if (!['AWAITING_USER_PORTAL', 'USER_REPORTED_SUBMISSION'].includes(row.status)) {
@@ -161,6 +161,7 @@ export class D1ExecutionStore {
     }
     return {
       success: true, status: 'COMPLETED', providerReference,
+      actorId: row.actor_id, destination: row.destination, action: row.action,
       evidence: { providerId, providerReference, confirmedAt, sourceUrl, verification: 'SIGNED_PROVIDER_CALLBACK' }
     };
   }
