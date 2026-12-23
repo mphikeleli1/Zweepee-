@@ -1881,8 +1881,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
                 );
                 if (customer?.ok && customer.provider === 'GREEN_API' &&
                     typeof customer.address === 'string' && customerOrder?.ok) {
-                  const customerPhone = customer.address.replace(/@c\\.us$/,'');
-                  if (/^\\d{7,15}$/.test(customerPhone)) {
+                  const customerPhone = customer.address.replace(/@c\.us$/,'');
+                  if (/^\d{7,15}$/.test(customerPhone)) {
                     const customerNotice = await responseOutbox.enqueue({
                       actorId: refundRecord.refund.actor_id, provider: 'GREEN_API',
                       inboundEventId: 'core-refund-submitted:' + refundRecord.refund.refund_reference,
