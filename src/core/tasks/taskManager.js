@@ -139,6 +139,43 @@ export async function updatePreparedTaskRecord(store, {
   }
 }
 
+/**
+ * CAS update for metadata on a prepared task without changing its lifecycle
+ * state. Callers must pin the exact capability, intent and record kind.
+ */
+export async function updatePreparedTaskMetadata(store, {
+  actorId, taskId, expectedVersion, expectedCapabilityId, expectedIntent,
+  expectedKind, update
+}, now = Date.now()) {
+  if (typeof update !== 'function' || !isText(actorId) || !isText(taskId) ||
+      !isText(expectedCapabilityId) || !isText(expectedIntent) || !isText(expectedKind) ||
+      !Number.isInteger(expectedVersion) || expectedVersion < 1) {
+    return fail('PREPARED_TASK_METADATA_INPUT_INVALID');
+  }
+  const found = await getTask(store, actorId, taskId);
+  if (!found.ok) return found;
+  const current = found.task;
+  if (current.version !== expectedVersion) return fail('TASK_VERSION_CONFLICT');
+  if (current.status !== 'PREPARED' || current.actorId !== actorId ||
+      current.capabilityId !== expectedCapabilityId || current.intent !== expectedIntent ||
+      current.preparedActionRef?.kind !== expectedKind ||
+      current.preparedActionRef?.sourceTaskId !== taskId) {
+    return fail('PREPARED_TASK_METADATA_SCOPE_MISMATCH');
+  }
+  let preparedActionRef;
+  try { preparedActionRef = update(structuredClone(current.preparedActionRef)); }
+  catch (_) { return fail('PREPARED_TASK_METADATA_UPDATE_INVALID'); }
+  if (!isRecord(preparedActionRef) || preparedActionRef.kind !== expectedKind ||
+      preparedActionRef.sourceTaskId !== taskId) {
+    return fail('PREPARED_TASK_METADATA_INVARIANT_VIOLATION');
+  }
+  const next = { ...current, preparedActionRef, version: current.version + 1, updatedAt: now };
+  try {
+    const saved = await store.compareAndSwap(actorId, taskId, current.version, current.status, next);
+    return saved ? { ok: true, task: next } : fail('TASK_VERSION_CONFLICT');
+  } catch (_) { return fail('TASK_PERSISTENCE_FAILED'); }
+}
+
 export async function transitionTask(store, {
   actorId,
   taskId,
