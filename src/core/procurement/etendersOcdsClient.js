@@ -192,17 +192,30 @@ export function createEtendersOcdsClient({
           tender.title, tender.description, tender.category,
           tender.additionalCategories.join(' '), tender.procuringEntity
         ].join(' ').toLowerCase();
-        const matchedTerms = terms.filter((term) => searchable.includes(term));
+        const scopeTerms = termsFor({ workScope });
+        const categoryTerms = termsFor({ industryCategory });
+        const scopeMatches = scopeTerms.filter((term) => searchable.includes(term));
+        const categoryMatches = categoryTerms.filter((term) => searchable.includes(term));
+        const matchedTerms = [...new Set([...scopeMatches, ...categoryMatches])];
         if (!matchedTerms.length) continue;
         const requestedLocation = safeText(operatingLocation, 180).toLowerCase();
         const noticeText = [tender.title, tender.description, tender.procuringEntity]
           .filter(Boolean).join(' ').toLowerCase();
-        const locationMatch = !requestedLocation ? 'NOT_REQUESTED'
-          : noticeText.includes(requestedLocation) ? 'TEXT_MATCH_IN_NOTICE'
-            : 'NOT_STATED_BY_SOURCE';
+        const locationEvidence = !requestedLocation ? 'NOT_REQUESTED'
+          : noticeText.includes(requestedLocation) ? 'EXPLICIT_NOTICE_TEXT_MATCH'
+            : 'NOT_CONFIRMED_BY_SOURCE';
+        const denominator = scopeTerms.length + categoryTerms.length;
+        tender.businessMatch = {
+          relevanceScore: denominator ? Math.round((scopeMatches.length + categoryMatches.length) / denominator * 100) : 0,
+          scopeMatches,
+          categoryMatches,
+          locationEvidence
+        };
         tender.matchEvidence = {
           termMatches: matchedTerms,
-          operatingLocation: locationMatch
+          operatingLocation: locationEvidence === 'EXPLICIT_NOTICE_TEXT_MATCH'
+            ? 'TEXT_MATCH_IN_NOTICE' : locationEvidence === 'NOT_CONFIRMED_BY_SOURCE'
+              ? 'NOT_STATED_BY_SOURCE' : 'NOT_REQUESTED'
         };
         if (tender.closingAt) {
           const closing = Date.parse(tender.closingAt);
@@ -217,8 +230,8 @@ export function createEtendersOcdsClient({
     }
     const results = [...collected.values()]
       .sort((a, b) => {
-        const relevance = (b.matchEvidence?.termMatches?.length || 0) -
-          (a.matchEvidence?.termMatches?.length || 0);
+        const relevance = (b.businessMatch?.relevanceScore || 0) -
+          (a.businessMatch?.relevanceScore || 0);
         if (relevance) return relevance;
         const da = Date.parse(a.closingAt || '') || Number.MAX_SAFE_INTEGER;
         const db = Date.parse(b.closingAt || '') || Number.MAX_SAFE_INTEGER;
