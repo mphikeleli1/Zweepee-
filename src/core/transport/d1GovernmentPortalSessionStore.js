@@ -81,7 +81,7 @@ export function createD1GovernmentPortalSessionStore({
         WHERE session_record_id=? AND actor_id=? AND task_id=? LIMIT 1
       `).bind(id, actor, task).first();
       if (!row) return { ok: false, code: 'GOV_PORTAL_SESSION_NOT_FOUND' };
-      if (row.status !== 'ACTIVE' || Number(row.expires_at) <= now()) return { ok: false, code: 'GOV_PORTAL_SESSION_EXPIRED_OR_REVOKED' };
+      if (row.status !== 'ACTIVE' || Math.min(Number(row.expires_at), Number(row.live_view_expires_at)) <= now()) return { ok: false, code: 'GOV_PORTAL_SESSION_EXPIRED_OR_REVOKED' };
       try {
         const secret = await decrypt(row.secret_ciphertext, encryptionSecret, actor, task, id);
         return { ok: true, session: { ...secret, destination: row.destination,
@@ -104,8 +104,8 @@ export function createD1GovernmentPortalSessionStore({
       const result = await db.prepare(`
         UPDATE core_v2_government_portal_sessions
         SET status='EXPIRED', secret_ciphertext=NULL, updated_at=?
-        WHERE status='ACTIVE' AND expires_at<=?
-      `).bind(nowMs, nowMs).run();
+        WHERE status='ACTIVE' AND (expires_at<=? OR live_view_expires_at<=?)
+      `).bind(nowMs, nowMs, nowMs).run();
       return { ok: true, expired: Number(result?.meta?.changes || 0) };
     }
   });
