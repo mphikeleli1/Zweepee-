@@ -46,7 +46,6 @@ import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonA
 import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
 import { createMarketplaceEnquiryButtonAdapter } from './transport/marketplaceEnquiryButtonAdapter.js';
 import { createMarketplaceEnquiryReplyButtonAdapter } from './transport/marketplaceEnquiryReplyButtonAdapter.js';
-import { createMarketplaceEnquiryReplyButtonAdapter as createMarketplaceQuickReplyButtonAdapter } from './transport/marketplaceEnquiryReplyButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
@@ -1765,9 +1764,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     const marketplaceEnquiryReplyButtonAdapter = createMarketplaceEnquiryReplyButtonAdapter({
       sendMarketplaceEnquiryMessage: (input) => runtime.sendMarketplaceEnquiryMessage(input)
     });
-    const marketplaceQuickReplyButtonAdapter = createMarketplaceQuickReplyButtonAdapter({
-      sendMarketplaceEnquiryMessage: (input) => runtime.sendMarketplaceEnquiryMessage(input)
-    });
     const existingButtonAdapter = modalityAdapters.BUTTON || null;
     const routeButton = async (input, method) => {
       const buttonId = input?.envelope?.content?.buttonId;
@@ -1778,7 +1774,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         return marketplaceEnquiryButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-reply:')) {
-        return marketplaceQuickReplyButtonAdapter[method](input);
+        return marketplaceEnquiryReplyButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
         return merchantOrderApprovalAdapter[method](input);
