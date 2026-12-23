@@ -195,38 +195,58 @@ export function createUniversalMerchantOrderStore(db) {
       return { ok: true, refund: saved, replay: false };
     },
 
-    async approveRefund({ refundId, actorId, approvedBy, reviewedBy } = {}, now = Date.now()) {
-      if (!id(refundId) || !id(actorId) || typeof approvedBy !== 'string' || !approvedBy.trim() ||
-          typeof reviewedBy !== 'string' || !reviewedBy.trim() ||
-          approvedBy.trim().toLowerCase() === reviewedBy.trim().toLowerCase()) {
-        return fail('MERCHANT_REFUND_APPROVAL_INVALID');
-      }
-      const result = await db.prepare(`UPDATE core_v2_merchant_refunds
-        SET status='AWAITING_REVIEW',approved_by=?,reviewed_by=?,updated_at=?
-        WHERE refund_id=? AND actor_id=? AND status='REQUESTED'`)
-        .bind(approvedBy.trim(),reviewedBy.trim(),now,refundId,actorId).run();
-      const refund = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? AND actor_id=? LIMIT 1')
-        .bind(refundId,actorId).first();
-      if (!refund) return fail('MERCHANT_REFUND_NOT_FOUND');
-      if (Number(result?.meta?.changes || 0) !== 1 && refund.status !== 'AWAITING_REVIEW') {
-        return fail('MERCHANT_REFUND_NOT_AWAITING_APPROVAL');
-      }
-      return { ok: true, refund, replay: Number(result?.meta?.changes || 0) !== 1 };
+    async getRefundById(refundId) {
+      if (!id(refundId)) return fail('MERCHANT_REFUND_ID_INVALID');
+      const refund = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? LIMIT 1')
+        .bind(refundId).first();
+      return refund ? { ok: true, refund } : fail('MERCHANT_REFUND_NOT_FOUND');
     },
 
-    async claimRefundSubmission({ refundId, actorId } = {}, now = Date.now()) {
-      if (!id(refundId) || !id(actorId)) return fail('MERCHANT_REFUND_CLAIM_INVALID');
+    async recordRefundReviewApproval({ refundId, reviewerId, role } = {}, now = Date.now()) {
+      if (!id(refundId) || !id(reviewerId) ||
+          !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(role)) {
+        return fail('MERCHANT_REFUND_APPROVAL_INVALID');
+      }
+      const current = await this.getRefundById(refundId);
+      if (!current.ok) return current;
+      const refund = current.refund;
+      if (!['REQUESTED','AWAITING_REVIEW'].includes(refund.status)) {
+        return fail('MERCHANT_REFUND_NOT_AWAITING_REVIEW');
+      }
+      const field = role === 'MERCHANT_REFUND_APPROVER' ? 'approved_by' : 'reviewed_by';
+      const otherField = role === 'MERCHANT_REFUND_APPROVER' ? 'reviewed_by' : 'approved_by';
+      const existing = refund[field];
+      if (existing && String(existing).toLowerCase() !== reviewerId.toLowerCase()) {
+        return fail('MERCHANT_REFUND_ROLE_ALREADY_FILLED');
+      }
+      if (refund[otherField] && String(refund[otherField]).toLowerCase() === reviewerId.toLowerCase()) {
+        return fail('MERCHANT_REFUND_REVIEWERS_MUST_BE_DISTINCT');
+      }
+      if (existing) return { ok: true, refund, replay: true };
+      const approvedBy = role === 'MERCHANT_REFUND_APPROVER' ? reviewerId : refund.approved_by;
+      const reviewedBy = role === 'INDEPENDENT_REFUND_REVIEWER' ? reviewerId : refund.reviewed_by;
+      const nextStatus = approvedBy && reviewedBy ? 'AWAITING_REVIEW' : 'REQUESTED';
+      const result = await db.prepare(`UPDATE core_v2_merchant_refunds
+        SET approved_by=?,reviewed_by=?,status=?,updated_at=?
+        WHERE refund_id=? AND status=? AND approved_by IS ? AND reviewed_by IS ?`)
+        .bind(approvedBy || null,reviewedBy || null,nextStatus,now,refundId,refund.status,
+          refund.approved_by || null,refund.reviewed_by || null).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return fail('MERCHANT_REFUND_APPROVAL_CONFLICT');
+      return this.getRefundById(refundId);
+    },
+
+    async claimRefundSubmission({ refundId } = {}, now = Date.now()) {
+      if (!id(refundId)) return fail('MERCHANT_REFUND_CLAIM_INVALID');
       const result = await db.prepare(`UPDATE core_v2_merchant_refunds
         SET status='PROCESSING',updated_at=?
-        WHERE refund_id=? AND actor_id=? AND status='AWAITING_REVIEW'
+        WHERE refund_id=? AND status='AWAITING_REVIEW'
           AND approved_by IS NOT NULL AND reviewed_by IS NOT NULL
           AND lower(approved_by)<>lower(reviewed_by)`)
-        .bind(now,refundId,actorId).run();
-      const refund = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? AND actor_id=? LIMIT 1')
-        .bind(refundId,actorId).first();
-      if (!refund) return fail('MERCHANT_REFUND_NOT_FOUND');
+        .bind(now,refundId).run();
+      const refund = await this.getRefundById(refundId);
+      if (!refund.ok) return refund;
       return Number(result?.meta?.changes || 0) === 1
-        ? { ok: true, refund }
+        ? { ok: true, refund: refund.refund }
         : fail('MERCHANT_REFUND_ALREADY_CLAIMED_OR_NOT_APPROVED');
     },
 
