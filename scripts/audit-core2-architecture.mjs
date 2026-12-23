@@ -165,6 +165,17 @@ const personalAgent = get('src/agents/personalAgent.js');
     bridgeOwnsCombinedHandover: coreBridgeFactory.includes('async function handoverEmploymentJourney') &&
       coreBridgeFactory.includes('async function recoverEmploymentOwnerState') &&
       coreBridgeFactory.includes('async function recoverEmploymentHandover'),
+    cleanEmploymentActivationRequiresExplicitProof:
+      coreBridgeFactory.includes('async function activateCoreForCleanEmploymentState') &&
+      coreBridgeFactory.includes('noPendingApplicationPack:true') &&
+      coreBridgeFactory.includes('noPendingEmployerQuestions:true') &&
+      coreBridgeFactory.includes('noPendingCvDocuments:true'),
+    workerCleanActivationChecksLegacyState:
+      worker.includes('const noActiveOnboarding =') &&
+      worker.includes('const noPendingApplicationPack =') &&
+      worker.includes('const noPendingEmployerQuestions =') &&
+      worker.includes('const noPendingCvDocuments =') &&
+      worker.includes('activateCoreForCleanEmploymentState'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
