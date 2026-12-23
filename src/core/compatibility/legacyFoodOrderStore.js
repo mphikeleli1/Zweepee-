@@ -22,6 +22,50 @@ export function createLegacyFoodOrderStore(db){
    String(previousState||'PENDING'),resolvedState,reviewer,evidenceReference,now).run();
   return {ok:true,outcome:'LEGACY_FOOD_OPERATOR_AUDIT_RECORDED'};
  }
+ async function quarantineStaleNoticeClaims({now=Date.now(),staleBefore=now-300000}={}){
+  if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(staleBefore)||staleBefore<0||staleBefore>now)
+   return fail('LEGACY_FOOD_NOTICE_RECOVERY_INVALID');
+  const updates=[
+   db.prepare(`UPDATE restaurant_orders SET payment_initialization_state='UNCERTAIN',
+    payment_initialization_error='STALE_PAYSTACK_INITIALIZATION_CLAIM',updated_at=?
+    WHERE payment_initialization_state='PROCESSING' AND updated_at<?`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN',
+    restaurant_notification_error='STALE_NOTIFICATION_CLAIM',updated_at=?
+    WHERE restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET food_expiry_customer_notice_state='UNCERTAIN',
+    food_expiry_customer_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE food_expiry_customer_notice_state='PROCESSING' AND updated_at<?`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET food_expiry_owner_notice_state='UNCERTAIN',
+    food_expiry_owner_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE food_expiry_owner_notice_state='PROCESSING' AND updated_at<?`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET courier_failure_customer_notice_state='UNCERTAIN',
+    courier_failure_customer_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
+      AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET courier_failure_owner_notice_state='UNCERTAIN',
+    courier_failure_owner_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
+      AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET courier_booking_customer_notice_state='UNCERTAIN',
+    courier_booking_customer_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE courier_booking_customer_notice_state='PROCESSING' AND updated_at<? AND courier_booking_id IS NOT NULL`).bind(now,staleBefore),
+   db.prepare(`UPDATE restaurant_orders SET courier_booking_owner_notice_state='UNCERTAIN',
+    courier_booking_owner_notice_error='STALE_NOTICE_CLAIM',updated_at=?
+    WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<? AND courier_booking_id IS NOT NULL`).bind(now,staleBefore)
+  ];
+  const results=await db.batch(updates);
+  return {ok:true,updated:results.reduce((n,r)=>n+Number(r?.meta?.changes||0),0),outcome:'STALE_FOOD_NOTICE_CLAIMS_QUARANTINED'};
+ }
+ async function recordCoreNotificationQueued({orderId,outboxId,now=Date.now()}={}){
+  if(typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)||
+   typeof outboxId!=='string'||!outboxId.trim()||outboxId.length>200||!Number.isSafeInteger(now)||now<0)
+   return fail('LEGACY_FOOD_NOTIFICATION_QUEUE_INVALID');
+  const result=await db.prepare(`UPDATE restaurant_orders SET
+   core_notification_queued_at=COALESCE(core_notification_queued_at,?),
+   core_notification_outbox_id=COALESCE(core_notification_outbox_id,?)
+   WHERE order_id=?`).bind(now,outboxId,orderId).run();
+  return {ok:true,changes:Number(result?.meta?.changes||0),outcome:'CORE_FOOD_NOTIFICATION_QUEUE_RECORDED'};
+ }
  async function updateCourierProjection({orderId,bookingId,trackingUrl,deliveryStatus,now=Date.now()}={}){
   let url;try{url=new URL(trackingUrl);}catch(_){return fail('LEGACY_FOOD_COURIER_PROJECTION_INVALID');}
   if(typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)||typeof bookingId!=='string'||!/^[A-Za-z0-9._:-]{6,160}$/.test(bookingId)||
@@ -33,5 +77,5 @@ export function createLegacyFoodOrderStore(db){
    .bind(bookingId,url.toString(),deliveryStatus,deliveryStatus,now,orderId,bookingId).run();
   return {ok:true,changes:Number(result?.meta?.changes||0),outcome:'LEGACY_FOOD_COURIER_PROJECTION_UPDATED'};
  }
- return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection});
+ return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection,quarantineStaleNoticeClaims,recordCoreNotificationQueued});
 }
