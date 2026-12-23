@@ -796,6 +796,23 @@ export function createWorkerCoreBridge({
           } };
         }
         const answers = saPreparation.preparation.answers || {};
+        const destination = saPreparation.preparation.destination;
+        const submissionActions = {
+          HOME_AFFAIRS: 'SUBMIT_APPLICATION',
+          SASSA: 'SUBMIT_APPLICATION',
+          NSFAS: 'SUBMIT_APPLICATION',
+          SARS: 'SUBMIT_TAX_FILING',
+          CIPC: 'SUBMIT_CIPC_FILING',
+          MUNICIPAL: 'SUBMIT_MUNICIPAL_REQUEST',
+          CCMA: 'SUBMIT_CCMA_REFERRAL'
+        };
+        const submissionAction = submissionActions[destination];
+        if (!submissionAction) {
+          return { ...result, governmentSubmission: {
+            ok: false, code: 'GOVERNMENT_SUBMISSION_ACTION_UNSUPPORTED',
+            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+          } };
+        }
         const previewSummary = Object.entries(answers).map(([key, value]) =>
           key + ': ' + String(value).slice(0, 1200)).join('\n').slice(0, 6000);
         const approval = await runtime.prepareTaskAction({
@@ -805,9 +822,9 @@ export function createWorkerCoreBridge({
           expiresAt: (typeof input.now === 'function' ? input.now() : Date.now()) + 15 * 60 * 1000,
           provider: 'sa-government-submissions',
           domain: 'applications',
-          action: 'SUBMIT_APPLICATION',
+          action: submissionAction,
           actionInput: {
-            destination: saPreparation.preparation.destination,
+            destination,
             payload: answers,
             previewSummary
           },
@@ -821,7 +838,7 @@ export function createWorkerCoreBridge({
         }
         const approvalText = [
           'Review this government application before submission.',
-          'Destination: ' + saPreparation.preparation.destination,
+          'Destination: ' + destination + ' | Operation: ' + submissionAction,
           'Official route: ' + saPreparation.preparation.officialUrl,
           'Application details:',
           previewSummary,
