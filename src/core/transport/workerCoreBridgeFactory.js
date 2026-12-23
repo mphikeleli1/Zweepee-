@@ -1034,6 +1034,22 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
+      if (result?.ok && [
+          'CANDIDATE_CV_APPROVED','CANDIDATE_CV_ALREADY_APPROVED','CANDIDATE_CV_APPROVAL_RECOVERED'
+        ].includes(result.outcome) && responseDispatcher && typeof input.eventId === 'string') {
+        const taskId = result.taskId;
+        if (typeof taskId === 'string' && taskId) {
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId:identity.actorId,provider:input.provider,inboundEventId:input.eventId,
+            taskId,executionId:'candidate-cv-approved:'+taskId+':'+result.cvSha256,
+            recipient:identity.address.replace(/@c\\.us$/,''),
+            responseText:'Your CV draft has been approved. This approval applies only to the exact version you reviewed. It does not share the CV with an employer or submit any job application.'
+          },typeof input.now === 'function' ? input.now() : Date.now());
+          if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{
+            now:typeof input.now === 'function' ? input.now() : Date.now()
+          });
+        }
+      }
       const saPreparation = result?.startedTask?.outcome === 'SA_SERVICE_PACK_PREPARED'
         ? result.startedTask
         : result?.outcome === 'SA_SERVICE_PACK_PREPARED' ? result : null;
