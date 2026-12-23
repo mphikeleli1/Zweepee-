@@ -99,7 +99,7 @@ export function renderTenderCoreResponse(result) {
       ? 'Supplier registration: Check the tender’s current CSD requirements. If your business is not registered, use the official CSD process at https://secure.csd.gov.za/Home/RegistrationProcess. Complete email activation and any OTP directly on CSD; never send credentials or OTPs to mrAI. mrAI has not verified your registration.'
       : null,
     prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION' && prepared.supplierReadiness
-      ? 'Supplier readiness (your answers, not independent verification):\\n' +
+      ? 'Supplier readiness (your answers, not independent verification):\n' +
         prepared.supplierReadiness.checks.map((item) => item.key.replaceAll('_', ' ') + ': ' +
           item.status.replaceAll('_', ' ').toLowerCase()).join('\n') +
         '\nEligibility: not assessed. The full tender notice and amendments still need review.'
