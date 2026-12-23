@@ -105,4 +105,6 @@ test('bid preparation shows only source-published eligibility text and document 
   assert.match(result, /Bid specification/);
   assert.match(result, /https:\/\/www\.etenders\.gov\.za\/specification\.pdf/);
   assert.match(result, /Nothing has been submitted/);
+  assert.match(result, /official CSD process/i);
+  assert.match(result, /never send credentials or OTPs to mrAI/i);
 });
