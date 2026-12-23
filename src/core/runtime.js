@@ -43,6 +43,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
+import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
@@ -1738,9 +1739,15 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       recoverTaskAction: (input) => runtime.recoverTaskAction(input),
       assertWriteOwnership
     }) : null;
+    const marketplacePublicationButtonAdapter = createMarketplacePublicationButtonAdapter({
+      approveMarketplacePublication: (input) => runtime.approveMarketplacePublication(input)
+    });
     const existingButtonAdapter = modalityAdapters.BUTTON || null;
     const routeButton = async (input, method) => {
       const buttonId = input?.envelope?.content?.buttonId;
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-publish:')) {
+        return marketplacePublicationButtonAdapter[method](input);
+      }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
         return merchantOrderApprovalAdapter[method](input);
       }
