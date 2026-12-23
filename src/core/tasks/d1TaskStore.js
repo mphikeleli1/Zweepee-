@@ -5,7 +5,7 @@
  * record_json then contains only the reviewed index envelope required by
  * deduplication, ownership/lifecycle checks and the atomic response outbox.
  */
-import { encryptCoreRecord, decryptCoreRecord } from '../persistence/recordEncryption.js';
+import { encryptCoreRecord, decryptCoreRecord, requiresCoreRecordEncryption } from '../persistence/recordEncryption.js';
 
 const TABLE = 'core_v2_tasks';
 const IMMUTABLE_TASK_FIELDS = Object.freeze([
@@ -91,7 +91,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
   return Object.freeze({
     async createBatch(records) {
       if (!Array.isArray(records) || records.length === 0) return false;
-      if (!keyRing && records.some((record) => record?.capabilityId === 'employment.worklife')) return false;
+      if (!keyRing && records.some((record) => requiresCoreRecordEncryption(record))) return false;
       const existing = await Promise.all(records.map((record) => db.prepare(
         `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
           interrupted_journey_id, interrupted_journey_version, journey_disposition, status, version,
@@ -204,7 +204,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
     },
 
     async compareAndSwapWithResponse(actorId, taskId, expectedVersion, expectedStatus, nextRecord, response) {
-      if (!keyRing && nextRecord?.capabilityId === 'employment.worklife') return false;
+      if (!keyRing && requiresCoreRecordEncryption(nextRecord)) return false;
       if (!response || response.actorId !== actorId || typeof response.outboxId !== 'string' || !response.outboxId ||
           typeof response.provider !== 'string' || !['GREEN_API', 'META_WEBHOOK'].includes(response.provider) ||
           typeof response.inboundEventId !== 'string' || !response.inboundEventId ||
