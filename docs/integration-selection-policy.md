@@ -11,7 +11,7 @@ Apply this policy to every capability domain: government, payments, refunds, com
 1. **Official direct API or webhook.** Use the service owner's documented interface with mrAI-issued credentials and the required authorisation.
 2. **Official delegated or approved integration programme.** Apply for access in mrAI's own name, complete certification/trade testing and obtain the necessary user/delegation permissions. This is still a direct integration when mrAI connects to the service owner.
 3. **Permitted customer-side portal workflow.** Where no API exists, use a customer-authorised, terms-compliant workflow only if the service owner permits automation. Do not bypass CAPTCHA, MFA, access controls, rate limits or other safeguards. Otherwise prepare the application and hand the user to the official portal.
-4. **Third-party partner.** Use only when no viable authorised direct route exists for the exact action and destination. Verify the partner's legal authority, scope, technical contract, data handling, evidence, idempotency and recovery before enabling it.
+4. **Third-party partner.** Use only when no viable authorised direct API or permitted portal route exists for the exact action and destination. Verify the partner's legal authority, scope, technical contract, data handling, evidence, idempotency and recovery. Partner fallback must also be explicitly enabled by an operator; configuration alone must never activate it.
 
 A provider's marketing claim, public website, data lookup API or API gateway does not prove that it supports the required write/filing action. Verify the exact action, entity, document type, jurisdiction, customer eligibility and production access.
 
@@ -24,7 +24,7 @@ A provider's marketing claim, public website, data lookup API or API gateway doe
 - Do not store or request a customer's portal password, PIN or OTP to make an integration possible.
 - Keep user consent, exact-action approval, idempotency and authoritative provider verification in Core for direct and partner routes alike.
 - If no authorised route is available, preserve preparation and clearly report NOT_CONNECTED / NOT_SUBMITTED. Do not simulate success or silently route to a partner.
-- A partner route must be visibly classified as fallback and must have an explicit destination/action allowlist. Unknown outcomes must be reconciled before any retry.
+- A partner route must be visibly classified as fallback, must have an explicit destination/action allowlist, and must remain disabled unless `GOVERNMENT_PARTNER_FALLBACK_ENABLED=true` is deliberately set after review. Unknown outcomes must be reconciled before any retry.
 
 ## Government filing status recorded for this implementation
 
