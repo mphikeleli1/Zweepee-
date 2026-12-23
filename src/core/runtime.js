@@ -1100,6 +1100,16 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
       return legacyFoodOrderStore.recordPaymentReconciliationEvent(input);
     },
+    quarantineLegacyFoodNoticeClaims(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
+      return legacyFoodOrderStore.quarantineStaleNoticeClaims(input);
+    },
+    recordLegacyFoodNotificationQueued(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
+      return legacyFoodOrderStore.recordCoreNotificationQueued(input);
+    },
     recordLegacyFoodCourierProjection(input = {}) {
       if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
