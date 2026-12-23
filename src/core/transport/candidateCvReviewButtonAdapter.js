@@ -64,8 +64,11 @@ export function createCandidateCvReviewButtonAdapter({
       currentProfile = await db.prepare("SELECT c.updated_at,c.phone_number FROM employment_candidates c JOIN employment_candidate_identities i ON i.identity_id=? AND i.legacy_candidate_id=c.candidate_id AND i.status='ACTIVE' WHERE c.candidate_id=? AND c.status='ACTIVE' LIMIT 1")
         .bind(task.preparedActionRef.identityId,task.preparedActionRef.candidateId).first();
     } catch (_) { return fail('CANDIDATE_CV_PROFILE_REVISION_LOOKUP_FAILED',{retrySafe:true}); }
-    if (!currentProfile || String(currentProfile.phone_number || '').replace(/[^0-9]/g,'') !== envelope.authenticatedRecipientPhone ||
-        !Number.isSafeInteger(Number(task.preparedActionRef.candidateProfileUpdatedAt)) ||
+    if (!currentProfile ||
+        String(currentProfile.phone_number || '').replace(/[^0-9]/g,'') !== envelope.authenticatedRecipientPhone) {
+      return fail('CANDIDATE_CV_CANDIDATE_BINDING_MISMATCH');
+    }
+    if (!Number.isSafeInteger(Number(task.preparedActionRef.candidateProfileUpdatedAt)) ||
         Number(currentProfile.updated_at) !== Number(task.preparedActionRef.candidateProfileUpdatedAt)) {
       return fail('CANDIDATE_CV_VERSION_SUPERSEDED');
     }
