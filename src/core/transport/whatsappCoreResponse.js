@@ -136,12 +136,12 @@ function governmentApplicationsListText(result) {
   const applications = result?.startedTask?.result?.applications || result?.applications;
   if (!Array.isArray(applications)) return '';
   if (!applications.length) return "You don't have any saved government applications in progress yet.";
-  return "Your saved government applications:\\n" + applications.slice(0, 10).map((item) => {
+  return "Your saved government applications:\n" + applications.slice(0, 10).map((item) => {
     const destination = text(item?.destination, 100) || 'Government service';
     const status = item?.status === 'PAUSED' ? 'Paused' :
       item?.status === 'IN_PROGRESS' ? 'In progress' : 'Prepared';
     return item.number + '. ' + destination + ' — ' + status;
-  }).join('\\n') + "\\n\\nTo continue one, tell me which service it is. I will verify the saved record before resuming it.";
+  }).join('\n') + "\n\nTo continue one, tell me which service it is. I will verify the saved record before resuming it.";
 }
 
 function professionalWorkListText(result) {
@@ -170,9 +170,11 @@ export function renderWhatsAppCoreOutcome(result) {
 
   const detail = questionText(result);
   const dashboard = dashboardText(result);
-  const workList = professionalWorkListText(result);\n  const governmentList = governmentApplicationsListText(result);
+  const workList = professionalWorkListText(result);
+  const governmentList = governmentApplicationsListText(result);
   if (result.ok === true) {
-    if (outcome === 'SA_GOVERNMENT_APPLICATIONS_LISTED') {\n      return { text: governmentList, handled: true, outcome, retrySafe: false };\n    }\n    const merchantSummary = merchantOrderSummary(result);
+    if (outcome === 'SA_GOVERNMENT_APPLICATIONS_LISTED') {
+      return { text: governmentList, handled: true, outcome, retrySafe: false };\n    }\n    const merchantSummary = merchantOrderSummary(result);
     if (merchantSummary) {
       return { ...merchantSummary, handled: true, outcome, retrySafe: false };
     }
@@ -287,9 +289,9 @@ export function renderWhatsAppCoreOutcome(result) {
           : 'WhatsApp reminders are not enabled for this workstream.';
       }
       if (plans.length) {
-        message += '\\n' + plans.slice(0, 5).map((item) =>
+        message += '\n' + plans.slice(0, 5).map((item) =>
           text(item.title, 120) + ' — ' + new Date(item.scheduledAt).toISOString()
-        ).join('\\n');
+        ).join('\n');
       }
       return { text: message, handled: true, outcome, retrySafe: false };
     }
@@ -297,7 +299,7 @@ export function renderWhatsAppCoreOutcome(result) {
       const items = Array.isArray(result.result.items) ? result.result.items : [];
       return {
         text: items.length
-          ? 'Your private Vault contains ' + items.length + ' document(s):\\n' +
+          ? 'Your private Vault contains ' + items.length + ' document(s):\n' +
             items.map((item, index) => (index + 1) + '. ' + text(item.fileName, 160) +
               ' — ' + text(item.category, 40) + ' — reference ' + text(item.itemId, 100)).join('\n') +
             '\n\nThese files remain private. Ask me to link a document to a professional work record by its reference.'
