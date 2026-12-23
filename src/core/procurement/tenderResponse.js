@@ -101,8 +101,8 @@ export function renderTenderCoreResponse(result) {
     prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION' && prepared.supplierReadiness
       ? 'Supplier readiness (your answers, not independent verification):\\n' +
         prepared.supplierReadiness.checks.map((item) => item.key.replaceAll('_', ' ') + ': ' +
-          item.status.replaceAll('_', ' ').toLowerCase()).join('\\n') +
-        '\\nEligibility: not assessed. The full tender notice and amendments still need review.'
+          item.status.replaceAll('_', ' ').toLowerCase()).join('\n') +
+        '\nEligibility: not assessed. The full tender notice and amendments still need review.'
       : null,
     Array.isArray(tender.documents) && tender.documents.length
       ? 'Documents listed by the source:\n' + tender.documents.slice(0, 5).map((item) =>
