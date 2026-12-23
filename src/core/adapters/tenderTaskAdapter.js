@@ -21,7 +21,10 @@ function initialAnswers(task, steps) {
     const entity = (Array.isArray(task?.entities) ? task.entities : []).find((item) =>
       String(item?.type || '').toLowerCase() === step.key.toLowerCase());
     const value = typeof entity?.value === 'string' ? entity.value.trim() : '';
-    if (value && value.length <= MAX_ANSWER && (!step.allowedValues || step.allowedValues.includes(value))) answers[step.key] = value;
+    if (value && value.length <= MAX_ANSWER) {
+      const normalized = step.allowedValues ? value.toUpperCase() : value;
+      if (!step.allowedValues || step.allowedValues.includes(normalized)) answers[step.key] = normalized;
+    }
   }
   return answers;
 }
@@ -41,7 +44,7 @@ export function resolveTenderAnswerSchema(journey) {
   return {
     contract,
     validate(answer) {
-      if (contract?.type === 'choice') return Array.isArray(contract.allowedValues) && contract.allowedValues.includes(answer);
+      if (contract?.type === 'choice') return typeof answer === 'string' && Array.isArray(contract.allowedValues) && contract.allowedValues.includes(answer.trim().toUpperCase());
       return typeof answer === 'string' && answer.trim().length > 0 &&
         answer.trim().length <= (contract?.maxLength || MAX_ANSWER);
     }
@@ -250,12 +253,13 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       const index = journey.data.stepIndex;
       const step = steps?.[index];
       if (!step) return fail('TENDER_STEP_NOT_FOUND');
-      const answers = { ...journey.data.answers, [step.key]: String(answer).trim() };
+      const normalizedAnswer = schema.contract?.type === 'choice' ? String(answer).trim().toUpperCase() : String(answer).trim();
+      const answers = { ...journey.data.answers, [step.key]: normalizedAnswer };
       const nextIndex = nextMissing(steps, answers);
       const nextQuestion = nextIndex < 0 ? null : questionFor(journey.data.intent, steps[nextIndex]);
       const advanced = await advanceJourney(journeyStore, {
         actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
-        questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
+        questionId: journey.currentQuestion.questionId, answer: normalizedAnswer,
         inboundEventId, validateAnswer: schema.validate, nextQuestion,
         nextData: { adapter: ADAPTER, intent: journey.data.intent,
           stepIndex: nextIndex < 0 ? steps.length : nextIndex, answers }
