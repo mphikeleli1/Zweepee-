@@ -634,6 +634,27 @@ export function createWorkerCoreBridge({
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
+      const merchantEmailQuestion = result?.startedTask?.result?.outcome === 'MERCHANT_CUSTOMER_EMAIL_REQUIRED'
+        ? result.startedTask.result : result?.outcome === 'MERCHANT_CUSTOMER_EMAIL_REQUIRED' ? result : null;
+      if (merchantEmailQuestion) {
+        if (previewOnly || !responseDispatcher || !runtime.responseOutbox ||
+            typeof merchantEmailQuestion.taskId !== 'string' || typeof input.eventId !== 'string') {
+          return { ...result, ok:false, code:'MERCHANT_CUSTOMER_EMAIL_PROMPT_DELIVERY_NOT_CONFIGURED' };
+        }
+        const questionText = String(merchantEmailQuestion.question?.text ||
+          'What email address should we use for your secure payment receipt? Paystack requires it. Nothing will be charged by providing it.').slice(0, 500);
+        const queued = await runtime.responseOutbox.enqueue({
+          actorId:identity.actorId, provider:'GREEN_API', inboundEventId:input.eventId,
+          taskId:merchantEmailQuestion.taskId,
+          executionId:'merchant-customer-email:'+merchantEmailQuestion.taskId,
+          recipient:senderPhoneNumber, responseText:questionText
+        }, typeof input.now === 'function' ? input.now() : Date.now());
+        if (!queued?.ok) return { ...result, ok:false, code:'MERCHANT_CUSTOMER_EMAIL_PROMPT_QUEUE_FAILED', retrySafe:true };
+        const delivery = await responseDispatcher.deliverPending(identity.actorId, {
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        return { ...result, customerEmailPromptDelivery:delivery?.ok?'SENT':'QUEUED_PENDING' };
+      }
       // A verified inbound from this actor is also a safe opportunity to
       // deliver notifications queued for this actor. The sender fence remains
       // active, and uncertain sends are never automatically replayed.
