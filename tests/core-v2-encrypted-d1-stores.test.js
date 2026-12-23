@@ -93,3 +93,76 @@ test('WorkLife records fail closed when no encryption key ring is configured', a
   }), false);
   assert.equal(db.calls.length, 0);
 });
+
+test('legacy task migration verifies ciphertext and uses a versioned compare-and-swap', async () => {
+  const secret = 'legacy private employee case details';
+  const legacy = {
+    schemaVersion: 1, taskId: 'legacy-task', actorId: 'actor-legacy',
+    interpretationId: 'i-legacy', inboundEventId: null, inboundMessageHash: null,
+    interruptedJourneyId: null, interruptedJourneyVersion: null, journeyDisposition: 'NONE',
+    order: 0, intent: 'WORKPLACE_GRIEVANCE', capabilityId: 'employment.worklife',
+    availability: 'PREPARATION_ONLY', requiresApproval: true, featureIds: [],
+    evidence: [{ text: secret }], entities: [], missing: [], status: 'PLANNED',
+    version: 1, executionId: null, createdAt: 1, updatedAt: 1
+  };
+  const row = {
+    task_id: legacy.taskId, actor_id: legacy.actorId, interpretation_id: legacy.interpretationId,
+    inbound_event_id: null, inbound_message_hash: null, interrupted_journey_id: null,
+    interrupted_journey_version: null, journey_disposition: 'NONE', status: 'PLANNED',
+    version: 1, record_json: JSON.stringify(legacy), record_crypto_version: 0
+  };
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...values) {
+        return {
+          async all() { return { results: [row] }; },
+          async first() { return { count: 0 }; },
+          async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const result = await createD1TaskStore(db, { keyRing }).migrateLegacyBatch(1);
+  assert.deepEqual(result, { ok: true, scanned: 1, migrated: 1, failed: 0, remaining: 0 });
+  assert.match(calls[0].sql, /record_crypto_version=0 AND record_json=\?/);
+  assert.equal(JSON.parse(calls[0].values[0]).taskId, legacy.taskId);
+  assert.equal(JSON.stringify(JSON.parse(calls[0].values[0])).includes(secret), false);
+  assert.equal(calls[0].values[1].includes(secret), false);
+  assert.equal(calls[0].values.at(-1), row.record_json);
+});
+
+test('legacy journey migration encrypts private answers before replacing record JSON', async () => {
+  const secret = 'legacy confidential answer';
+  const legacy = {
+    schemaVersion: 1, journeyId: 'legacy-journey', actorId: 'actor-legacy',
+    taskId: 'legacy-task', capability: 'employment.worklife', status: 'ACTIVE',
+    version: 2, currentQuestion: { questionId: 'q', text: 'Details?' },
+    confirmedAnswers: [], pendingAction: null, interruptedByTaskId: null,
+    data: { answers: { narrative: secret } }, createdAt: 1, updatedAt: 2
+  };
+  const row = {
+    actor_id: legacy.actorId, journey_id: legacy.journeyId, task_id: legacy.taskId,
+    status: legacy.status, version: legacy.version, record_json: JSON.stringify(legacy),
+    record_crypto_version: 0
+  };
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...values) {
+        return {
+          async all() { return { results: [row] }; },
+          async first() { return { count: 0 }; },
+          async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const result = await createD1JourneyStore(db, { keyRing }).migrateLegacyBatch(1);
+  assert.deepEqual(result, { ok: true, scanned: 1, migrated: 1, failed: 0, remaining: 0 });
+  assert.match(calls[0].sql, /record_crypto_version=0 AND record_json=\?/);
+  assert.equal(JSON.parse(calls[0].values[0]).journeyId, legacy.journeyId);
+  assert.equal(JSON.stringify(JSON.parse(calls[0].values[0])).includes(secret), false);
+  assert.equal(calls[0].values[1].includes(secret), false);
+  assert.equal(calls[0].values.at(-1), row.record_json);
+});
