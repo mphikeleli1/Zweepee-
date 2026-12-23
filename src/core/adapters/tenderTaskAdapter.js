@@ -73,6 +73,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       return { ok: true, outcome: 'TENDER_INTAKE_ALREADY_CAPTURED', task: found.task, replay: true };
     }
     let sourceSearch = null;
+    let sourceLookup = null;
     if (task.intent === 'PUBLIC_TENDER_DISCOVERY') {
       if (!tenderSearchClient) return fail('TENDER_SOURCE_NOT_CONFIGURED', { retrySafe: true });
       sourceSearch = await tenderSearchClient.search({
@@ -82,6 +83,14 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       });
       if (!sourceSearch?.ok) return fail('TENDER_SOURCE_UNAVAILABLE', {
         reason: sourceSearch?.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
+      });
+    } else if (['PUBLIC_TENDER_BID_PREPARATION', 'PUBLIC_TENDER_STATUS'].includes(task.intent)) {
+      if (!tenderSearchClient || typeof tenderSearchClient.lookupReference !== 'function') {
+        return fail('TENDER_REFERENCE_SOURCE_NOT_CONFIGURED', { retrySafe: true });
+      }
+      sourceLookup = await tenderSearchClient.lookupReference(answers.tender_reference);
+      if (!sourceLookup?.ok) return fail('TENDER_REFERENCE_SOURCE_UNAVAILABLE', {
+        reason: sourceLookup?.code || 'REFERENCE_LOOKUP_FAILED', retrySafe: true
       });
     }
     const preparedActionRef = {
@@ -94,7 +103,9 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       preparationStatus: 'INTAKE_CAPTURED_ONLY',
       sourceState: sourceSearch ? 'PUBLIC_SOURCE_QUERIED' : 'NOT_ASSESSED',
       sourceSearch,
+      sourceLookup,
       listingVerification: 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
+      statusVerification: task.intent === 'PUBLIC_TENDER_STATUS' ? 'SOURCE_SNAPSHOT_ONLY' : 'NOT_REQUESTED',
       submissionStatus: 'NOT_SUBMITTED',
       createdAt: now
     };
