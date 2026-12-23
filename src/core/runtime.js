@@ -19,7 +19,7 @@ import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js
 import { createWorkLifeTaskAdapter, resolveWorkLifeAnswerSchema } from './adapters/workLifeTaskAdapter.js';
 import { createTenderTaskAdapter, resolveTenderAnswerSchema } from './adapters/tenderTaskAdapter.js';
 import { createEtendersOcdsClient } from './procurement/etendersOcdsClient.js';
-import { attachTenderDocument as attachTenderDocumentToVault } from './procurement/tenderDocumentAttachment.js';
+import { attachTenderDocument as attachTenderDocumentToVault, buildTenderDocumentPayloadHash, TENDER_DOCUMENT_ATTACHMENT_ACTION, TENDER_DOCUMENT_ATTACHMENT_PURPOSE } from './procurement/tenderDocumentAttachment.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
