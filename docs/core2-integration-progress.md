@@ -222,3 +222,15 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - The old `P2PCommerceEngine`, `A2ACommerceEngine` and MCP adapter source files are retained temporarily as unreferenced legacy modules pending a complete repository-wide reference and test inventory; they are not imported by the Worker or WhatsApp session engine after this change.
 - The old in-memory escrow implementation remains inactive and is not a payment provider or source of transaction truth. mrAI must never hold customer funds; any regulated custody/escrow must be performed by an appropriately licensed external provider.
 - Source changes are saved on `fix/whatsapp-greeting-capability-and-pending-owner`. No tests, builds, migrations, merge or deployment were run. This is source-level retirement, not live WhatsApp verification.
+
+
+## Durable Core Marketplace foundation — 23 December 2026
+
+- Added dedicated Core migration `0024_core_v2_marketplace.sql` for seller listings, buyer search requests, enquiries and role-bound enquiry messages. It is part of the isolated `migrations/core/` chain only; it has not been applied to any database.
+- Added `createD1MarketplaceStore()` with actor-owned seller draft and buyer-request persistence, published-listing search with locality/category/budget constraints and relevance ranking, single-enquiry-per-buyer/listing deduplication, buyer/seller membership checks for messages, idempotency keys, enquiry state transitions and seller listing withdrawal.
+- Marketplace seller drafts and buyer requests are now written to the durable Core store by the existing Marketplace task adapter. Buyer preparation also searches currently published Core listings and attaches the grounded matching records to the prepared task.
+- Publication is deliberately gated on a consumed, unexpired, task-bound Core approval whose action and target identify the exact listing and whose state version matches the draft. Seller contact consent is required separately. Search results do not disclose seller actor IDs or contact details.
+- Core runtime now exposes actor-scoped Marketplace store operations for search, publication, withdrawal, enquiry creation, enquiry messaging, enquiry status and enquiry listing. These are runtime methods, not yet exposed as a complete WhatsApp-facing Marketplace journey.
+- **Still not complete:** no registered provider/action UI currently issues the exact Marketplace publication approval; no WhatsApp-facing listing/enquiry workflow or notification delivery is connected; contact sharing remains disabled; no payment, escrow, sale settlement, collection or delivery is implemented. mrAI does not hold funds.
+- The old P2P/A2A modules remain unreferenced legacy source pending repository-wide reference cleanup. The legacy WhatsApp and MCP execution routes remain retired.
+- Source saved on `fix/whatsapp-greeting-capability-and-pending-owner`. No tests/builds, migration apply, merge or deployment performed. The shared physical Worker/Core D1 binding remains a hard activation blocker.
