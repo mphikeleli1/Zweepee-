@@ -87,11 +87,17 @@ function merchantOrderSummary(result) {
 }
 
 function questionText(result) {
-  return text(result?.message) ||
+  // Prefer the authoritative saved journey question over wrapper/status messages.
+  // Core outcomes can be nested by the task coordinator before reaching transport.
+  return text(result?.currentQuestion?.text) ||
     text(result?.question?.text) ||
-    text(result?.currentQuestion?.text) ||
     text(result?.journey?.currentQuestion?.text) ||
     text(result?.startedTask?.journey?.currentQuestion?.text) ||
+    text(result?.startedTask?.result?.journey?.currentQuestion?.text) ||
+    text(result?.startedTask?.result?.currentQuestion?.text) ||
+    text(result?.result?.journey?.currentQuestion?.text) ||
+    text(result?.result?.currentQuestion?.text) ||
+    text(result?.message) ||
     text(result?.startedTask?.result?.message) ||
     text(result?.result?.message);
 }
