@@ -131,6 +131,22 @@ test('renders the exact current government-service intake question on WhatsApp',
   assert.equal(reply.retrySafe, false);
 });
 
+test('resumed government journey renders its nested saved question ahead of wrapper status text', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'SA_SERVICE_PREPARATION_RESUMED',
+    message: 'Your saved task is active.',
+    startedTask: {
+      result: {
+        message: 'Your saved task is active.',
+        journey: { currentQuestion: { text: 'Which tax year is this SARS request for?' } }
+      }
+    }
+  });
+  assert.equal(reply.text, 'Which tax year is this SARS request for?');
+  assert.equal(reply.outcome, 'SA_SERVICE_PREPARATION_RESUMED');
+});
+
 test('repeats the government-service destination choices when destination is unclear', () => {
   const reply = renderWhatsAppCoreOutcome({
     ok: false,
