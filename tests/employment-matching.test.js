@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 
 function engineWithVacancies(vacancies) {
   const db = {
@@ -15,7 +15,7 @@ function engineWithVacancies(vacancies) {
       };
     }
   };
-  return new EmploymentJourneyEngine(db);
+  return new EmploymentCandidateJourneyCoordinator(db);
 }
 
 test('job matching recognises South African retail role synonyms in the candidate area', async () => {
@@ -62,7 +62,7 @@ test('vacancy retrieval applies the candidate locality before the global result 
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   await engine.findMatchingVacancies({
     targetRole: 'shop assistant',
     locationAndTransport: 'Soweto, Gauteng; taxi'
@@ -201,7 +201,7 @@ test('AI matching discovers a transferable role that deterministic title matchin
       { vacancyId: 'transfer-1', factIds: ['experience.summary'], kind: 'transferable', reason: 'Customer-facing family-shop work transfers to customer success.', score: 91 }
     ] }) };
   } } };
-  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const engine = new EmploymentCandidateJourneyCoordinator(db, { aiEnv: env });
   const result = await engine.findMatchingVacancies({
     targetRole: 'shop assistant',
     locationAndTransport: 'Soweto, Gauteng',
@@ -226,7 +226,7 @@ test('AI semantic matching cannot bypass deterministic location or explicit elig
   const env = { AI: { run: async () => { calls++; return { response: JSON.stringify({ rankings: [
     { vacancyId: 'wrong-area', factIds: ['skills.0'], score: 100 }
   ] }) }; } } };
-  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const engine = new EmploymentCandidateJourneyCoordinator(db, { aiEnv: env });
   const result = await engine.findMatchingVacancies({
     targetRole: 'shop assistant', locationAndTransport: 'Soweto', skills: ['Customer service']
   });
@@ -241,7 +241,7 @@ test('vacancy search freshness-gates Greenhouse public boards', async () => {
     query = sql;
     return { bind() { return { all: async () => ({ results: [] }) }; } };
   } };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   await engine.findMatchingVacancies({ targetRole: 'technician', locationAndTransport: 'Johannesburg' });
   assert.match(query, /source_name NOT LIKE 'Greenhouse public job board — %'/);
 });
@@ -260,7 +260,7 @@ test('AI semantic ranking rejects a valid evidence ID unrelated to the vacancy',
     { vacancyId: 'customer-success-1', factIds: ['skills.0'], kind: 'transferable',
       reason: 'The candidate has relevant experience.', score: 99 }
   ] }) }) } };
-  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const engine = new EmploymentCandidateJourneyCoordinator(db, { aiEnv: env });
   const result = await engine.findMatchingVacancies({
     targetRole: 'shop assistant',
     locationAndTransport: 'Soweto, Gauteng',
