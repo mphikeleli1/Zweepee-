@@ -212,3 +212,9 @@ Remaining cutover gates:
 
 
 - The legacy continuity policy now treats outstanding employer screening questions and CV review/upload state as `manual_review`, not disposable pending selections. A handover containing either checkpoint must remain with the legacy owner until its exact domain state has been reconciled; the migration planner may not silently discard an unfinished candidate obligation.
+
+
+### Candidate CV delivery bridge correction
+- A final source trace found that the Worker supplied `deliverCandidateCv` but `createWorkerCoreBridge` did not destructure that option before forwarding it to `createCoreV2Runtime`. JavaScript therefore left the runtime callback undefined, so the candidate CV path could not actually reach the Worker WhatsApp delivery adapter.
+- The bridge now accepts and forwards `deliverCandidateCv`. The architecture audit explicitly checks both the bridge input and runtime forwarding, in addition to the Worker callback and Core adapter.
+- This corrects source wiring only. The CV send, private download links, sender-fence checks and candidate review lifecycle still require tests and runtime verification.
