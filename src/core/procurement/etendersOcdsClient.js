@@ -192,7 +192,8 @@ export function createEtendersOcdsClient({
           tender.title, tender.description, tender.category,
           tender.additionalCategories.join(' '), tender.procuringEntity
         ].join(' ').toLowerCase();
-        if (!terms.some((term) => searchable.includes(term))) continue;
+        const matchedTerms = terms.filter((term) => searchable.includes(term));
+        if (!matchedTerms.length) continue;
         const requestedLocation = safeText(operatingLocation, 180).toLowerCase();
         const noticeText = [tender.title, tender.description, tender.procuringEntity]
           .filter(Boolean).join(' ').toLowerCase();
@@ -200,7 +201,7 @@ export function createEtendersOcdsClient({
           : noticeText.includes(requestedLocation) ? 'TEXT_MATCH_IN_NOTICE'
             : 'NOT_STATED_BY_SOURCE';
         tender.matchEvidence = {
-          scopeOrCategory: terms.filter((term) => searchable.includes(term)),
+          termMatches: matchedTerms,
           operatingLocation: locationMatch
         };
         if (tender.closingAt) {
@@ -216,6 +217,9 @@ export function createEtendersOcdsClient({
     }
     const results = [...collected.values()]
       .sort((a, b) => {
+        const relevance = (b.matchEvidence?.termMatches?.length || 0) -
+          (a.matchEvidence?.termMatches?.length || 0);
+        if (relevance) return relevance;
         const da = Date.parse(a.closingAt || '') || Number.MAX_SAFE_INTEGER;
         const db = Date.parse(b.closingAt || '') || Number.MAX_SAFE_INTEGER;
         return da - db;
