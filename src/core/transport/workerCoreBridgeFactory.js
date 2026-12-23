@@ -834,10 +834,6 @@ export function createWorkerCoreBridge({
               preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
             } };
           }
-          // Keep the Live View URL out of the current response outbox: its
-          // response_text column is not encrypted. The encrypted session store
-          // is ready, but managed-session delivery stays disabled until the
-          // outbox can carry this bearer URL as ciphertext.
           let portalText;
           let handoffMode = 'OFFICIAL_URL_ONLY';
           let liveSessionRecordId = null;
@@ -908,6 +904,7 @@ export function createWorkerCoreBridge({
             ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
             preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
           } };
+          }
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
             now: typeof input.now === 'function' ? input.now() : Date.now()
           });
