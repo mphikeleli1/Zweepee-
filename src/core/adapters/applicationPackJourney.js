@@ -1232,6 +1232,16 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             applicationReference: data.applicationRef
           });
         }
+        let latestProfile;
+        try { latestProfile = await resolveProfile(actorId); } catch (_) {
+          return fail('APPLICATION_PACK_REVIEW_PROFILE_LOOKUP_PENDING',{retrySafe:true});
+        }
+        if (!latestProfile || latestProfile.candidateId !== data.profile?.candidateId ||
+            latestProfile.identityId !== data.profile?.identityId ||
+            !Number.isSafeInteger(data.profile?.profileUpdatedAt) ||
+            latestProfile.profileUpdatedAt !== data.profile.profileUpdatedAt) {
+          return fail('APPLICATION_PACK_REVIEW_PROFILE_SUPERSEDED');
+        }
         const reviewed = await markApplicationPackReviewed({
           db, applicationId: data.applicationId, candidateId: data.profile?.candidateId,
           vacancyId: data.vacancyReference, reviewedAt: now
