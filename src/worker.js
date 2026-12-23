@@ -2766,6 +2766,80 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
         };
 
+        const deliverCoreCandidateCvReviewButton = async ({
+          actorId,taskId,cvSha256,approvalButtonId
+        } = {}) => {
+          if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
+              typeof env.USERS_KV.put !== 'function' || typeof actorId !== 'string' ||
+              !actorId.trim() || typeof taskId !== 'string' || !taskId.trim() ||
+              !/^[a-f0-9]{64}$/.test(cvSha256 || '') ||
+              typeof approvalButtonId !== 'string' ||
+              !/^core:v1:candidate-cv-approve:[A-Za-z0-9_-]{16,128}$/.test(approvalButtonId)) {
+            return {ok:false,code:'CANDIDATE_CV_REVIEW_BUTTON_INPUT_INVALID'};
+          }
+          const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actorId+':'+taskId));
+          const deliveryKey = 'core_candidate_cv_delivery:' +
+            [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+          let state;
+          try {
+            const raw = await env.USERS_KV.get(deliveryKey);
+            state = raw ? JSON.parse(raw) : null;
+          } catch (_) {
+            return {ok:false,code:'CANDIDATE_CV_DELIVERY_STATE_UNAVAILABLE',retrySafe:true};
+          }
+          if (!state || state.actorId !== actorId || state.taskId !== taskId ||
+              state.cvSha256 !== cvSha256 || state.status !== 'DELIVERED') {
+            return {ok:false,code:'CANDIDATE_CV_DRAFT_DELIVERY_NOT_CONFIRMED'};
+          }
+          if (state.reviewButtonId && state.reviewButtonId !== approvalButtonId) {
+            return {ok:false,code:'CANDIDATE_CV_REVIEW_BUTTON_VERSION_CONFLICT'};
+          }
+          if (state.reviewButtonStatus === 'SENT' && state.reviewButtonMessageId) {
+            return {ok:true,receiptId:state.reviewButtonMessageId,replay:true};
+          }
+          if (['SENDING','UNCERTAIN'].includes(state.reviewButtonStatus)) {
+            return {ok:false,code:'CANDIDATE_CV_REVIEW_BUTTON_DELIVERY_UNCERTAIN',retrySafe:false};
+          }
+          const assertReviewDeliveryOwnership = async () => {
+            if (!senderLock || senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+            const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({token:senderLock.token})
+            });
+            if (!verified.ok) throw new Error('SENDER_LOCK_OWNERSHIP_INVALID');
+            const proof = await verified.json();
+            if (proof?.fence !== senderLock.fence) {
+              senderLock.lost = true;
+              throw new Error('SENDER_LOCK_FENCE_MISMATCH');
+            }
+          };
+          state.reviewButtonId = approvalButtonId;
+          state.reviewButtonStatus = 'SENDING';
+          await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+          try {
+            await assertReviewDeliveryOwnership();
+            const sent = await transportAdapter.sendInteractiveButtonsReply(sender,{
+              text:'Please review the CV draft sent above. Approving confirms only this exact version as your approved CV; it does not share or submit it.',
+              buttons:[{buttonId:approvalButtonId,buttonText:'Approve this CV'}]
+            });
+            await assertReviewDeliveryOwnership();
+            if (sent?.success !== true || typeof sent.messageId !== 'string' || !sent.messageId) {
+              throw new Error('CANDIDATE_CV_REVIEW_BUTTON_RECEIPT_UNCONFIRMED');
+            }
+            state.reviewButtonStatus = 'SENT';
+            state.reviewButtonMessageId = sent.messageId;
+            await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+            return {ok:true,receiptId:sent.messageId};
+          } catch (_) {
+            try {
+              await assertReviewDeliveryOwnership();
+              state.reviewButtonStatus = 'UNCERTAIN';
+              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+            } catch {}
+            return {ok:false,code:'CANDIDATE_CV_REVIEW_BUTTON_DELIVERY_UNCERTAIN',retrySafe:false};
+          }
+        };
+
         const coreHandoffEmploymentTask = frontDoorTasks.some(task =>
           ['JOB_SEEKING','CV_REQUEST','APPLICATION_PACK_ANSWER','APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         ) || ['employment','employer-screening-questions'].includes(
@@ -2935,6 +3009,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
               deliverApplicationPack:deliverCoreApplicationPack,
               deliverCandidateCv:deliverCoreCandidateCv,
+              deliverCandidateCvReviewButton,
               executionService: sessionEngine.universalExecution?.service || null,
               capabilityAdapters: {}, modalityAdapters: {},
               previewOnly: false,
