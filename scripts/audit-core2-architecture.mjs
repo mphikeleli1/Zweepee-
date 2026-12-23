@@ -65,7 +65,7 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreRuntime = get('src/core/runtime.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
-  const employmentJourney = get('src/employment/journeyEngine.js');
+  const employmentJourney = get('src/core/adapters/employmentCandidateJourneyCoordinator.js');
   const employmentSubmissionCoordinator = get('src/core/adapters/employmentApplicationSubmissionCoordinator.js');
   const applicationPackJourney = get('src/core/adapters/applicationPackJourney.js');
   const leverApplicationAdapter = get('src/employment/leverApplicationAdapter.js');
@@ -123,7 +123,6 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const workerLegacyDispatchMarkers = [
     'new WhatsAppSessionEngine(',
     'sessionEngine.handleIncomingMessage(',
-    'new EmploymentJourneyEngine(',
     'new JobSeekerOnboardingEngine(',
     'new AgentExecutionEngine(',
     'new PersonalAgent(',
@@ -138,7 +137,6 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     "if (greenMessage?.media?.kind === 'document')",
     "if (greenMessage?.media)",
     "sessionEngine.universalExecution?.googleOAuth",
-    "new EmploymentJourneyEngine(env.DB)",
     "new JobSeekerOnboardingEngine(env.USERS_KV)",
     "new RestaurantMenuService(env?.DB)",
     "fulfillVerifiedFoodOrder({ env, restaurantOrders"
@@ -174,7 +172,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
 
   const executionAuthorities = [
     ['src/execution/index.js', /export class ExecutionService/],
-    ['src/employment/journeyEngine.js', /export class EmploymentJourneyEngine/],
+    ['src/core/adapters/employmentCandidateJourneyCoordinator.js', /export class EmploymentCandidateJourneyCoordinator/],
     ['src/whatsapp/sessionEngine.js', /export class WhatsAppSessionEngine/]
   ].filter(([file, pattern]) => pattern.test(get(file))).map(([file]) => file);
 
@@ -363,7 +361,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes("['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner)"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
-      worker.includes("const employment = new EmploymentJourneyEngine"),
+      worker.includes('getEmploymentCoreRuntime().employmentCandidateJourney') &&
+      !worker.includes('new EmploymentJourneyEngine('),
     employmentDomainDataUsesSingleFencedLegacyBoundary:
       coreRuntime.includes('const employmentDomainDb = fencedLegacyStateDb || db') &&
       coreRuntime.includes('db:employmentDomainDb')
@@ -396,14 +395,18 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       !leverApplicationAdapter.includes('employment_applications') &&
       !leverApplicationAdapter.includes('UPDATE employment_') &&
       !leverApplicationAdapter.includes('db.prepare('),
-    legacyEngineSubmissionDispatcherRetired:
-      !employmentJourney.includes('dispatchQueuedWork(') &&
-      !employmentJourney.includes('reconcileStaleSubmissions(') &&
-      !employmentJourney.includes('this.applicationAdapter') &&
-      !employmentJourney.includes('this.selfAwareness'),
+    coreCandidateLifecycleOwnsMatchingAndProfiles:
+      employmentJourney.includes('async refreshAuthorisedCampaigns(') &&
+      employmentJourney.includes('async upsertCandidate(') &&
+      employmentJourney.includes('async updateCandidateProfile(') &&
+      employmentJourney.includes('async saveCandidateApplicationAnswer('),
+    legacyEmploymentEngineFileRetired:
+      !contents.has('src/employment/journeyEngine.js') &&
+      !worker.includes('EmploymentJourneyEngine') &&
+      !session.includes('EmploymentJourneyEngine'),
     candidateMatchingRemainsSeparateAndFenced:
       employmentMatchRefreshTask.includes('refreshAuthorisedCampaigns()') &&
-      employmentMatchRefreshTask.includes('createOwnershipGuardedD1(env.DB, assertLeaseOwnership)') &&
+      employmentMatchRefreshTask.includes('createCoreV2Runtime({env,assertWriteOwnership:assertLeaseOwnership})') &&
       !employmentMatchRefreshTask.includes('dispatchQueuedWork(') &&
       !employmentMatchRefreshTask.includes('submitApplication('),
     coreCoordinatorDoesNotWrapLegacyEngine:
