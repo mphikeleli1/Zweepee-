@@ -73,3 +73,8 @@ The canonical `BUSINESS_REGISTRATION` intent now maps to `services.sa_administra
 ### WhatsApp intake continuity
 
 The Core SA preparation adapter now reuses already-validated task entities when their type matches a guide intake field (including defined aliases such as `grant_type`, `academic_year`, `tax_type` and `company_type`). It skips those questions and asks only for the next missing item, one at a time. Destination resolution accepts common municipal names and aliases (including Joburg, Johannesburg, Tshwane, Pretoria, Ekurhuleni and Cape Town) and maps them to the municipal preparation guide. This avoids asking the user to repeat details already captured in the same validated task; it does not claim that unrelated profile or vault data has been accessed.
+
+
+### Saved government application discovery
+
+Core now accepts the `GOVERNMENT_APPLICATIONS_LIST` intent through the AI interpretation gate. The South African service adapter lists only the authenticated actor's own government-service tasks in `WAITING_FOR_USER_INPUT` or `PREPARED` states, joins them to their Core journey state, and returns a limited WhatsApp-safe summary (service and status only). Internal task IDs and other users' records are not exposed. This is a discovery/listing capability only: selecting a listed application and resuming it through a dedicated WhatsApp selection flow remains separate work; the existing owner-bound parked-journey resume path remains the only resume mechanism. Source changes and regression tests are saved but have not been run or operationally verified.
