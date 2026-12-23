@@ -46,8 +46,8 @@ test('food prices and order identifiers require revalidation or reconciliation',
 });
 
 test('policy is versioned and unknown owners or fields fail closed', () => {
-  assert.equal(LEGACY_CONTINUITY_POLICY_VERSION, 1);
-  assert.equal(getLegacyContinuityPolicy('commerce.food').policyVersion, 1);
+  assert.equal(LEGACY_CONTINUITY_POLICY_VERSION, 2);
+  assert.equal(getLegacyContinuityPolicy('commerce.food').policyVersion, 2);
   assert.equal(getLegacyContinuityPolicy('unknown.owner'), null);
   assert.deepEqual(
     classifyLegacyContinuityField('government.guidance', 'unmappedField'),
