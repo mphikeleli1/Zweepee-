@@ -163,7 +163,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   }
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
-  const responseOutbox = createD1ResponseOutbox(db);
+  const responseOutbox = createD1ResponseOutbox(db, { encryptionSecret: env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY || null });
   // Cross-party Trades notices use the existing verified WhatsApp actor-link
   // store and the Core durable response outbox. Unlinked recipients fail closed.
   const tradesActorLinkStore = env?.DB?.prepare
