@@ -18,7 +18,7 @@ There is no legacy fallback when Core fails. Ambiguous, unsupported, unauthorise
 | `src/whatsapp/round2Handlers.js`, `regressionHandlers.js` | Retire phrase-driven dispatch. Preserve only tested domain operations behind registered Core capabilities. |
 | `src/lib/router.js` | Retire natural-language phrase routing. Structured route resolution belongs to Core's capability registry. |
 | Worker employment onboarding/job-search branches | Move behind a registered employment capability; preserve candidate records and active interview checkpoints. |
-| `src/execution/ExecutionService` and `src/lib/AgentExecutionEngine` | Consolidate external action lifecycle ownership. Provider adapters remain domain-specific; approval, idempotency, durable status and recovery have one authority. |
+| `src/execution/ExecutionService` and legacy `agent_executions` records | Core owns callback verification, review-queue reads and operator reconciliation. The old `AgentExecutionEngine` module is retired; existing rows remain in a Core-owned compatibility store until retention and erasure requirements permit removal. |
 | Commerce, transport, Google, employment, payments and other adapters | Retain as deterministic provider/domain adapters. Register each supported action with Core; unsupported actions fail closed. |
 | KV, D1, Durable Objects, queues and inbound/action ledgers | Preserve existing records and idempotency guarantees. Migrate ownership without deleting or resetting live state. |
 
