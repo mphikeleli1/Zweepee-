@@ -431,8 +431,8 @@ export function createWorkerCoreBridge({
             });
             if (customer?.ok && customer.provider === 'GREEN_API' &&
                 typeof customer.address === 'string') {
-              const phone = customer.address.replace(/@c\\.us$/,'');
-              if (/^\\d{7,15}$/.test(phone)) {
+              const phone = customer.address.replace(/@c\.us$/,'');
+              if (/^\d{7,15}$/.test(phone)) {
                 const message = decision.outcome === 'MERCHANT_REFUND_REVIEW_RECORDED'
                   ? 'Your mrAI refund request has passed one review step. A separate authorised reviewer must still complete the second step. No refund has been submitted yet.'
                   : decision.outcome === 'MERCHANT_REFUND_SUBMITTED' ||
