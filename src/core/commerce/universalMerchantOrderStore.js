@@ -200,7 +200,7 @@ export function createUniversalMerchantOrderStore(db) {
       const rows = await db.prepare(`SELECT MIN(v.actor_id) AS actor_id,v.role
         FROM core_v2_merchant_orders o
         JOIN core_v2_merchant_refund_reviewers v ON v.merchant_id=o.merchant_id
-        WHERE o.order_id=? AND v.status='ACTIVE'
+        WHERE o.order_id=? AND v.status='ACTIVE' AND v.actor_id<>o.actor_id
           AND (v.expires_at IS NULL OR v.expires_at>?)
           AND NOT EXISTS (
             SELECT 1 FROM core_v2_merchant_refund_reviewers v2
