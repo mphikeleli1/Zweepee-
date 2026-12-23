@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS core_v2_food_payment_split_evidence (
   CHECK (restaurant_subaccount_code <> courier_subaccount_code),
   CHECK (expected_restaurant_share_cents + expected_courier_share_cents + expected_platform_share_cents = payment_amount_cents),
   CHECK (split_state <> 'VERIFIED' OR
-    (actual_restaurant_share_cents = expected_restaurant_share_cents AND
+    (actual_restaurant_share_cents IS NOT NULL AND actual_courier_share_cents IS NOT NULL AND
+     actual_integration_share_cents IS NOT NULL AND actual_paystack_share_cents IS NOT NULL AND
+     actual_restaurant_share_cents = expected_restaurant_share_cents AND
      actual_courier_share_cents = expected_courier_share_cents AND
      actual_integration_share_cents + actual_paystack_share_cents = expected_platform_share_cents AND
      actual_restaurant_share_cents + actual_courier_share_cents +
