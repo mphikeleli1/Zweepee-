@@ -51,7 +51,7 @@ test('Lever adapter blocks vacancy-required documents even when the ATS form has
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'private/cv.pdf', fileName: 'cv.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: 'a'.repeat(64), sha256: 'a'.repeat(64)
+            contentType: 'application/pdf', classification: 'CV', approved: true
           }
         }
       }
@@ -553,7 +553,7 @@ test('Lever records a separate document-upload disclosure when the application P
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: 'a'.repeat(64), sha256: '1d25f97acff330d8621a832bc8a08ff48c046c3c04122c6bad46fb077d6f983a'
+            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: '1d25f97acff330d8621a832bc8a08ff48c046c3c04122c6bad46fb077d6f983a', sha256: '1d25f97acff330d8621a832bc8a08ff48c046c3c04122c6bad46fb077d6f983a'
           }
         }
       }
@@ -594,7 +594,7 @@ test('Lever records an unknown document-transfer outcome when upload acknowledge
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: 'a'.repeat(64), sha256: 'a'.repeat(64)
+            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: '1d25f97acff330d8621a832bc8a08ff48c046c3c04122c6bad46fb077d6f983a', sha256: 'a'.repeat(64)
           }
         }
       }
