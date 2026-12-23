@@ -13,7 +13,7 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   assert.ok(report.workerBypassMarkers.includes('new JobSeekerOnboardingEngine'));
   assert.ok(report.workerLegacyDispatchMarkers.includes('new WhatsAppSessionEngine('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('sessionEngine.handleIncomingMessage('));
-  assert.ok(report.workerLegacyDispatchMarkers.includes('new EmploymentJourneyEngine('));
+  assert.ok(!report.workerLegacyDispatchMarkers.includes('new EmploymentJourneyEngine('));
   assert.ok(report.workerLegacyDispatchMarkers.includes('classifyMessage(env,'));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("if (greenMessage?.media?.kind === 'document')"));
   assert.ok(report.workerPreCoreDomainDispatchMarkers.includes("sessionEngine.universalExecution?.googleOAuth"));
@@ -43,7 +43,8 @@ test('scheduled employment submission and recovery are Core-owned and sender-fen
     coreRuntimeOwnsSubmissionComposition: true,
     coreCoordinatorOwnsStateAndRecovery: true,
     leverAdapterIsProviderOnly: true,
-    legacyEngineSubmissionDispatcherRetired: true,
+    coreCandidateLifecycleOwnsMatchingAndProfiles: true,
+    legacyEmploymentEngineFileRetired: true,
     candidateMatchingRemainsSeparateAndFenced: true,
     coreCoordinatorDoesNotWrapLegacyEngine: true
   });
