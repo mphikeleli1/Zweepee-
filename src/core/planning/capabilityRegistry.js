@@ -78,6 +78,7 @@ const INTENT_CAPABILITIES = Object.freeze({
   SELL_ITEM: 'commerce.marketplace',
   BUY_USED_ITEM: 'commerce.marketplace',
   TAX_SARS: 'services.sa_administration',
+  BUSINESS_REGISTRATION: 'services.sa_administration',
   BUSINESS_HELP: 'business.administration',
   BUSINESS_REGISTRATION: 'business.registration',
   WORK_ASSISTANT: 'productivity.work_assistant',
