@@ -862,7 +862,8 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         const directProvider = servicePolicy?.directProvider || null;
         const directConnectorReady = typeof directProvider === 'string' &&
           executionService?.registry?.has?.(directProvider, 'applications') === true;
-        const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
+        const partnerConnectorReady = Boolean(servicePolicy?.submissionAction) &&
+          env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
           executionService?.registry?.has?.(SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER, 'applications') === true;
         // When no authorised direct filing connector exists, prefer a verified
         // applicant-operated official portal route before considering a partner.
