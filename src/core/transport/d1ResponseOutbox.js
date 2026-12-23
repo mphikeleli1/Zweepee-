@@ -12,7 +12,7 @@ async function encryptionKey(secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
-function encodeBytes(bytes) { let binary=''; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/g,''); }
+function encodeBytes(bytes) { let binary=''; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,''); }
 function decodeBytes(value) { return Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0)); }
 async function encryptText(value, secret, id) {
   const iv=crypto.getRandomValues(new Uint8Array(12));
