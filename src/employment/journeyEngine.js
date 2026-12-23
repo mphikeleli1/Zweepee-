@@ -1151,10 +1151,13 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
-    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
+    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '') || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
     if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') ||
         String(approvedSnapshot.candidateId || '') !== String(row.candidate_id || '') ||
-        String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey) {
+        String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.approved !== true ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.sha256 !== approvedSnapshot.cvSha256) {
       return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
     }
     const snapshotJson = JSON.stringify(approvedSnapshot);
@@ -1453,7 +1456,9 @@ export class EmploymentJourneyEngine {
               approvedSnapshot.candidateId !== row.candidate_id || approvedSnapshot.applicationRef !== row.application_ref ||
               approvedSnapshot.vacancySnapshot.id !== row.vacancy_id ||
               approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
-              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true) {
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true ||
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.sha256 !== approvedSnapshot.cvSha256 ||
+              !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '')) {
             snapshotInvalidReason = 'The approved snapshot does not match the candidate, vacancy, application reference or approved CV.';
           }
         }
