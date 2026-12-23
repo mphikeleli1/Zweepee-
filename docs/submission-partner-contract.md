@@ -1,5 +1,19 @@
 # Authorised submission partner contract
 
+## Integration policy: direct first, partner last
+
+mrAI must use an authorised direct integration with the government department
+whenever one is available. A third-party filing partner is a fallback only
+when no viable direct integration route exists for that department and filing
+type. The application must select a registered direct connector before the
+generic partner connector.
+
+Direct department connectors use the provider ID
+`sa-government-direct-<destination>` (lowercase destination, underscores
+replaced with hyphens) and the same Core execution, approval, idempotency,
+verification, and recovery contract. A direct connector must not be registered
+until its official API access and authorisation have been verified.
+
 mrAI can submit through a contracted filing partner only after the partner is
 approved, its credentials are installed as Cloudflare Worker secrets, and the
 destination is explicitly allowlisted. Listing a destination does not itself
