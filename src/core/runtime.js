@@ -179,9 +179,24 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
   });
+  const refundReviewAuthority = authorizeMerchantRefundReview || (async ({ actorId, refundId, reviewerId, role } = {}) => {
+    if (typeof actorId !== 'string' || !actorId.trim() ||
+        typeof refundId !== 'string' || !refundId.trim() ||
+        typeof reviewerId !== 'string' || !reviewerId.trim() ||
+        !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(role)) return false;
+    const grant = await db.prepare(`SELECT 1 AS allowed
+      FROM core_v2_merchant_refunds r
+      JOIN core_v2_merchant_orders o ON o.order_id=r.order_id
+      JOIN core_v2_merchant_refund_reviewers v
+        ON v.merchant_id=o.merchant_id AND v.actor_id=? AND v.role=?
+      WHERE r.refund_id=? AND r.actor_id=? AND v.status='ACTIVE'
+        AND (v.expires_at IS NULL OR v.expires_at>?)
+      LIMIT 1`).bind(reviewerId,role,refundId,actorId,Date.now()).first();
+    return !!grant?.allowed;
+  });
   const universalMerchantRefunds = createUniversalMerchantRefundCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter,
-    authorizeRefundReview: authorizeMerchantRefundReview, assertWriteOwnership
+    authorizeRefundReview: refundReviewAuthority, assertWriteOwnership
   });
   const universalMerchantCheckout = createUniversalMerchantCheckoutCoordinator({
     orderStore: universalMerchantOrders, merchantAdapter: merchantOrderAdapter, assertWriteOwnership
