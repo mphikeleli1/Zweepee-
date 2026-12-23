@@ -39,6 +39,11 @@ export class ConnectorRegistry {
     if (!connector || !connector.domains.includes(domain)) throw new Error('CONNECTOR_NOT_AVAILABLE');
     return connector;
   }
+  has(provider, domain) {
+    if (typeof provider !== 'string' || !provider.trim() || !EXECUTION_DOMAINS.includes(domain)) return false;
+    const connector = this.#connectors.get(provider.trim());
+    return Boolean(connector && connector.domains.includes(domain));
+  }
   list() {
     return [...this.#connectors.values()].map(({ provider, domains }) => ({ provider, domains: [...domains] }));
   }
