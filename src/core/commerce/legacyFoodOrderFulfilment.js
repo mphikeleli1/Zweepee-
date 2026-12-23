@@ -40,7 +40,15 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
       return { ok:false, reason:'CORE_FOOD_WEBHOOK_INPUT_INVALID', fulfillmentStarted:false };
     }
     const order = await restaurantOrders.getOrderByPaymentReference(paymentData.reference);
-    if (!order) return { ok:true, outcome:'UNMATCHED_PAYMENT', paymentRecorded:false, fulfillmentStarted:false };
+    if (!order) {
+      const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
+        eventId:String(eventId),paymentReference:String(paymentData.reference),
+        amountCents:Number(paymentData.amountCents),status:'NEEDS_RECONCILIATION',now:Date.now()
+      });
+      if (!recorded?.ok) return { ok:false, reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE', fulfillmentStarted:false };
+      return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
+        fulfillmentStarted:false, reason:'UNMATCHED_PAYMENT' };
+    }
     const amountCents = Number(paymentData.amountCents);
     const providerTransactionId = String(paymentData.transactionId || '');
     const sameVerifiedPayment = Number(order.customer_total_cents) === amountCents &&
