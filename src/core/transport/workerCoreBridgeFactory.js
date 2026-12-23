@@ -1042,7 +1042,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           const queued = await runtime.responseOutbox.enqueue({
             actorId:identity.actorId,provider:input.provider,inboundEventId:input.eventId,
             taskId,executionId:'candidate-cv-approved:'+taskId+':'+result.cvSha256,
-            recipient:identity.address.replace(/@c\\.us$/,''),
+            recipient:identity.address.replace(/@c\.us$/,''),
             responseText:'Your CV draft has been approved. This approval applies only to the exact version you reviewed. It does not share the CV with an employer or submit any job application.'
           },typeof input.now === 'function' ? input.now() : Date.now());
           if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{
