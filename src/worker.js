@@ -600,7 +600,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
     const alreadyBooked = !!imported.order.courier_booking_id;
     const booked = alreadyBooked || (courier.ok === true &&
       ['MERCHANT_COURIER_BOOKED','MERCHANT_COURIER_ALREADY_BOOKED'].includes(courier.outcome));
-    const queueCoreNotice = async (targetActorId,targetPhone,audience,responseText,kind) => {
+    const queueCoreNotice = async (targetActorId,targetPhone,responseText,kind) => {
       if (!targetActorId || !targetPhone || !runtime.responseOutbox?.enqueue) return false;
       const recipient = await actorLinks.resolveRecipient({actorId:targetActorId,now:Date.now()});
       if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
