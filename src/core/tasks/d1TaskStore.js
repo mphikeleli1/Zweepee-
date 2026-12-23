@@ -68,7 +68,12 @@ async function decode(row, keyRing) {
   } catch (_) { return null; }
 }
 async function sameTaskIdentity(existing, incoming, keyRing) {
-  const record = await decode(existing, keyRing);
+  let record;
+  if (!keyRing && typeof existing?.record_json === 'string') {
+    try { record = JSON.parse(existing.record_json); } catch (_) { return false; }
+  } else {
+    record = await decode(existing, keyRing);
+  }
   return !!record && IMMUTABLE_TASK_FIELDS.every((field) => {
     const left = field === 'inboundMessageHash' ? (record[field] || null) : record[field];
     const right = field === 'inboundMessageHash' ? (incoming[field] || null) : incoming[field];
