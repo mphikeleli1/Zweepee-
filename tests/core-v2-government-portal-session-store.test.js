@@ -94,6 +94,17 @@ test('government portal session rejects invalid hosts, expired links and excessi
   assert.equal(db.rows.size, 0);
 });
 
+test('government portal session rejects altered ciphertext', async () => {
+  const db = makeDb(), store = makeStore(db);
+  const created = await createSession(store);
+  const row = db.rows.get(created.sessionRecordId);
+  row.secret_ciphertext = row.secret_ciphertext.slice(0, -2) + 'AA';
+  const lookup = await store.getOwned({
+    actorId:'actor-1', taskId:'task-1', sessionRecordId:created.sessionRecordId
+  });
+  assert.equal(lookup.code, 'GOV_PORTAL_SESSION_DECRYPTION_FAILED');
+});
+
 test('government portal session revocation clears encrypted credentials and prevents reuse', async () => {
   const db = makeDb(), store = makeStore(db);
   const created = await createSession(store);
