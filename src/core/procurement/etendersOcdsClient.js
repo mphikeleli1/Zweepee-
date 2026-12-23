@@ -28,6 +28,14 @@ function releaseToTender(release) {
       typeof tender.title !== 'string' || !tender.title.trim()) return null;
   const endDate = safeText(tender.tenderPeriod?.endDate, 80);
   const documents = Array.isArray(tender.documents) ? tender.documents : [];
+  const deliveryLocations = Array.isArray(tender.items)
+    ? tender.items.flatMap((item) => {
+        const address = item?.deliveryLocation?.address || {};
+        return [address.region, address.locality, address.countryName]
+          .filter((value) => typeof value === 'string' && value.trim())
+          .map((value) => safeText(value, 180));
+      }).filter((value, index, all) => all.indexOf(value) === index).slice(0, 20)
+    : [];
   const documentLinks = documents
     .filter((item) => item && typeof item.url === 'string' && /^https:\/\//i.test(item.url))
     .slice(0, 20)
@@ -46,6 +54,7 @@ function releaseToTender(release) {
       ? tender.additionalProcurementCategories.filter((item) => typeof item === 'string').slice(0, 20)
       : [],
     procuringEntity: safeText(tender.procuringEntity?.name || release.buyer?.name, 300) || null,
+    deliveryLocations,
     tenderReference: safeText(tender.id, 180) || release.ocid,
     status: safeText(tender.status, 100) || 'NOT_STATED_BY_SOURCE',
     publishedAt: safeText(release.date, 80) || null,
@@ -165,7 +174,7 @@ export function createEtendersOcdsClient({
     };
   }
 
-  async function search({ workScope, industryCategory, dateFrom, dateTo, limit = 20 } = {}) {
+  async function search({ workScope, industryCategory, operatingLocation, dateFrom, dateTo, limit = 20 } = {}) {
     const terms = termsFor({ workScope, industryCategory });
     if (!terms.length) return fail('TENDER_SEARCH_TERMS_REQUIRED');
     const boundedLimit = Number.isInteger(limit) ? Math.max(1, Math.min(50, limit)) : 20;
@@ -193,6 +202,17 @@ export function createEtendersOcdsClient({
           tender.additionalCategories.join(' '), tender.procuringEntity
         ].join(' ').toLowerCase();
         if (!terms.some((term) => searchable.includes(term))) continue;
+        const requestedLocation = safeText(operatingLocation, 180).toLowerCase();
+        const knownLocations = tender.deliveryLocations.map((value) => value.toLowerCase());
+        const locationMatch = !requestedLocation ? 'NOT_REQUESTED'
+          : !knownLocations.length ? 'NOT_STATED_BY_SOURCE'
+          : knownLocations.some((value) => value.includes(requestedLocation) || requestedLocation.includes(value))
+            ? 'SOURCE_LOCATION_MATCH' : 'SOURCE_LOCATION_MISMATCH';
+        if (locationMatch === 'SOURCE_LOCATION_MISMATCH') continue;
+        tender.matchEvidence = {
+          scopeOrCategory: terms.filter((term) => searchable.includes(term)),
+          operatingLocation: locationMatch
+        };
         if (tender.closingAt) {
           const closing = Date.parse(tender.closingAt);
           if (Number.isFinite(closing) && closing < now()) continue;
