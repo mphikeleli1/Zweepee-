@@ -58,7 +58,7 @@ export class ConnectorRegistry {
  * compareAndSet MUST be atomic in production (D1 transaction or Durable Object).
  */
 export class ExecutionService {
-  constructor({ registry, store, clock = () => new Date().toISOString(), idFactory }) {
+  constructor({ registry, store, clock = () => new Date().toISOString(), idFactory, outcomeObserver = null }) {
     if (!registry || !store || typeof store.get !== 'function' ||
         typeof store.create !== 'function' || typeof store.compareAndSet !== 'function') {
       throw new TypeError('Connector registry and atomic durable store required');
@@ -67,6 +67,7 @@ export class ExecutionService {
     this.store = store;
     this.clock = clock;
     this.idFactory = idFactory || (() => crypto.randomUUID());
+    this.outcomeObserver = outcomeObserver;
   }
 
   async prepare({ userId, provider, domain, action, input, accountId }) {
@@ -262,9 +263,22 @@ export class ExecutionService {
     if (typeof this.store.confirmLegacyProviderEvidence !== 'function') {
       return { success: false, status: 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' };
     }
-    return this.store.confirmLegacyProviderEvidence({
+    const result = await this.store.confirmLegacyProviderEvidence({
       executionId, providerId, providerReference, confirmedAt, sourceUrl
     }, this.clock());
+    if (result.success && this.outcomeObserver?.recordOutcome && result.actorId) {
+      try {
+        await this.outcomeObserver.recordOutcome(result.actorId, {
+          action: String(result.action || 'EXECUTION').slice(0, 80),
+          destination: String(result.destination || 'UNKNOWN').slice(0, 80),
+          outcome: 'VERIFIED_COMPLETION',
+          providerReference,
+          verified: true,
+          status: 'COMPLETED'
+        });
+      } catch (_) { /* learning telemetry cannot alter provider-confirmed state */ }
+    }
+    return result;
   }
 
   async listOperationalReviewQueue() {
