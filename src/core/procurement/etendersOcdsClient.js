@@ -28,14 +28,6 @@ function releaseToTender(release) {
       typeof tender.title !== 'string' || !tender.title.trim()) return null;
   const endDate = safeText(tender.tenderPeriod?.endDate, 80);
   const documents = Array.isArray(tender.documents) ? tender.documents : [];
-  const deliveryLocations = Array.isArray(tender.items)
-    ? tender.items.flatMap((item) => {
-        const address = item?.deliveryLocation?.address || {};
-        return [address.region, address.locality, address.countryName]
-          .filter((value) => typeof value === 'string' && value.trim())
-          .map((value) => safeText(value, 180));
-      }).filter((value, index, all) => all.indexOf(value) === index).slice(0, 20)
-    : [];
   const documentLinks = documents
     .filter((item) => item && typeof item.url === 'string' && /^https:\/\//i.test(item.url))
     .slice(0, 20)
@@ -54,7 +46,6 @@ function releaseToTender(release) {
       ? tender.additionalProcurementCategories.filter((item) => typeof item === 'string').slice(0, 20)
       : [],
     procuringEntity: safeText(tender.procuringEntity?.name || release.buyer?.name, 300) || null,
-    deliveryLocations,
     tenderReference: safeText(tender.id, 180) || release.ocid,
     status: safeText(tender.status, 100) || 'NOT_STATED_BY_SOURCE',
     publishedAt: safeText(release.date, 80) || null,
@@ -203,11 +194,11 @@ export function createEtendersOcdsClient({
         ].join(' ').toLowerCase();
         if (!terms.some((term) => searchable.includes(term))) continue;
         const requestedLocation = safeText(operatingLocation, 180).toLowerCase();
-        const knownLocations = tender.deliveryLocations.map((value) => value.toLowerCase());
+        const noticeText = [tender.title, tender.description, tender.procuringEntity]
+          .filter(Boolean).join(' ').toLowerCase();
         const locationMatch = !requestedLocation ? 'NOT_REQUESTED'
-          : !knownLocations.length ? 'NOT_STATED_BY_SOURCE'
-          : knownLocations.some((value) => value.includes(requestedLocation) || requestedLocation.includes(value))
-            ? 'SOURCE_LOCATION_MATCH' : 'SOURCE_LOCATION_MISMATCH';
+          : noticeText.includes(requestedLocation) ? 'TEXT_MATCH_IN_NOTICE'
+            : 'NOT_STATED_BY_SOURCE';
         tender.matchEvidence = {
           scopeOrCategory: terms.filter((term) => searchable.includes(term)),
           operatingLocation: locationMatch
