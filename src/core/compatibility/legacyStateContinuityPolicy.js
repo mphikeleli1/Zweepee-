@@ -7,7 +7,7 @@
  * "discard_pending" means do not carry a pending selection/approval forward.
  * "manual_review" means retain ownership in the source domain until reconciled.
  */
-export const LEGACY_CONTINUITY_POLICY_VERSION = 1;
+export const LEGACY_CONTINUITY_POLICY_VERSION = 2;
 
 const POLICIES = Object.freeze({
   'government.guidance': Object.freeze({
@@ -44,7 +44,7 @@ const POLICIES = Object.freeze({
   }),
   'employment.candidate': Object.freeze({
     defaultAction: 'manual_review',
-    reason: 'Candidate-owned profile data requires actor ownership and consent checks.',
+    reason: 'Candidate onboarding checkpoints require exact KV conversion, actor ownership, pending-work exclusion and sender-fenced transfer.',
     fields: Object.freeze({
       jobOnboardingActive: 'revalidate',
       parkedJobOnboarding: 'revalidate',
