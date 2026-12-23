@@ -1592,7 +1592,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             return await rejectApprovalHandoff(coreResult?.code || 'CORE_APPROVAL_HANDOFF_FAILED', coreResult?.retrySafe === true);
           }
           let marketplaceEnquiryReplyDelivery = null;
-          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_REPLY_SENT') {
+          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_REPLY_SENT' && coreResult.replayed !== true) {
             if (coreResult.replayed !== true && coreResult.replay !== true &&
                 typeof coreResult.notificationRecipientActorId === 'string') {
               marketplaceEnquiryReplyDelivery = await coreBridge.notifyMarketplaceEnquiryParticipant({
@@ -1626,7 +1626,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }
           }
           let marketplaceEnquiryDelivery = null;
-          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED') {
+          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED' && coreResult.replayed !== true) {
             if (coreResult.replayed !== true && coreResult.replay !== true &&
                 typeof coreResult.notificationRecipientActorId === 'string') {
               marketplaceEnquiryDelivery = await coreBridge.notifyMarketplaceSellerEnquiry({
@@ -1686,7 +1686,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               marketplaceListingManagement = 'DELIVERY_UNCERTAIN';
             }
           }
-          if (coreResult.outcome === 'MARKETPLACE_LISTING_STATUS_UPDATED') {
+          if (coreResult.outcome === 'MARKETPLACE_LISTING_STATUS_UPDATED' && coreResult.replayed !== true) {
             try {
               await sessionEngine.assertWriteOwnership();
               const statusText = coreResult.listing?.status === 'SOLD'
