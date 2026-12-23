@@ -1,3 +1,5 @@
+import { hasProviderAdapterContract } from '../execution/providerAdapterContract.js';
+
 /**
  * Actor-scoped gateway for external professional tools.
  *
@@ -34,10 +36,8 @@ export function createProfessionalExternalToolGateway({
 } = {}) {
   if (!isRecord(providers)) throw new TypeError('External professional tool providers must be a map');
   for (const [providerId, provider] of Object.entries(providers)) {
-    if (!clean(providerId, 100) || !provider ||
-        typeof provider.getConnectionStatus !== 'function' ||
-        typeof provider.listTools !== 'function' ||
-        typeof provider.invoke !== 'function') {
+    if (!clean(providerId, 100) ||
+        !hasProviderAdapterContract(provider, ['getConnectionStatus', 'listTools', 'invoke'], { requireProviderId: false })) {
       throw new TypeError('External professional tool provider contract is incomplete: ' + providerId);
     }
   }
