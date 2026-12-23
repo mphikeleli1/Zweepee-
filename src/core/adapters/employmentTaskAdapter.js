@@ -41,7 +41,7 @@ async function applyCandidateCvCorrection({ db, profile, actorId, section, chang
   const field = CV_CORRECTION_FIELDS[String(section || '').trim().toUpperCase()];
   const value = text(change, 2000);
   const phone = String(actorId || '').replace(/[^0-9]/g,'');
-  if (!field || !value || !Number.isSafeInteger(now) || !profile?.candidateId || !profile?.identityId || !/^\\d{7,15}$/.test(phone)) {
+  if (!field || !value || !Number.isSafeInteger(now) || !profile?.candidateId || !profile?.identityId || ! /^\d{7,15}$/.test(phone)) {
     return fail('CANDIDATE_CV_CORRECTION_INPUT_INVALID');
   }
   let candidate, identity;
@@ -64,13 +64,13 @@ async function applyCandidateCvCorrection({ db, profile, actorId, section, chang
   const targetRole = text(nextProfile.targetRole || candidate.target_role,120);
   const location = text(nextProfile.location || candidate.location,160);
   const nextJson = JSON.stringify(nextProfile);
-  const guard = db.prepare(\"SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','$') END\");
+  const guard = db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','$') END");
   try {
     const results = await db.batch([
-      db.prepare(\"UPDATE employment_candidates SET profile_json=?,full_name=?,target_role=?,location=?,updated_at=? WHERE candidate_id=? AND phone_number=? AND updated_at=? AND profile_json=? AND status='ACTIVE'\")
+      db.prepare("UPDATE employment_candidates SET profile_json=?,full_name=?,target_role=?,location=?,updated_at=? WHERE candidate_id=? AND phone_number=? AND updated_at=? AND profile_json=? AND status='ACTIVE'")
         .bind(nextJson,fullName,targetRole,location,now,profile.candidateId,candidate.phone_number,candidate.updated_at,candidate.profile_json),
       guard,
-      db.prepare(\"UPDATE employment_candidate_identities SET profile_json=?,full_name=?,updated_at=? WHERE identity_id=? AND legacy_candidate_id=? AND updated_at=? AND profile_json=? AND status='ACTIVE'\")
+      db.prepare("UPDATE employment_candidate_identities SET profile_json=?,full_name=?,updated_at=? WHERE identity_id=? AND legacy_candidate_id=? AND updated_at=? AND profile_json=? AND status='ACTIVE'")
         .bind(nextJson,fullName,now,profile.identityId,profile.candidateId,identity.updated_at,identity.profile_json),
       guard
     ]);
@@ -253,6 +253,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
           quality: prepared.quality,
           cvObjectKey:delivery.objectKey,
           cvSha256,
+          candidateProfileUpdatedAt:profile.profileUpdatedAt,
           deliveryReceiptId:delivery.receiptId,
           approvalId,
           approvalStateVersion:1,
