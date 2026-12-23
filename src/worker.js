@@ -1459,8 +1459,49 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
 
+                // All employment-domain operations enter Core. Existing Worker D1 rows are
+        // retained behind the same verified sender-fence assertion as Core writes.
+        let employmentCoreRuntimeForSender = null;
+        const assertEmploymentSenderOwnership = async () => {
+          if (!senderLock || senderLock.lost) throw new Error('EMPLOYMENT_SENDER_LOCK_LOST');
+          const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({token:senderLock.token})
+          });
+          if (!verified.ok) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_LOCK_INVALID'); }
+          const current = await verified.json();
+          if (current?.fence !== senderLock.fence) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_FENCE_MISMATCH'); }
+        };
+        const getEmploymentCoreRuntime = () => {
+          if (!employmentCoreRuntimeForSender) {
+            employmentCoreRuntimeForSender = createCoreV2Runtime({
+              env,assertWriteOwnership:assertEmploymentSenderOwnership
+            });
+          }
+          return employmentCoreRuntimeForSender;
+        };
+        let employmentCoordinatorFacade = null;
+        try {
+          const employmentRuntime = getEmploymentCoreRuntime();
+          employmentCoordinatorFacade = new Proxy({}, {
+            get(_target, property) {
+              if (property === 'dispatchQueuedWork') return async (input = {}) => {
+                const result = await employmentRuntime.dispatchEmploymentApplications(input);
+                return { ...result, success:result?.ok===true, submitted:result?.applicationsSubmitted||0 };
+              };
+              const coordinator = employmentRuntime.employmentCandidateJourney;
+              const value = coordinator?.[property];
+              return typeof value === 'function' ? value.bind(coordinator) : value;
+            }
+          });
+        } catch (employmentCoreError) {
+          console.warn('[employment-core] unavailable; legacy employment execution remains disabled:', employmentCoreError?.message || 'unknown error');
+          employmentCoordinatorFacade = new Proxy({}, {
+            get() { return async () => ({ success:false,status:'CORE_EMPLOYMENT_UNAVAILABLE',code:'CORE_EMPLOYMENT_UNAVAILABLE' }); }
+          });
+        }
         const coreExecutionRuntime = createUniversalExecutionRuntime(env);
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env, coreExecutionRuntime);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env, coreExecutionRuntime, employmentCoordinatorFacade);
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
@@ -1997,28 +2038,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
-
-        // All employment-domain operations enter Core. Existing Worker D1 rows are
-        // retained behind the same verified sender-fence assertion as Core writes.
-        let employmentCoreRuntimeForSender = null;
-        const assertEmploymentSenderOwnership = async () => {
-          if (!senderLock || senderLock.lost) throw new Error('EMPLOYMENT_SENDER_LOCK_LOST');
-          const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({token:senderLock.token})
-          });
-          if (!verified.ok) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_LOCK_INVALID'); }
-          const current = await verified.json();
-          if (current?.fence !== senderLock.fence) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_FENCE_MISMATCH'); }
-        };
-        const getEmploymentCoreRuntime = () => {
-          if (!employmentCoreRuntimeForSender) {
-            employmentCoreRuntimeForSender = createCoreV2Runtime({
-              env,assertWriteOwnership:assertEmploymentSenderOwnership
-            });
-          }
-          return employmentCoreRuntimeForSender;
-        };
 
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
