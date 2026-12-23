@@ -268,6 +268,50 @@ export function createWorkerCoreBridge({
     }
   }
 
+  async function prepareAndSendMarketplacePublicationApproval({ actorId, listingId, recipient } = {}) {
+    if (previewOnly || typeof sendInteractiveApproval !== 'function') {
+      return {ok:false,code:'MARKETPLACE_INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE'};
+    }
+    if (recipient !== senderPhoneNumber) return {ok:false,code:'MARKETPLACE_APPROVAL_RECIPIENT_MISMATCH'};
+    try { await assertWriteOwnership(); }
+    catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+    const prepared = await runtime.prepareMarketplacePublicationApproval({actorId,listingId});
+    if (!prepared?.ok) return prepared;
+    const preview = prepared.preview;
+    const price = Number.isSafeInteger(preview?.askingPriceCents) && preview.askingPriceCents > 0
+      ? 'R' + (preview.askingPriceCents/100).toFixed(2) : null;
+    if (!price || !preview.item || !preview.condition || !preview.locality) {
+      return {ok:false,code:'MARKETPLACE_PUBLICATION_PREVIEW_INVALID'};
+    }
+    const summary = [
+      'Review your Marketplace listing',
+      'Item: ' + String(preview.item).slice(0,180),
+      'Condition: ' + String(preview.condition).slice(0,120),
+      'Asking price: ' + price,
+      'Location: ' + String(preview.locality).slice(0,160),
+      '',
+      'Publishing makes this listing visible to Marketplace buyers. Your WhatsApp number and personal contact details will NOT be shown.',
+      'No payment, sale, collection or delivery is started.',
+      '',
+      'Press Publish listing only if these details are correct and you authorise publication.'
+    ].join('\\n');
+    try {
+      await assertWriteOwnership();
+      const receipt = await sendInteractiveApproval(recipient,{
+        text:summary,
+        buttons:[{buttonId:prepared.buttonId,buttonText:'Publish listing'}]
+      });
+      if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
+        return {ok:false,code:'MARKETPLACE_PUBLICATION_BUTTON_DELIVERY_NOT_CONFIRMED',retrySafe:false};
+      }
+      return {ok:true,outcome:'MARKETPLACE_PUBLICATION_APPROVAL_SENT',
+        approvalId:prepared.approvalId,expiresAt:prepared.expiresAt,
+        messageId:receipt.messageId || null};
+    } catch (_) {
+      return {ok:false,code:'MARKETPLACE_PUBLICATION_BUTTON_DELIVERY_UNCERTAIN',retrySafe:false};
+    }
+  }
+
   async function handleFrontDoor({
     frontDoorInterpretation,
     messageText,
@@ -750,6 +794,16 @@ export function createWorkerCoreBridge({
           memberCount:members.length,clientReference:roomRequest.clientReference,
           engagementId:roomRequest.engagementId,
           ...(delivered===0 ? {code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_FAILED'} : {}) };
+      }
+      const marketplacePreparation = result?.startedTask?.result;
+      if (result?.ok && marketplacePreparation?.outcome === 'MARKETPLACE_PREPARATION_SAVED' &&
+          marketplacePreparation.preparation?.kind === 'MARKETPLACE_SELLER_LISTING_DRAFT' &&
+          typeof marketplacePreparation.preparation.listingId === 'string') {
+        const approval = await prepareAndSendMarketplacePublicationApproval({
+          actorId:identity.actorId,listingId:marketplacePreparation.preparation.listingId,
+          recipient:senderPhoneNumber
+        });
+        return {...result,marketplacePublicationApproval:approval};
       }
       if (result?.ok && result.outcome === 'UNIVERSAL_MERCHANT_BASKET_SELECTED') {
         const approval = await prepareAndSendUniversalMerchantOrderApproval({
