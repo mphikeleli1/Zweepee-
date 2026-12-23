@@ -2,6 +2,7 @@ import { ConnectorRegistry, ExecutionService } from './index.js';
 import { D1ExecutionStore } from './d1Store.js';
 import { GoogleWorkspaceOAuth, GoogleWorkspaceAdapter } from '../integrations/googleWorkspace.js';
 import { createSubmissionPartnerAdapters, SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER } from '../commerce/submissionPartnerAdapter.js';
+import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 
 /**
  * Build the per-request universal execution runtime from Cloudflare bindings.
@@ -38,7 +39,11 @@ export function createUniversalExecutionRuntime(env) {
   return {
     registry,
     service: env.EXECUTION_DATA_ENCRYPTION_KEY
-      ? new ExecutionService({ registry, store: new D1ExecutionStore(env.DB, env.EXECUTION_DATA_ENCRYPTION_KEY) })
+      ? new ExecutionService({
+        registry,
+        store: new D1ExecutionStore(env.DB, env.EXECUTION_DATA_ENCRYPTION_KEY),
+        outcomeObserver: new AgentSelfAwareness(env.DB)
+      })
       : null,
     googleOAuth
   };
