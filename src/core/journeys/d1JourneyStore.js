@@ -2,7 +2,7 @@
  * D1 persistence adapter for isolated Core 2.0 journeys.
  * Full journey data is encrypted; record_json is a minimal lifecycle envelope.
  */
-import { encryptCoreRecord, decryptCoreRecord } from '../persistence/recordEncryption.js';
+import { encryptCoreRecord, decryptCoreRecord, requiresCoreRecordEncryption } from '../persistence/recordEncryption.js';
 const TABLE = 'core_v2_journeys';
 const PREFIX = 'mrai-core-record:v2:';
 const context = (record) => ({ table: TABLE, actorId: record.actorId, recordId: record.journeyId, schemaVersion: record.schemaVersion });
@@ -47,7 +47,7 @@ export function createD1JourneyStore(db, { keyRing = null } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A D1-compatible database binding is required');
   return Object.freeze({
     async insert(record) {
-      if (!keyRing && record?.capability === 'employment.worklife') return false;
+      if (!keyRing && requiresCoreRecordEncryption(record)) return false;
       const stored = await encode(record, keyRing);
       const result = await db.prepare(
         `INSERT INTO ${TABLE}
@@ -110,7 +110,7 @@ export function createD1JourneyStore(db, { keyRing = null } = {}) {
     },
 
     async compareAndSwap(actorId, journeyId, expectedVersion, nextRecord) {
-      if (!keyRing && nextRecord?.capability === 'employment.worklife') return false;
+      if (!keyRing && requiresCoreRecordEncryption(nextRecord)) return false;
       const stored = await encode(nextRecord,keyRing);
       const result = await db.prepare(
         `UPDATE ${TABLE}
