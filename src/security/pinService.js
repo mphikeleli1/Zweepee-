@@ -35,6 +35,10 @@ export class D1PinStore {
     if(result.meta?.changes!==1)throw new CoreError("PIN_ALREADY_ENROLLED");
     return {enrolled:true};
   }
+  async hasPin(actorId) {
+    const row=await this.db.prepare("SELECT 1 AS present FROM mrai_actor_security WHERE actor_id=?").bind(actorId).first();
+    return !!row;
+  }
   async verify({actorId,pin,identityId,identityStore}) {
     if(!actorId||!identityId||!identityStore||!PIN_PATTERN.test(pin??""))throw new CoreError("PIN_VERIFICATION_INPUT_INVALID");
     const row=await this.db.prepare("SELECT pin_salt,pin_hash,pin_iterations,pin_version,failed_attempts,locked_until FROM mrai_actor_security WHERE actor_id=?")

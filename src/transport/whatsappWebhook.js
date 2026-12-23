@@ -41,7 +41,8 @@ export async function handleWhatsAppWebhook(request,env,ports) {
       const actor=await ports.resolveActor({provider:"whatsapp",senderId:message.from,providerAccountId:phoneNumberId});
       if(!actor?.actorId)continue;
       if(!actor.authenticated && n.kind!=="PROTOCOL") {
-        if(ports.requestPinFlow) await ports.requestPinFlow({actorId:actor.actorId,identityId:actor.identityId});
+        if(!ports.requestPinFlow) throw new CoreError("PIN_FLOW_UNAVAILABLE");
+        await ports.requestPinFlow({actorId:actor.actorId,identityId:actor.identityId});
         continue;
       }
       const claim=await ports.inboundStore.claimInbound({actorId:actor.actorId,source:"whatsapp",sourceEventId:message.id,eventType:n.kind});
