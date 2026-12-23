@@ -51,7 +51,7 @@ export function createWhatsAppCandidateProfileResolver({ db } = {}) {
 
     const result = await db.prepare(`
       SELECT i.identity_id, c.candidate_id, c.full_name, c.phone_number,
-        c.target_role, c.location, c.profile_json
+        c.target_role, c.location, c.profile_json, c.updated_at
       FROM employment_candidate_identities i
       JOIN employment_candidates c
         ON c.candidate_id = i.legacy_candidate_id
@@ -81,7 +81,8 @@ export function createWhatsAppCandidateProfileResolver({ db } = {}) {
       name: String(row.full_name),
       phone: '+' + phone,
       targetRole: profile.targetRole || String(row.target_role || ''),
-      location: profile.location || String(row.location || '')
+      location: profile.location || String(row.location || ''),
+      profileUpdatedAt: Number(row.updated_at)
     };
   };
 }
