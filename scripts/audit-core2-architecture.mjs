@@ -404,6 +404,14 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       !contents.has('src/employment/jobOnboarding.js') &&
       !worker.includes('EmploymentJourneyEngine') && !session.includes('EmploymentJourneyEngine') &&
       !worker.includes('JobSeekerOnboardingEngine') && !session.includes('JobSeekerOnboardingEngine'),
+    coreOnboardingCoordinatorComposed:
+      coreRuntime.includes('new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)') &&
+      coreRuntime.includes('jobSeekerOnboarding,'),
+    legacyJobOnboardingModuleRetired:
+      !contents.has('src/employment/jobOnboarding.js') &&
+      !worker.includes("from './employment/jobOnboarding.js'") &&
+      !session.includes("from '../employment/jobOnboarding.js'") &&
+      !employmentOnboardingJourney.includes('../../employment/jobOnboarding.js'),
     candidateMatchingRemainsSeparateAndFenced:
       employmentMatchRefreshTask.includes('refreshAuthorisedCampaigns()') &&
       employmentMatchRefreshTask.includes('createCoreV2Runtime({env,assertWriteOwnership:assertLeaseOwnership})') &&
