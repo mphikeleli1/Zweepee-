@@ -153,6 +153,62 @@ test('Core D1 compatibility store owns legacy review queue and audited reconcili
 });
 
 
+
+test('Core owns universal operational reconciliation and requires an audit row in the same D1 batch', async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return { sql, args }; };
+    },
+    async batch(statements) {
+      batches.push(statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const store = new D1ExecutionStore(db, 'test-execution-encryption-secret-more-than-32-chars');
+  const result = await store.reconcileUniversalExecution({
+    executionId: 'exec_universal_123', resolution: 'COMPLETED',
+    reviewer: 'reviewer-configured', evidenceReference: 'provider-record-456',
+    now: '2026-12-23T05:02:00.000Z'
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.targetState, 'SUCCEEDED');
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /state='UNKNOWN'/);
+  assert.match(batches[0][1].sql, /execution_operations_reconciliation_audit/);
+});
+
+test('Core rejects universal reconciliation when its audit insert did not occur', async () => {
+  const db = {
+    prepare(sql) { return { bind(...args) { return { sql, args }; }; }; },
+    async batch() { return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }]; }
+  };
+  const store = new D1ExecutionStore(db, 'test-execution-encryption-secret-more-than-32-chars');
+  const result = await store.reconcileUniversalExecution({
+    executionId: 'exec_universal_123', resolution: 'REJECTED',
+    reviewer: 'reviewer-configured', evidenceReference: 'provider-record-456',
+    now: '2026-12-23T05:02:00.000Z'
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'RECONCILIATION_CONFLICT');
+});
+
+test('Core service validates universal reconciliation before calling the store', async () => {
+  let called = false;
+  const service = new ExecutionService({
+    registry: new ConnectorRegistry(),
+    store: { async reconcileUniversalExecution() { called = true; return { success: true }; } },
+    clock: () => '2026-12-23T05:02:00.000Z'
+  });
+  const result = await service.reconcileUniversalExecution({
+    executionId: 'exec_universal_123', resolution: 'COMPLETED',
+    reviewer: 'reviewer-configured', evidenceReference: 'bad|evidence'
+  });
+  assert.equal(result.status, 'INVALID_RECONCILIATION_REQUEST');
+  assert.equal(called, false);
+});
+
 test('Core records verified legacy completion telemetry without letting telemetry alter callback success', async () => {
   const events = [];
   const service = new ExecutionService({
