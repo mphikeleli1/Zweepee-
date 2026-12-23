@@ -126,7 +126,7 @@ export function createUniversalMerchantCourierCoordinator({
     }
     if (order.lifecycle_status !== 'IN_DELIVERY' || !order.courier_booking_id ||
         order.courier_booking_provider !== courierAdapter?.providerId ||
-        typeof courierAdapter?.lookupBooking !== 'function') {
+        !hasProviderAdapterContract(courierAdapter, ['lookupBooking'])) {
       return fail('MERCHANT_DELIVERY_TRACKING_NOT_CONFIGURED');
     }
     try { await assertWriteOwnership?.(); }
