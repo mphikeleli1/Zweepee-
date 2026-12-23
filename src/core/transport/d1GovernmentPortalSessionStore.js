@@ -1,5 +1,8 @@
 const PREFIX = 'enc:v1:';
 const MAX_TTL_MS = 10 * 60 * 1000;
+const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
+  result?.status === 'closing' || result?.status === 'closed' ||
+  result?.success === true || result?.ok === true;
 const clean = (value, max = 180) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 function encode(bytes) {
   let binary = '';
@@ -115,7 +118,7 @@ export function createD1GovernmentPortalSessionStore({
               row.actor_id, row.task_id, row.session_record_id);
             if (secret?.sessionId) {
               const closed = await closeSession(secret.sessionId);
-              if (closed?.success === true || closed?.ok === true) sessionsClosed += 1;
+              if (browserCloseAccepted(closed)) sessionsClosed += 1;
               else closeFailures += 1;
             }
           } catch { closeFailures += 1; }
