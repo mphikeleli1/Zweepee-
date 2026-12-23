@@ -169,3 +169,6 @@ Remaining cutover gates:
 
 
 - The Worker now invokes the bounded handover recovery API when the same sender later makes an employment-related WhatsApp request while ownership is `TRANSFER_PENDING`. It re-reads the Durable Object owner after recovery: a recovered `CORE` owner enters Core ingress, a safely aborted orphan returns to `LEGACY`, and unresolved states remain blocked. Recovery never falls back to legacy while the owner is pending.
+
+
+- Core employment task/journey state remains in `CORE_DB`, while existing candidate profiles, consent records, CV/application records and their domain tables remain in the existing Worker employment database during the controlled migration. The employment adapter now receives the same sender-fenced legacy D1 boundary already used by Core compatibility services; it does not get a second independent database wrapper. This lets Core-owned employment journeys reuse existing candidate records without copying or resetting them, while all domain reads/writes remain fenced.
