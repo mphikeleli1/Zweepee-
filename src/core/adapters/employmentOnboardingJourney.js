@@ -10,7 +10,7 @@ import {
   getJobSeekerCurrentQuestion,
   getJobSeekerAnswerContract,
   getWorkHistoryInterviewQuestion
-} from '../../core/adapters/jobSeekerOnboardingCoordinator.js';
+} from './jobSeekerOnboardingCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './employmentCandidateJourneyCoordinator.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import {
