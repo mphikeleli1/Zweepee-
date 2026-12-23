@@ -4744,7 +4744,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const coreFoodRuntime = createFoodCoreRuntime(env);
+        const paymentClaimKey = `paystack_${eventId}`;
+        const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
+        const coreFoodRuntime = createFoodCoreRuntime(env, { assertWriteOwnership: assertPaymentClaimOwnership });
         const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
           env, restaurantOrders, order: foodOrder,
           paymentData: {
