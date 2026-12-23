@@ -146,7 +146,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
         }
         if (!delivery?.ok || typeof delivery.receiptId !== 'string' || !delivery.receiptId) {
           return fail('CANDIDATE_CV_DELIVERY_PENDING', {
-            retrySafe:true,reason:delivery?.code || 'DELIVERY_RECEIPT_REQUIRED'
+            retrySafe:delivery?.retrySafe === true,reason:delivery?.code || 'DELIVERY_RECEIPT_REQUIRED'
           });
         }
         const saved = await setTaskPrepared(taskStore, actorId, task.taskId, {
