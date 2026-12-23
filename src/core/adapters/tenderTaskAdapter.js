@@ -9,6 +9,7 @@ import { createJourney, getJourney, advanceJourney, resumeJourney } from '../jou
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { TENDER_INTENT_STEPS, isTenderIntent } from '../procurement/tenderOperations.js';
 import { rankTenderMatches } from '../procurement/tenderMatching.js';
+import { assessTenderSupplierReadiness } from '../procurement/tenderReadiness.js';
 
 const ADAPTER = 'core.public-tenders.v1';
 const MAX_ANSWER = 1800;
@@ -117,6 +118,11 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
         });
       }
     }
+    const supplierReadiness = task.intent === 'PUBLIC_TENDER_BID_PREPARATION'
+      ? assessTenderSupplierReadiness({
+          declaration: answers.supplier_readiness_declaration,
+          sourceDocuments: sourceLookup?.tender?.documents || []
+        }) : null;
     const preparedActionRef = {
       kind: 'PUBLIC_TENDER_INTAKE',
       version: 1,
@@ -134,6 +140,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       sourceFailure: sourceFailure ? { code: sourceFailure.code, retrySafe: true } : null,
       sourceSearch,
       sourceLookup,
+      supplierReadiness,
       listingVerification: sourceFailure ? 'SOURCE_UNAVAILABLE'
         : sourceLookup?.found === false ? 'REFERENCE_NOT_FOUND_IN_TREASURY_FEED'
           : 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
