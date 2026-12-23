@@ -74,6 +74,9 @@ export function renderTenderCoreResponse(result) {
     tender.officialUrl ? 'Official notice: ' + text(tender.officialUrl, 500) : 'Official portal: https://www.etenders.gov.za/',
     tender.eligibilityCriteria ? 'Eligibility text published in the source (check the full notice): ' + text(tender.eligibilityCriteria, 700) : null,
     tender.submissionMethodDetails ? 'Submission instructions published in the source: ' + text(tender.submissionMethodDetails, 500) : null,
+    prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION'
+      ? 'Supplier registration: Check the tender’s current CSD requirements. If your business is not registered, use the official CSD process at https://secure.csd.gov.za/Home/RegistrationProcess. Complete email activation and any OTP directly on CSD; never send credentials or OTPs to mrAI. mrAI has not verified your registration.'
+      : null,
     Array.isArray(tender.documents) && tender.documents.length
       ? 'Documents listed by the source:\n' + tender.documents.slice(0, 5).map((item) =>
           '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\n')
