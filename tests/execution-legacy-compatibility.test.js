@@ -232,3 +232,79 @@ test('Core records verified legacy completion telemetry without letting telemetr
   assert.equal(events[0].outcome, 'VERIFIED_COMPLETION');
   assert.equal(events[0].verified, true);
 });
+
+
+test('Core owns legacy preparation, binds the payload hash, and normalises the authorised action', async () => {
+  const { MemoryExecutionStore } = await import('../src/execution/index.js');
+  const store = new MemoryExecutionStore();
+  let prepared;
+  store.prepareLegacyExecution = async (input) => { prepared = input; return { success: true, ...input }; };
+  const service = new ExecutionService({
+    registry: new ConnectorRegistry(), store,
+    clock: () => '2026-12-23T05:01:00.000Z',
+    idFactory: () => 'legacy-core-id'
+  });
+  const result = await service.prepare({
+    actorId: 'actor-1', destination: 'HOME_AFFAIRS', action: 'SUBMIT_OR_LODGE',
+    payload: { application: { type: 'ID' } }, summary: 'Prepared application'
+  });
+  assert.equal(result.success, true);
+  assert.equal(prepared.executionId, 'exec_legacy-core-id');
+  assert.equal(prepared.action, 'SUBMIT_APPLICATION');
+  assert.match(prepared.payloadHash, /^[a-f0-9]{64}$/);
+});
+
+test('Core legacy approval uses direct provider first and only falls back to an authorised configured partner', async () => {
+  const store = new MemoryExecutionStore();
+  const row = {
+    execution_id: 'exec_1', actor_id: 'actor-1', destination: 'HOME_AFFAIRS',
+    action: 'SUBMIT_APPLICATION', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify({ application: { type: 'ID' } }),
+    payload_hash: await (async () => {
+      const bytes = new TextEncoder().encode(JSON.stringify({ application: { type: 'ID' } }));
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    })(),
+    expires_at: '2026-12-23T05:10:00.000Z'
+  };
+  let claimed = false, completed = false;
+  store.getLegacyExecution = async (id, actor) => id === row.execution_id && actor === row.actor_id ? row : null;
+  store.claimLegacyExecution = async () => { claimed = true; return true; };
+  store.completeLegacyExecution = async () => { completed = true; return true; };
+  store.setLegacyExecutionStatus = async () => true;
+  const registry = new ConnectorRegistry();
+  const partner = {
+    destinations: new Set(['HOME_AFFAIRS']),
+    async prepare() { return { preview: {}, operation: {} }; },
+    async execute() { return { status: 'SUBMITTED', signedReceiptVerified: true, executionId: 'exec_1', providerReference: 'DHA-123' }; },
+    async verify() { return { verified: true, evidence: { reference: 'DHA-123', confirmedAt: '2026-12-23T05:00:00.000Z', sourceUrl: 'https://example.gov.za/receipt' } }; }
+  };
+  registry.register({ provider: 'sa-government-submissions', domains: ['applications'], adapter: partner });
+  const service = new ExecutionService({
+    registry, store, clock: () => '2026-12-23T05:01:00.000Z'
+  });
+  const result = await service.executeApproved('exec_1', {
+    approved: true, actorId: 'actor-1', payloadHash: row.payload_hash,
+    approvedAt: '2026-12-23T05:01:00.000Z'
+  });
+  assert.equal(result.status, 'COMPLETED');
+  assert.equal(claimed, true);
+  assert.equal(completed, true);
+});
+
+test('Core refuses non-directory portal destinations and records user references as unverified', async () => {
+  const store = new MemoryExecutionStore();
+  const row = { execution_id: 'exec_2', actor_id: 'actor-2', destination: 'HOME_AFFAIRS' };
+  let savedReference = null, handoff = null;
+  store.getLegacyExecution = async () => row;
+  store.beginLegacyPortalHandoff = async (...args) => { handoff = args; return true; };
+  store.recordLegacyUserReference = async (...args) => { savedReference = args; return true; };
+  const service = new ExecutionService({ registry: new ConnectorRegistry(), store });
+  const rejected = await service.beginPortalHandoff('exec_2', 'actor-2', 'https://attacker.example/collect');
+  assert.equal(rejected.status, 'INVALID_PORTAL_URL');
+  const accepted = await service.beginPortalHandoff('exec_2', 'actor-2', 'https://myhomeaffairsonline.dha.gov.za/');
+  assert.equal(accepted.status, 'AWAITING_USER_PORTAL');
+  const report = await service.recordUserReportedSubmission('exec_2', 'actor-2', 'DHA-REF-123');
+  assert.equal(report.status, 'USER_REPORTED_SUBMISSION');
+  assert.equal(savedReference[2], 'DHA-REF-123');
+});
