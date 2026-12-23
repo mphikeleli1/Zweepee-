@@ -289,6 +289,42 @@ export function createWorkerCoreBridge({
     } catch (_) { return {ok:false,code:'LEGACY_CHECKPOINT_READ_FAILED',retrySafe:true}; }
   }
 
+  async function getActiveEmploymentJourneyContext({ actorId } = {}) {
+    if (typeof actorId !== 'string' || !actorId.trim()) {
+      return {ok:false,code:'CORE_EMPLOYMENT_CONTEXT_ACTOR_INVALID'};
+    }
+    try { await assertWriteOwnership(); }
+    catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+    let journeys;
+    try { journeys = await journeyStore.listByActor(actorId); }
+    catch (_) { return {ok:false,code:'CORE_EMPLOYMENT_JOURNEY_LOOKUP_FAILED',retrySafe:true}; }
+    const active = (journeys || []).filter(item => item?.status === 'ACTIVE');
+    if (active.length > 1) return {ok:false,code:'MULTIPLE_ACTIVE_CORE_JOURNEYS_REQUIRE_RECONCILIATION'};
+    const journey = active[0] || null;
+    if (!journey || journey.data?.adapter !== 'employment.job_seeker_onboarding') {
+      return {ok:true,context:null};
+    }
+    const question = journey.currentQuestion;
+    if (!question?.questionId || !question?.text || !question?.answerContract ||
+        !Number.isSafeInteger(journey.version) || journey.version < 1 ||
+        !journey.data?.onboardingState?.step) {
+      return {ok:false,code:'CORE_EMPLOYMENT_JOURNEY_CONTEXT_INVALID'};
+    }
+    return {ok:true,context:{
+      type:'employment',
+      journeyLabel:journey.data?.onboardingState?.data?.targetRole
+        ? String(journey.data.onboardingState.data.targetRole)+' interview'
+        : 'Job-seeker interview',
+      currentQuestion:question.text,
+      answerContract:question.answerContract,
+      step:journey.data.onboardingState.step,
+      journeyId:journey.journeyId,
+      questionId:question.questionId,
+      stateVersion:journey.version,
+      capability:journey.capability
+    }};
+  }
+
   async function handoverEmploymentJourney(input = {}) {
     const { identity, inboundClaim, sourcePayload, sourceVersion, coreJourney,
       employmentOnboarding, messageHash, now = Date.now() } = input;
@@ -1683,6 +1719,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
     runtime,
     legacyHandover,
     readLegacyJourneyCheckpoint,
+    getActiveEmploymentJourneyContext,
     handoverEmploymentJourney,
     activateCoreForCleanEmploymentState,
     recoverEmploymentHandover,
