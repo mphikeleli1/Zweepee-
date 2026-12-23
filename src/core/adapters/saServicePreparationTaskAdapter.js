@@ -182,7 +182,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         const saved = actorTasks.filter((item) =>
           item.actorId === actorId &&
           item.capabilityId === this.capabilityId &&
-          ['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent) &&
+          !['GOVERNMENT_APPLICATIONS_LIST', 'GOVERNMENT_APPLICATION_RESUME'].includes(item.intent) &&
           ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status)
         ).sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
         const applications = saved.slice(0, 10).map((item, index) => {
@@ -214,7 +214,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         catch (_) { return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
         if (!Array.isArray(actorTasks) || !Array.isArray(actorJourneys)) return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
         const saved = actorTasks.filter((item) => item.actorId === actorId && item.capabilityId === this.capabilityId &&
-          ['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent) &&
+          !['GOVERNMENT_APPLICATIONS_LIST', 'GOVERNMENT_APPLICATION_RESUME'].includes(item.intent) &&
           ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status))
           .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
         const selection = (task.entities || []).find((item) => ['application_number', 'destination', 'service'].includes(String(item?.type || '').toLowerCase()));
