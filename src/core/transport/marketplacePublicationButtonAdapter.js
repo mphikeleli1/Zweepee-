@@ -19,7 +19,7 @@ export function createMarketplacePublicationButtonAdapter({ approveMarketplacePu
   async function run({envelope,actorId,now} = {}) {
     if (envelope?.content?.type !== 'BUTTON') return fail('MARKETPLACE_PUBLICATION_BUTTON_EVENT_REQUIRED');
     if (!['GREEN_API','META_WEBHOOK'].includes(envelope.provider) ||
-        typeof envelope.eventId !== 'string' || !/^\\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) {
+        typeof envelope.eventId !== 'string' || !/^\d{7,15}$/.test(envelope.authenticatedRecipientPhone || '')) {
       return fail('AUTHENTICATED_MARKETPLACE_APPROVAL_CONTEXT_REQUIRED');
     }
     const approvalId = readApprovalId(envelope.content.buttonId);
