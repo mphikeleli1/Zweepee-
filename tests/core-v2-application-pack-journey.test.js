@@ -60,8 +60,24 @@ function stores() {
 
 function makeDb({ verified = 1, questions = ['Do you have a valid driver licence?'], documents = [] } = {}) {
   const applications = new Map();
+  const events = [];
+  const candidate = { candidate_id:'candidate-1', status:'ACTIVE', application_mandate:1, consent_revoked_at:null, updated_at:1 };
   return {
-    applications,
+    applications, events, candidate,
+    async batch(statements) {
+      const beforeApplications = structuredClone([...applications.entries()]);
+      const beforeEvents = structuredClone(events);
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        return results;
+      } catch (error) {
+        applications.clear();
+        for (const [key,value] of beforeApplications) applications.set(key,value);
+        events.splice(0,events.length,...beforeEvents);
+        throw error;
+      }
+    },
     prepare(sql) {
       return {
         bind(...values) {
@@ -84,10 +100,38 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
               if (/FROM employment_applications WHERE application_ref/.test(sql)) {
                 return [...applications.values()].find(item => item.application_ref === values[0]) || null;
               }
-              if (/FROM employment_candidates/.test(sql)) return { application_mandate: 1 };
+              if (/FROM employment_candidates/.test(sql)) return candidate;
               return null;
             },
             async run() {
+              if (/UPDATE employment_applications/.test(sql) && sql.includes("SET status='QUEUED'")) {
+                const [snapshotJson,snapshotHash,approvedAt,updatedAt,applicationId,candidateId,vacancyId,profileRevision] = values;
+                const row=applications.get(applicationId);
+                const ok=!!row && row.candidate_id===candidateId && row.vacancy_id===vacancyId &&
+                  row.status==='AWAITING_APPROVAL' && row.approval_status==='PENDING' &&
+                  candidate.application_mandate===1 && candidate.consent_revoked_at===null &&
+                  candidate.updated_at===profileRevision;
+                if(ok) Object.assign(row,{status:'QUEUED',approval_status:'APPROVED',approved_snapshot_json:snapshotJson,
+                  approved_snapshot_hash:snapshotHash,approved_at:approvedAt,updated_at:updatedAt});
+                return {meta:{changes:ok?1:0}};
+              }
+              if (/UPDATE employment_applications/.test(sql) && sql.includes("SET status='DECLINED'")) {
+                const [updatedAt,applicationId,candidateId,vacancyId]=values;
+                const row=applications.get(applicationId);
+                const ok=!!row && row.candidate_id===candidateId && row.vacancy_id===vacancyId &&
+                  row.status==='AWAITING_APPROVAL' && row.approval_status==='PENDING';
+                if(ok) Object.assign(row,{status:'DECLINED',approval_status:'DECLINED',updated_at:updatedAt});
+                return {meta:{changes:ok?1:0}};
+              }
+              if (/INSERT INTO employment_application_events/.test(sql)) {
+                const [eventId,eventType,eventDetail,evidenceReference,occurredAt,applicationId,candidateId,vacancyId,updatedAt,status,approvalStatus]=values;
+                const row=applications.get(applicationId);
+                const ok=!!row && row.candidate_id===candidateId && row.vacancy_id===vacancyId &&
+                  row.updated_at===updatedAt && row.status===status && row.approval_status===approvalStatus;
+                if(ok) events.push({event_id:eventId,event_type:eventType,event_detail:eventDetail,
+                  evidence_reference:evidenceReference,occurred_at:occurredAt,application_id:applicationId});
+                return {meta:{changes:ok?1:0}};
+              }
               if (/INSERT OR IGNORE INTO employment_applications/.test(sql)) {
                 const [applicationId, applicationRef, createdAt, updatedAt,
                   snapshotJson, snapshotVersion, reviewedAt, snapshotSha, vacancyId, candidateId] = values;
@@ -155,28 +199,10 @@ test('application-pack journey persists screening answers, review and safe prepa
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
   const db = makeDb();
-  const approvalCalls = [];
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
-    applicationEngine: {
-      async approveApplication(actorId, ref, approvedSnapshot) {
-        approvalCalls.push({
-          decision:'approve',actorId,ref,
-          cvObjectKey:approvedSnapshot?.cvObjectKey,cvSha256:approvedSnapshot?.cvSha256
-        });
-        const row = [...db.applications.values()].find(item => item.application_ref === ref);
-        row.status = 'QUEUED'; row.approval_status = 'APPROVED';
-        return { success: true, applicationRef: ref };
-      },
-      async declineApplication(actorId, ref) {
-        approvalCalls.push({ decision: 'decline', actorId, ref });
-        const row = [...db.applications.values()].find(item => item.application_ref === ref);
-        row.status = 'DECLINED'; row.approval_status = 'DECLINED';
-        return { success: true, applicationRef: ref };
-      }
-    },
     async resolveCandidateProfile(actorId) {
       assert.equal(actorId, 'wa:27820000000'); return profile;
     }
@@ -287,9 +313,15 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(approved.task.preparedActionRef.kind, 'APPLICATION_APPROVED_FOR_SUBMISSION');
   assert.equal(approved.task.preparedActionRef.submissionStatus, 'QUEUED');
   assert.equal(approved.submitted, false);
-  assert.deepEqual(approvalCalls.map(item => item.decision), ['approve']);
-  assert.equal(approvalCalls[0].cvObjectKey,cvSnapshot.cvApproval.objectKey);
-  assert.equal(approvalCalls[0].cvSha256,cvSnapshot.cvApproval.sha256);
+  assert.equal(applicationRow.status,'QUEUED');
+  assert.equal(applicationRow.approval_status,'APPROVED');
+  const approvedSnapshot=JSON.parse(applicationRow.approved_snapshot_json);
+  assert.equal(approvedSnapshot.candidateId,applicationRow.candidate_id);
+  assert.equal(approvedSnapshot.applicationRef,applicationRow.application_ref);
+  assert.equal(approvedSnapshot.cvObjectKey,cvSnapshot.cvApproval.objectKey);
+  assert.equal(approvedSnapshot.cvSha256,cvSnapshot.cvApproval.sha256);
+  assert.match(applicationRow.approved_snapshot_hash,/^[a-f0-9]{64}$/);
+  assert.equal(db.events.filter(event=>event.event_type==='APPROVED_BY_CANDIDATE').length,1);
 });
 
 test('Core refuses application-specific CV approval if the stored PDF changed after delivery', async () => {
@@ -325,13 +357,6 @@ test('candidate can explicitly decline the application at the separate CV approv
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
     db,...store,
-    applicationEngine:{
-      async declineApplication(actorId,ref) {
-        const row=[...db.applications.values()].find(item=>item.application_ref===ref);
-        row.status='DECLINED';row.approval_status='DECLINED';
-        return {success:true,applicationRef:ref};
-      }
-    },
     async resolveCandidateProfile(){return profile;}
   });
   const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
@@ -343,7 +368,9 @@ test('candidate can explicitly decline the application at the separate CV approv
   assert.equal(declined.ok,true);
   assert.equal(declined.outcome,'APPLICATION_DECLINED');
   assert.equal(declined.task.status,'CANCELLED');
+  assert.equal([...db.applications.values()][0].status,'DECLINED');
   assert.equal([...db.applications.values()][0].approval_status,'DECLINED');
+  assert.equal(db.events.filter(event=>event.event_type==='DECLINED_BY_CANDIDATE').length,1);
 });
 
 test('Core rejects CV approval when the candidate profile changed after pack generation', async () => {
@@ -373,14 +400,9 @@ test('Core rejects application approval if candidate profile changes after the t
   store.tasks.set('wa:27820000000:task-application-1',plannedTask());
   const db = makeDb({questions:[]});
   let currentProfile = {...profile};
-  let submitApprovalCalls = 0;
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
     db,...store,
-    applicationEngine:{
-      async approveApplication(){submitApprovalCalls++;return {success:true};},
-      async declineApplication(){return {success:true};}
-    },
     async resolveCandidateProfile(){return currentProfile;}
   });
   const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
@@ -402,7 +424,11 @@ test('Core rejects application approval if candidate profile changes after the t
   });
   assert.equal(approval.ok,false);
   assert.equal(approval.code,'APPLICATION_APPROVAL_PROFILE_SUPERSEDED');
-  assert.equal(submitApprovalCalls,0);
+  const applicationRow=[...db.applications.values()][0];
+  assert.equal(applicationRow.status,'AWAITING_APPROVAL');
+  assert.equal(applicationRow.approval_status,'PENDING');
+  assert.equal(applicationRow.approved_snapshot_json,undefined);
+  assert.equal(db.events.filter(event=>event.event_type==='APPROVED_BY_CANDIDATE').length,0);
 });
 
 test('application-pack start fails closed for unverified or stale vacancies', async () => {
@@ -577,13 +603,6 @@ test('candidate can reapply to the same vacancy with a fresh application referen
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
-    applicationEngine: {
-      async declineApplication(actorId, ref) {
-        const row = [...db.applications.values()].find(item => item.application_ref === ref);
-        row.status = 'DECLINED'; row.approval_status = 'DECLINED';
-        return { success: true, applicationRef: ref };
-      }
-    },
     async resolveCandidateProfile() { return profile; }
   });
   const firstStart = await adapter.start({
@@ -636,10 +655,6 @@ test('application is not queued when its action-specific approval audit is unava
   const adapter = createApplicationPackJourneyAdapter({
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db: makeDb({ questions: [] }), ...store,
-    applicationEngine: {
-      async approveApplication() { return { success: false, status: 'APPROVAL_AUDIT_PENDING' }; },
-      async declineApplication() { return { success: false, status: 'DECLINE_AUDIT_PENDING' }; }
-    },
     async resolveCandidateProfile() { return profile; }
   });
   const started = await adapter.start({ actorId: 'wa:27820000000', task, now: 100 });
