@@ -2722,7 +2722,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             coreBridge = createWorkerCoreBridge({
               env, senderLock,
               senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
-              executionService: null,
+              executionService: sessionEngine.universalExecution?.service || null,
               capabilityAdapters: {}, modalityAdapters: {},
               previewOnly: false,
               sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload),
