@@ -1465,6 +1465,69 @@ export function createWorkerCoreBridge({
         quickReplies,delivery};
     },
     prepareAndSendUniversalMerchantOrderApproval,
+    async bookUniversalMerchantCourier(input = {}) {
+      if (previewOnly) return { ok:false, code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const identity = await resolveActor({
+        provider:input.provider,eventId:input.eventId,
+        workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,
+        now:Number.isSafeInteger(input.now)?input.now:Date.now()
+      });
+      if (!identity?.ok) return identity;
+      const result = await runtime.bookUniversalMerchantCourier({
+        actorId:identity.actorId,orderId:input.orderId,
+        now:Number.isSafeInteger(input.now)?input.now:Date.now()
+      });
+      if (!result?.ok) return result;
+      const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
+      if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
+        const order = found.order;
+        const phone = identity.address.replace(/@c\\.us$/,'');
+        if (/^\\d{7,15}$/.test(phone)) {
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
+            taskId:order.task_id,executionId:'merchant-courier-booked:'+input.orderId,
+            recipient:phone,
+            responseText:'Your courier booking is confirmed for order '+input.orderId+
+              '. Tracking: '+result.trackingUrl
+          },Number.isSafeInteger(input.now)?input.now:Date.now());
+          if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{now:Number.isSafeInteger(input.now)?input.now:Date.now()});
+        }
+      }
+      return result;
+    },
+    async reconcileUniversalMerchantDelivery(input = {}) {
+      if (previewOnly) return { ok:false, code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const identity = await resolveActor({
+        provider:input.provider,eventId:input.eventId,
+        workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,
+        now:Number.isSafeInteger(input.now)?input.now:Date.now()
+      });
+      if (!identity?.ok) return identity;
+      const now = Number.isSafeInteger(input.now)?input.now:Date.now();
+      const result = await runtime.reconcileUniversalMerchantDelivery({
+        actorId:identity.actorId,orderId:input.orderId,now
+      });
+      if (!result?.ok) return result;
+      const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
+      if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
+        const phone = identity.address.replace(/@c\\.us$/,'');
+        if (/^\\d{7,15}$/.test(phone)) {
+          const status = result.deliveryStatus || 'UPDATED';
+          const message = status === 'DELIVERED'
+            ? 'Your order '+input.orderId+' has been delivered.'
+            : status === 'FAILED'
+              ? 'Your order '+input.orderId+' has a delivery issue. mrAI is checking the next step.'
+              : 'Delivery update for order '+input.orderId+': '+status+'.';
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
+            taskId:found.order.task_id,executionId:'merchant-delivery-status:'+input.orderId+':'+status,
+            recipient:phone,responseText:message
+          },now);
+          if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{now});
+        }
+      }
+      return result;
+    },
     async prepareAndSendTaskExecutionRequest(input = {}) {
       if (previewOnly || typeof sendInteractiveApproval !== 'function') {
         return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
