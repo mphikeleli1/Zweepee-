@@ -76,6 +76,11 @@ export class PayFastPaymentGateway {
       [...expected].reduce((acc,ch,i)=>acc|(ch.charCodeAt(0)^payload.signature.charCodeAt(i)),0)===0;
   }
 
+  async verifyInstantTransaction(payload={}) {
+    if (!await this.verifyWebhookSignature(payload)) return false;
+    return this.validateWebhookWithPayFast(payload);
+  }
+
   async validateWebhookWithPayFast(payload={}) {
     const body=new URLSearchParams();
     for(const [key,value] of Object.entries(payload)) if(value!==undefined&&value!==null) body.set(key,String(value));
@@ -124,7 +129,7 @@ export class PayFastPaymentGateway {
   async apiRequest(path,{method='GET',body={}}={}) {
     if(!this.merchantId||!this.passphrase) throw new Error('PAYFAST_API_CREDENTIALS_NOT_CONFIGURED');
     const timestamp=new Date(this.now()).toISOString().replace(/\.\d{3}Z$/,'+00:00');
-    const signed={...body,timestamp};
+    const signed={...body,'merchant-id':this.merchantId,version:'v1',timestamp};
     const signature=md5(formString(signed,this.passphrase,true));
     const response=await this.fetchImpl(this.apiHost+path,{
       method,redirect:'error',signal:AbortSignal.timeout(20000),
