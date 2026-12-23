@@ -150,3 +150,14 @@ Remaining cutover gates:
 
 - Added `tests/legacy-food-payment-webhook-core.test.js` for Core-owned unmatched-payment reconciliation, amount/state mismatch quarantine, eligible-payment delegation, and fail-closed reconciliation persistence. The test file is saved but has not been run.
 - The Core webhook boundary now validates the exact reference, ZAR currency, positive integer amount, provider transaction ID, event ID, and required Core service methods before reading or mutating food-order state. The duplicate Worker-side payment matcher and its amount/state decision branch have been removed.
+
+
+### Employment ownership handover protocol — source work added
+- The Core bridge now exposes one sender-fenced handover operation. It reserves the Durable Object owner as `TRANSFER_PENDING`, stages the exact legacy D1 checkpoint under the same sender fence, commits and verifies the Core journey receipt, commits the Durable Object owner to `CORE`, then finalizes the Worker D1 owner marker.
+- The reservation ID is the cross-database handover intent ID. This lets recovery inspect the exact staged intent without guessing or creating a second transfer.
+- Recovery handles interruption at each durable boundary: an orphan Durable Object reservation with no D1 intent is safely aborted to `LEGACY`; a staged D1 intent is committed idempotently to Core, the Durable Object commit is replay-safe, and the Worker D1 finalization is retried. A post-commit failure is not rolled back into concurrent legacy ownership.
+- Core commit recovery no longer requires the original inbound event to remain in `PROCESSING`. It revalidates the retained identity-verified event, exact sender aliases, immutable source hash, `TRANSFER_PENDING` legacy checkpoint and current sender fence. This permits recovery after the original WhatsApp webhook safely completed or timed out.
+- The Worker now permits a `CORE`-owned employment request to continue only when Core WhatsApp ingress is explicitly enabled, production-only side-effect guards pass, and `CORE_DB` exists. The legacy employment execution block is restricted to `LEGACY` owners. A `CORE` owner is never silently sent back through legacy execution.
+- The Durable Object Core-owner commit is idempotent for the exact same actor, source hash and reservation; mismatched reservations remain rejected.
+- Added regression coverage for Durable Object commit replay, actor/source mismatch rejection, and exact-reservation abort. Tests are saved but have not been run.
+- The handover operation is exposed but is not yet invoked for live users. The legacy checkpoint inventory still marks employment profile/application state as requiring domain review, and the Core employment adapter's complete live ingress, profile/document continuity, application-pack continuity and provider execution have not been proven. Do not initiate a production ownership transfer or enable Core employment ingress until those remaining gates are closed.
