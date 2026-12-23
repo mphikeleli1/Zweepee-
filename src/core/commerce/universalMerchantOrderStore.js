@@ -195,6 +195,17 @@ export function createUniversalMerchantOrderStore(db) {
       return { ok: true, refund: saved, replay: false };
     },
 
+    async listRefundReviewersForOrder(orderId, now = Date.now()) {
+      if (!id(orderId) || !Number.isSafeInteger(now) || now < 0) return fail('MERCHANT_REFUND_REVIEWER_QUERY_INVALID');
+      const rows = await db.prepare(`SELECT v.actor_id,v.role
+        FROM core_v2_merchant_orders o
+        JOIN core_v2_merchant_refund_reviewers v ON v.merchant_id=o.merchant_id
+        WHERE o.order_id=? AND v.status='ACTIVE'
+          AND (v.expires_at IS NULL OR v.expires_at>?)
+        ORDER BY v.role,v.actor_id`).bind(orderId,now).all();
+      return { ok: true, reviewers: Array.isArray(rows?.results) ? rows.results : [] };
+    },
+
     async getRefundById(refundId) {
       if (!id(refundId)) return fail('MERCHANT_REFUND_ID_INVALID');
       const refund = await db.prepare('SELECT * FROM core_v2_merchant_refunds WHERE refund_id=? LIMIT 1')
