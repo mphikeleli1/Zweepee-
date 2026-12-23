@@ -6064,9 +6064,31 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           AND restaurant_notification_attempted_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
 
-      // Shared adapters must exist before any notification loop uses them.
+      // All food-domain notices are queued through Core's durable response
+      // outbox and sent only to freshly verified actor-linked recipients.
       const menuService = new RestaurantMenuService(env.DB);
-      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+      const coreFoodRuntime = createCoreV2Runtime({env});
+      const coreFoodActorLinks = createD1WhatsAppActorLinkStore(env.DB);
+      const queueFoodNotice = async ({orderId,kind,phone,text}) => {
+        if (!phone || !coreFoodRuntime.responseOutbox?.enqueue) return false;
+        const identity = await coreFoodActorLinks.resolveActorForVerifiedSender({
+          provider:'GREEN_API',senderAddress:phone,now:Date.now()
+        });
+        if (!identity?.ok) return false;
+        const recipient = await coreFoodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
+        if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
+            recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') return false;
+        const actualPhone = recipient.address.replace(/@c\\.us$/,'');
+        const expectedPhone = String(phone).replace(/@c\\.us$/,'');
+        if (!/^\\d{7,15}$/.test(actualPhone) || actualPhone !== expectedPhone) return false;
+        const executionId = 'core-food-notice:'+String(orderId)+':'+String(kind);
+        const queued = await coreFoodRuntime.responseOutbox.enqueue({
+          actorId:identity.actorId,provider:'GREEN_API',
+          inboundEventId:executionId,taskId:'food-notice-task:'+String(orderId),
+          executionId,recipient:actualPhone,responseText:text
+        },Date.now());
+        return queued?.ok === true;
+      };
 
       // Expire only unpaid orders for which no Paystack initialization is in
       // flight or uncertain. A possibly-created checkout is never invalidated
@@ -6084,73 +6106,43 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         .bind(now, now - 5 * 60 * 1000).run();
 
       const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
-        o.food_expiry_customer_notice_state, o.food_expiry_owner_notice_state, m.owner_phone
+        o.payment_status,o.food_expiry_customer_notice_state,o.food_expiry_owner_notice_state,m.owner_phone
         FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE ((o.status='EXPIRED' AND o.payment_status='NOT_STARTED')
             OR (o.status='PAYMENT_PENDING' AND o.payment_status='PENDING' AND o.quote_expires_at<=?))
           AND (o.food_expiry_customer_notice_state='PENDING' OR o.food_expiry_owner_notice_state='PENDING')
         ORDER BY o.quote_expires_at ASC LIMIT 20`).bind(now).all();
       for (const order of expiredFoodOrders.results || []) {
-        if (order.food_expiry_customer_notice_state === 'PENDING' &&
-            await menuService.claimFoodExpiryNotice(order.order_id, 'customer')) {
-          try {
-            const message = order.payment_status === 'PENDING'
-              ? `⚠️ *Delivery quote expired — do not pay this link*\n\nOrder: *${order.order_id}*\nThe courier quote expired after the Paystack link was created. The old link may still be active; mrAI cannot cancel a checkout already created at Paystack. Do not pay using it. If you already paid, do not pay again — wait for payment confirmation and contact support.`
-              : `⌛ *Food order expired — no payment taken*\n\nOrder: *${order.order_id}*\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.`;
-            await whatsapp.sendMessage(order.customer_phone, { text: message });
-            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'SENT');
-          } catch (error) {
-            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-            console.error('[food-order-expiry] customer notice uncertain:', error?.message || 'unknown');
-          }
+        if (order.food_expiry_customer_notice_state === 'PENDING') {
+          const message = order.payment_status === 'PENDING'
+            ? 'Delivery quote expired — do not pay this link. Order '+order.order_id+
+              '. The old Paystack link may still be active. If you already paid, do not pay again; wait for payment confirmation and contact support.'
+            : 'Food order '+order.order_id+' expired before payment. No payment was collected. Please create a new order for a fresh courier quote.';
+          await queueFoodNotice({orderId:order.order_id,kind:'expiry-customer',phone:order.customer_phone,text:message});
         }
-        if (order.food_expiry_owner_notice_state === 'PENDING' &&
-            await menuService.claimFoodExpiryNotice(order.order_id, 'owner')) {
-          if (!order.owner_phone) {
-            await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
-          } else {
-            try {
-              const message = order.payment_status === 'PENDING'
-                ? `⚠️ *Delivery quote expired — hold this order*\n\nOrder: *${order.order_id}*\nThe courier quote expired after a Paystack link was created. Payment is not yet confirmed. The old link may still be active. Do not prepare or hand over food. If payment arrives, the courier booking will need support intervention.`
-                : `⌛ *Food order expired — do not prepare*\n\nOrder: *${order.order_id}*\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.`;
-              await whatsapp.sendMessage(order.owner_phone, { text: message });
-              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'SENT');
-            } catch (error) {
-              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-              console.error('[food-order-expiry] restaurant notice uncertain:', error?.message || 'unknown');
-            }
-          }
+        if (order.food_expiry_owner_notice_state === 'PENDING' && order.owner_phone) {
+          const message = order.payment_status === 'PENDING'
+            ? 'Delivery quote expired for order '+order.order_id+'. Payment is not confirmed. Do not prepare or hand over food; the old Paystack link may still be active.'
+            : 'Food order '+order.order_id+' expired before payment. No payment was collected. Do not prepare or hand over this order.';
+          await queueFoodNotice({orderId:order.order_id,kind:'expiry-owner',phone:order.owner_phone,text:message});
         }
       }
 
-      const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
-        o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
-        m.owner_phone
+      const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id,o.customer_phone,
+        o.item_name,o.delivery_address,o.customer_total_cents,o.quote_expires_at,m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
           AND o.quote_expires_at>?
         ORDER BY o.created_at ASC LIMIT 20`).bind(now).all();
       for (const notice of pendingRestaurantNotices.results || []) {
-        const claim = await env.DB.prepare(`UPDATE restaurant_orders
-          SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
-          WHERE order_id=? AND restaurant_notification_state='PENDING' AND quote_expires_at>?`)
-          .bind(Date.now(), Date.now(), notice.order_id, Date.now()).run();
-        if (Number(claim?.meta?.changes || 0) !== 1) continue;
-        try {
-          const exists = typeof whatsapp.checkWhatsapp === 'function' ? await whatsapp.checkWhatsapp(notice.owner_phone) : null;
-          if (exists === false) {
-            await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='REJECTED', restaurant_notification_error='OWNER_NUMBER_NOT_ON_WHATSAPP', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-              .bind(Date.now(), notice.order_id).run();
-            continue;
-          }
-          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
-          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-            .bind(Date.now(), notice.order_id).run();
-        } catch (error) {
-          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN', restaurant_notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-            .bind(Date.now(), notice.order_id).run();
-          console.error('[food-order-notification] scheduled send uncertain:', error?.message || 'unknown');
-        }
+        const message = 'New mrAI restaurant order request. Order: '+notice.order_id+
+          '. Customer: '+notice.customer_phone+'. Items: '+notice.item_name+
+          '. Delivery: '+notice.delivery_address+'. Customer total: R'+
+          (Number(notice.customer_total_cents)/100).toFixed(2)+
+          '. Quote expiry: '+new Date(Number(notice.quote_expires_at)).toISOString()+
+          '. Reply ACCEPT ORDER '+notice.order_id+' or REJECT ORDER '+notice.order_id+
+          '. Do not prepare until payment and courier booking are confirmed.';
+        await queueFoodNotice({orderId:notice.order_id,kind:'restaurant-order-request',phone:notice.owner_phone,text:message});
       }
       await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
