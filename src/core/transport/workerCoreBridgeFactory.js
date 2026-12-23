@@ -795,7 +795,7 @@ export function createWorkerCoreBridge({
           engagementId:roomRequest.engagementId,
           ...(delivered===0 ? {code:'PROFESSIONAL_CLIENT_ROOM_DELIVERY_FAILED'} : {}) };
       }
-      const marketplacePreparation = result?.startedTask?.result;
+      const marketplacePreparation = result?.startedTask || result;
       if (result?.ok && marketplacePreparation?.outcome === 'MARKETPLACE_PREPARATION_SAVED' &&
           marketplacePreparation.preparation?.kind === 'MARKETPLACE_SELLER_LISTING_DRAFT' &&
           typeof marketplacePreparation.preparation.listingId === 'string') {
