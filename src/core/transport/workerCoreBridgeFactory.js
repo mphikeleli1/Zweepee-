@@ -22,7 +22,7 @@ import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfas
 import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
 import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
 import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
-import { getSaPublicServiceExecutionPolicy, getSaPublicServiceGuide, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
+import { getSaPublicServiceExecutionPolicy, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
 
 const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
   result?.status === 'closing' || result?.status === 'closed' ||
