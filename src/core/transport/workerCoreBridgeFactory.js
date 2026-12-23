@@ -741,9 +741,12 @@ export function createWorkerCoreBridge({
           workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,now
         });
         if (!requested?.ok) return requested;
-        const customerMessage = requested.replay === true
-          ? 'Your refund request is already recorded in mrAI. It still requires two separate authorised reviews. No refund is submitted until both reviews are complete.'
-          : 'Your refund request has been recorded in mrAI. It requires two separate authorised reviews before any refund can be submitted. No money has been moved.';
+        const reviewUnavailable = ['NO_ACTIVE_REVIEWERS_CONFIGURED','TWO_PERSON_REVIEWER_ROSTER_INCOMPLETE'].includes(requested.reviewStatus);
+        const customerMessage = reviewUnavailable
+          ? 'Your refund request has been recorded, but mrAI cannot yet route it for the required two-person review. No refund has been submitted and no money has moved.'
+          : requested.replay === true
+            ? 'Your refund request is already recorded in mrAI. It still requires two separate authorised reviews. No refund is submitted until both reviews are complete.'
+            : 'Your refund request has been recorded in mrAI. It requires two separate authorised reviews before any refund can be submitted. No money has been moved.';
         const confirmation = await runtime.responseOutbox.enqueue({
           actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
           taskId:requested.refundId,
