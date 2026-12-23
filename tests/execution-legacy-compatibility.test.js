@@ -105,3 +105,46 @@ test('D1 compatibility store atomically confirms only matching legacy portal ref
   assert.equal(calls.filter((call) => call.kind === 'run').length, 1);
   assert.match(calls.find((call) => call.kind === 'run').sql, /WHERE execution_id=\? AND status IN/);
 });
+
+
+test('Core D1 compatibility store owns legacy review queue and audited reconciliation', async () => {
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => {
+            calls.push({ kind: 'first', sql, args });
+            return { status: 'EXECUTION_UNCERTAIN', updated_at: '2026-12-23T04:50:00.000Z' };
+          },
+          all: async () => {
+            calls.push({ kind: 'all', sql, args });
+            return { results: [{ execution_id: 'exec_legacy_123', status: 'EXECUTION_UNCERTAIN' }] };
+          },
+          run: async () => {
+            calls.push({ kind: 'run', sql, args });
+            return { meta: { changes: 1 } };
+          }
+        };
+      }};
+    },
+    async batch(statements) {
+      calls.push({ kind: 'batch', statements: statements.length });
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const store = new D1ExecutionStore(db, 'test-execution-encryption-secret-more-than-32-chars');
+  const queue = await store.listOperationalReviewQueue('2026-12-23T04:56:00.000Z');
+  assert.equal(queue.legacy[0].execution_id, 'exec_legacy_123');
+  assert.equal(calls.filter((call) => call.kind === 'all').length, 2);
+
+  const result = await store.reconcileLegacyExecution({
+    executionId: 'exec_legacy_123', resolution: 'COMPLETED', reviewer: 'operator-1',
+    evidenceReference: 'provider-record-123', now: '2026-12-23T05:01:00.000Z',
+    staleCutoff: '2026-12-23T04:56:00.000Z'
+  });
+  assert.equal(result.status, 'RESOLVED');
+  assert.equal(result.targetState, 'COMPLETED');
+  assert.equal(calls.filter((call) => call.kind === 'batch').length, 1);
+  assert.equal(calls.find((call) => call.kind === 'batch').statements, 2);
+});
