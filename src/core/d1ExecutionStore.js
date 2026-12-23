@@ -48,16 +48,15 @@ export class D1ExecutionStore {
         AND target=? AND payload_hash=? AND revoked_at IS NULL AND expires_at>? AND granted_at<=?)`)
       .bind(now,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
         plan.task_id,actorId,plan.state_version,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,now,now);
-    const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,updated_at=?
-      WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
-      .bind(now,plan.task_id,actorId,plan.state_version);
+    const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,active_plan_id=?,updated_at=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
+      .bind(planId,now,plan.task_id,actorId,plan.state_version);
     const attempt=this.db.prepare(`INSERT INTO mrai_execution_attempts
       (attempt_id,actor_id,task_id,plan_id,idempotency_key,provider_key,status,started_at,updated_at)
       SELECT ?,?,?,?,?,?,'STARTED',?,? WHERE EXISTS(
         SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND status='CONSUMED' AND consumed_at=?)
-      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND state_version=?)`)
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND state_version=? AND active_plan_id=?)`)
       .bind(attemptId,actorId,plan.task_id,planId,idempotencyKey,plan.provider_key,now,now,approvalId,now,
-        plan.task_id,actorId,plan.state_version+1);
+        plan.task_id,actorId,plan.state_version+1,planId);
     const results=await this.db.batch([consume,moveTask,attempt]);
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("EXECUTION_POLICY_OR_STATE_REJECTED");
     return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
@@ -102,14 +101,14 @@ export class D1ExecutionStore {
 
   async markUncertain({ attemptId, actorId, failureCode="PROVIDER_OUTCOME_UNKNOWN" }) {
     const now=this.clock();
-    const attempt=await this.db.prepare("SELECT task_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+    const attempt=await this.db.prepare("SELECT task_id,plan_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
       this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING')")
         .bind(failureCode,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING'")
-        .bind(now,attempt.task_id,actorId)
+      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=?")
+        .bind(now,attempt.task_id,actorId,attempt.plan_id)
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("RECOVERY_STATE_CONFLICT");
     return { status:"RECONCILING" };
@@ -118,14 +117,14 @@ export class D1ExecutionStore {
   async markFailed({ attemptId, actorId, failureCode }) {
     required([attemptId,actorId,failureCode], "EXECUTION_FAILURE_EVIDENCE_INCOMPLETE");
     const now=this.clock();
-    const attempt=await this.db.prepare("SELECT task_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+    const attempt=await this.db.prepare("SELECT task_id,plan_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
       this.db.prepare("UPDATE mrai_execution_attempts SET status='FAILED',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status='STARTED'")
         .bind(failureCode,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='FAILED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING'")
-        .bind(now,attempt.task_id,actorId)
+      this.db.prepare("UPDATE mrai_tasks SET status='FAILED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=?")
+        .bind(now,attempt.task_id,actorId,attempt.plan_id)
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("EXECUTION_FAILURE_STATE_CONFLICT");
     return {status:"FAILED",attemptId};
@@ -134,7 +133,7 @@ export class D1ExecutionStore {
   async completeVerified({ attemptId, actorId, providerReference, receipt, leaseToken=null }) {
     required([attemptId,actorId,providerReference,receipt], "VERIFIED_RECEIPT_INCOMPLETE");
     const now=this.clock(), receiptId=this.id();
-    const attempt=await this.db.prepare("SELECT task_id,provider_key FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+    const attempt=await this.db.prepare("SELECT task_id,provider_key,plan_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
@@ -150,9 +149,9 @@ export class D1ExecutionStore {
         .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,json(receipt),now,
           attemptId,actorId,providerReference),
       this.db.prepare(`UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=?
-        WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING')
+        WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?
         AND EXISTS(SELECT 1 FROM mrai_execution_receipts WHERE attempt_id=? AND actor_id=?)`)
-        .bind(now,attempt.task_id,actorId,attemptId,actorId)
+        .bind(now,attempt.task_id,actorId,attempt.plan_id,attemptId,actorId)
     ]);
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("RECEIPT_COMMIT_CONFLICT");
     return { status:"COMPLETED",receiptId,providerReference };

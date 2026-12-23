@@ -93,7 +93,7 @@ export class D1TaskStore {
     const update = this.db.prepare(`UPDATE mrai_tasks SET status=?,state_version=state_version+1,
       pending_question=?,interpretation_json=?,updated_at=?
       WHERE task_id=? AND actor_id=? AND state_version=?
-      AND status NOT IN ('COMPLETED','CANCELLED','FAILED')`)
+      AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
       .bind(status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
         encode(interpretation),now,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
