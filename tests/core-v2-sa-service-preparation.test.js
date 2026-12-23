@@ -162,3 +162,57 @@ test('lists only the authenticated actor saved government applications', async (
   ]);
   assert.equal(tasks.current().status, 'PREPARED');
 });
+
+
+test('resumes the exact numbered actor-owned saved government application', async () => {
+  const actorId = 'wa:27820000000';
+  const records = new Map();
+  const store = {
+    async get(owner, id) {
+      const value = records.get(id);
+      return owner === actorId && value?.actorId === owner ? structuredClone(value) : null;
+    },
+    async compareAndSwap(owner, id, version, status, next) {
+      const current = records.get(id);
+      if (owner !== actorId || !current || current.version !== version || current.status !== status) return false;
+      records.set(id, structuredClone(next));
+      return true;
+    },
+    async listByActor(owner) {
+      return owner === actorId ? [...records.values()].filter((item) => item.actorId === owner).map((item) => structuredClone(item)) : [];
+    }
+  };
+  const original = {
+    taskId: 'saved-sassa-task', actorId, capabilityId: 'services.sa_administration',
+    intent: 'SASSA', status: 'PLANNED', version: 1,
+    entities: [{ type: 'destination', value: 'SASSA' }], pendingQuestion: null,
+    createdAt: 10, updatedAt: 10
+  };
+  records.set(original.taskId, structuredClone(original));
+  const journeys = journeyStore();
+  const adapter = createSaServicePreparationTaskAdapter({ taskStore: store, journeyStore: journeys });
+  const started = await adapter.start({ actorId, task: original, now: 100 });
+  assert.equal(started.ok, true);
+  assert.equal(started.outcome, 'SA_SERVICE_INFORMATION_REQUIRED');
+  const parked = await interruptJourney(journeys, {
+    actorId, journeyId: started.journey.journeyId, interruptingTaskId: 'task-that-interrupted-sassa'
+  }, 200);
+  assert.equal(parked.ok, true);
+
+  const request = {
+    taskId: 'resume-request', actorId, capabilityId: 'services.sa_administration',
+    intent: 'GOVERNMENT_APPLICATION_RESUME', status: 'PLANNED', version: 1,
+    entities: [{ type: 'application_number', value: '1' }], pendingQuestion: null,
+    createdAt: 30, updatedAt: 30
+  };
+  records.set(request.taskId, structuredClone(request));
+  const result = await adapter.start({ actorId, task: request, now: 300 });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'SA_SERVICE_PREPARATION_RESUMED');
+  assert.equal(result.journey.status, 'ACTIVE');
+  assert.equal(result.journey.taskId, original.taskId);
+  assert.equal(result.resumedTask.taskId, original.taskId);
+  assert.equal(records.get(request.taskId).status, 'PREPARED');
+  assert.equal(records.get(original.taskId).status, 'WAITING_FOR_USER_INPUT');
+  assert.deepEqual(records.get(original.taskId).pendingQuestion, result.journey.currentQuestion);
+});
