@@ -575,6 +575,7 @@ export class EmploymentJourneyEngine {
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
             AND c.consent_revoked_at IS NULL
+            AND (? IS NULL OR c.updated_at = ?)
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -1132,7 +1133,8 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, c.candidate_id, v.vacancy_id,
+      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+             c.updated_at AS candidate_updated_at, v.vacancy_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url, v.source_name, v.updated_at
       FROM employment_applications a
@@ -1152,6 +1154,12 @@ export class EmploymentJourneyEngine {
       return { success: false, status: 'VACANCY_STALE' };
     }
     if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '') || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
+    const candidateProfileUpdatedAt = Number.isSafeInteger(approvedSnapshot.candidateProfile.profileUpdatedAt)
+      ? approvedSnapshot.candidateProfile.profileUpdatedAt : null;
+    if (candidateProfileUpdatedAt !== null &&
+        Number(row.candidate_updated_at) !== candidateProfileUpdatedAt) {
+      return { success:false, status:'CANDIDATE_PROFILE_CHANGED' };
+    }
     if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') ||
         String(approvedSnapshot.candidateId || '') !== String(row.candidate_id || '') ||
         String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey ||
@@ -1181,7 +1189,9 @@ export class EmploymentJourneyEngine {
             AND (v.expires_at IS NULL OR v.expires_at > ?)
             AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         )
-    `).bind(snapshotJson, snapshotHash, approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
+    `).bind(snapshotJson, snapshotHash, approvedAt, approvedAt, row.application_id,
+      phoneNumber, candidateProfileUpdatedAt, candidateProfileUpdatedAt, approvedAt,
+      approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
