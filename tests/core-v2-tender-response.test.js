@@ -27,7 +27,7 @@ test('renders only source-backed discovery matches and clearly labels coverage',
           status: 'active',
           closingAt: '2027-01-20T10:00:00Z',
           officialUrl: 'https://www.etenders.gov.za/notice/123',
-          matchEvidence: { operatingLocation: 'NOT_STATED_BY_SOURCE' }
+          businessMatch: { relevanceScore: 75, scopeMatches: ['protective', 'clothing'], categoryMatches: [], locationEvidence: 'NOT_CONFIRMED_BY_SOURCE' }
         }],
         coverageWarning: 'This feed is not a complete list.'
       }
