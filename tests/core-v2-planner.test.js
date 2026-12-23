@@ -44,6 +44,17 @@ test('planner rejects plain or forged model output that did not pass the validat
   assert.equal(result.code, 'UNVALIDATED_INTERPRETATION');
 });
 
+test('CIPC business registration is routed into the Core South African government-services capability', () => {
+  const descriptor = DEFAULT_CAPABILITY_REGISTRY.getByIntent('BUSINESS_REGISTRATION');
+  assert.equal(descriptor.capabilityId, 'services.sa_administration');
+  assert.ok(descriptor.supportedIntents.includes('BUSINESS_REGISTRATION'));
+  const message = 'Help me register my company with CIPC';
+  const envelope = validated(message, [task(message, 'cipc-registration', 'BUSINESS_REGISTRATION')]);
+  const plan = planValidatedTasks(envelope, DEFAULT_CAPABILITY_REGISTRY);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.tasks[0].capabilityId, 'services.sa_administration');
+});
+
 test('planner recognises each Google Workspace operation as a typed Core capability without enabling execution', () => {
   const intents = [
     'GOOGLE_ACCOUNT_STATUS', 'GOOGLE_ACCOUNT_CONNECT', 'GOOGLE_DRIVE',
