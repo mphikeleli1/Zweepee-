@@ -126,7 +126,8 @@ export function createWorkerCoreBridge({
             callbackUrl: env.PAYSTACK_CALLBACK_URL
           })
         : null));
-  const resolvedMerchantCourierAdapter = previewOnly ? null : (merchantCourierAdapter || createUniversalMerchantCourierAdapter({ env }));\n  const runtime = createCoreV2Runtime({
+  const resolvedMerchantCourierAdapter = previewOnly ? null : (merchantCourierAdapter || createUniversalMerchantCourierAdapter({ env }));
+  const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
     executionService,
