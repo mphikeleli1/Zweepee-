@@ -21,7 +21,7 @@ function initialAnswers(task, steps) {
     const entity = (Array.isArray(task?.entities) ? task.entities : []).find((item) =>
       String(item?.type || '').toLowerCase() === step.key.toLowerCase());
     const value = typeof entity?.value === 'string' ? entity.value.trim() : '';
-    if (value && value.length <= MAX_ANSWER) answers[step.key] = value;
+    if (value && value.length <= MAX_ANSWER && (!step.allowedValues || step.allowedValues.includes(value))) answers[step.key] = value;
   }
   return answers;
 }
@@ -29,7 +29,9 @@ const nextMissing = (steps, answers) => steps.findIndex((step) => !answers[step.
 const questionFor = (intent, step) => ({
   questionId: 'tenders:' + intent.toLowerCase() + ':' + step.key,
   text: step.question,
-  answerContract: { type: 'free_text', maxLength: MAX_ANSWER }
+  answerContract: step.allowedValues
+    ? { type: 'choice', allowedValues: step.allowedValues }
+    : { type: 'free_text', maxLength: MAX_ANSWER }
 });
 
 export function resolveTenderAnswerSchema(journey) {
@@ -39,6 +41,7 @@ export function resolveTenderAnswerSchema(journey) {
   return {
     contract,
     validate(answer) {
+      if (contract?.type === 'choice') return Array.isArray(contract.allowedValues) && contract.allowedValues.includes(answer);
       return typeof answer === 'string' && answer.trim().length > 0 &&
         answer.trim().length <= (contract?.maxLength || MAX_ANSWER);
     }
@@ -120,7 +123,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
     }
     const supplierReadiness = task.intent === 'PUBLIC_TENDER_BID_PREPARATION'
       ? assessTenderSupplierReadiness({
-          declaration: answers.supplier_readiness_declaration,
+          declarations: answers,
           sourceDocuments: sourceLookup?.tender?.documents || []
         }) : null;
     const preparedActionRef = {
