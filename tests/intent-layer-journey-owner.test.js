@@ -36,7 +36,7 @@ test('a single active journey remains the unambiguous owner', () => {
   );
 });
 
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 
 test('application-pack progress is included in the durable D1 checkpoint', async () => {
   let boundValues;
@@ -51,7 +51,7 @@ test('application-pack progress is included in the durable D1 checkpoint', async
     }
   };
   const pack = { vacancySnapshot: { vacancyId: 'VAC-7' }, screeningAnswers: [{ index: 0, question: 'Are you available?', answer: '' }] };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.saveUniversalJourneyState('+27820000000', { pendingApplicationPack: pack });
   assert.equal(result.success, true);
   const saved = JSON.parse(boundValues[1]);
