@@ -208,7 +208,6 @@ export function createEtendersOcdsClient({
           : !knownLocations.length ? 'NOT_STATED_BY_SOURCE'
           : knownLocations.some((value) => value.includes(requestedLocation) || requestedLocation.includes(value))
             ? 'SOURCE_LOCATION_MATCH' : 'SOURCE_LOCATION_MISMATCH';
-        if (locationMatch === 'SOURCE_LOCATION_MISMATCH') continue;
         tender.matchEvidence = {
           scopeOrCategory: terms.filter((term) => searchable.includes(term)),
           operatingLocation: locationMatch
