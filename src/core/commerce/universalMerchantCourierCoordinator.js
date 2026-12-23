@@ -89,7 +89,8 @@ export function createUniversalMerchantCourierCoordinator({
           quoteId: order.courier_quote_id,
           collectionAddress: order.collection_address,
           deliveryAddress: order.delivery_address,
-          merchantOrderReference: order.merchant_order_reference
+          merchantOrderReference: order.merchant_order_reference,
+          items: JSON.parse(order.basket_json || '[]')
         });
       } catch (_) {
         return fail('COURIER_BOOKING_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' });
