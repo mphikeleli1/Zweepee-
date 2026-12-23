@@ -82,7 +82,8 @@ const INTENT_CAPABILITIES = Object.freeze({
   TAX_SARS: 'services.sa_administration',
   BUSINESS_REGISTRATION: 'services.sa_administration',
   BUSINESS_HELP: 'business.administration',
-  BUSINESS_REGISTRATION: 'business.registration',
+  // South African company registration is routed through the shared government-services Core capability.
+  BUSINESS_REGISTRATION: 'services.sa_administration',
   WORK_ASSISTANT: 'productivity.work_assistant',
   GOOGLE_ACCOUNT_STATUS: 'productivity.work_assistant',
   GOOGLE_ACCOUNT_CONNECT: 'productivity.work_assistant',
