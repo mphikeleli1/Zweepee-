@@ -241,6 +241,33 @@ export function createD1MarketplaceStore(db, approvalStore) {
           .bind(actorId,actorId,limit).all();
         return {ok:true,enquiries:(rows?.results || []).map(row => publicEnquiry(row,actorId))};
       } catch (_) { return fail('MARKETPLACE_ENQUIRY_LOOKUP_FAILED'); }
+    },
+
+    async getEnquiryConversation(actorId, enquiryId, limit = 100) {
+      if (!validId(actorId) || !validId(enquiryId) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return fail('MARKETPLACE_CONVERSATION_QUERY_INVALID');
+      }
+      try {
+        const enquiry = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE enquiry_id=? LIMIT 1')
+          .bind(enquiryId).first();
+        if (!enquiry || ![enquiry.buyer_actor_id,enquiry.seller_actor_id].includes(actorId)) {
+          return fail('MARKETPLACE_ENQUIRY_ACCESS_DENIED');
+        }
+        const rows = await db.prepare(`SELECT message_id,sender_actor_id,body,created_at
+          FROM core_v2_marketplace_messages WHERE enquiry_id=?
+          ORDER BY created_at ASC,message_id ASC LIMIT ?`)
+          .bind(enquiryId,limit).all();
+        return {
+          ok:true,
+          enquiry:publicEnquiry(enquiry,actorId),
+          messages:(rows?.results || []).map(row => ({
+            messageId:row.message_id,
+            senderRole:row.sender_actor_id===enquiry.buyer_actor_id?'BUYER':'SELLER',
+            body:row.body,
+            createdAt:row.created_at
+          }))
+        };
+      } catch (_) { return fail('MARKETPLACE_CONVERSATION_LOOKUP_FAILED'); }
     }
   });
 }
