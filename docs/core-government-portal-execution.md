@@ -68,3 +68,8 @@ The Live View expiry is enforced independently of the longer Browser Run session
 ### Core coverage extension: CIPC business registration
 
 The canonical `BUSINESS_REGISTRATION` intent now maps to `services.sa_administration`, and the Core SA preparation adapter recognises it as a supported intent. If the task identifies CIPC, the adapter selects the CIPC preparation guide and official route. This is preparation and applicant-controlled portal handoff only; it does not create a CIPC filing API or claim that a company registration/filing was submitted. The planner regression test is added but has not been run.
+
+
+### WhatsApp intake continuity
+
+The Core SA preparation adapter now reuses already-validated task entities when their type matches a guide intake field (including defined aliases such as `grant_type`, `academic_year`, `tax_type` and `company_type`). It skips those questions and asks only for the next missing item, one at a time. Destination resolution accepts common municipal names and aliases (including Joburg, Johannesburg, Tshwane, Pretoria, Ekurhuleni and Cape Town) and maps them to the municipal preparation guide. This avoids asking the user to repeat details already captured in the same validated task; it does not claim that unrelated profile or vault data has been accessed.
