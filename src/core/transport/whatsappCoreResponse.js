@@ -34,7 +34,7 @@ const SAFE_FAILURE_MESSAGES = Object.freeze({
   CORE_V2_DEPENDENCY_UNAVAILABLE: "The assistant is temporarily unable to access its task service. Nothing has been actioned; please try again shortly.",
   INTERPRETATION_FAILED_CLOSED: "I couldn't safely understand that request. Nothing has been actioned. Please rephrase it.",
   INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice.",
-  SA_SERVICE_DESTINATION_NOT_RECOGNISED: "Which South African service do you need: Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA?",
+  SA_SERVICE_DESTINATION_NOT_RECOGNISED: "I haven't matched that service to a verified guide yet. Please tell me the department, regulator or public body, and what you need done. I won't guess the authority or start an application until the correct route is verified.",
   SA_SERVICE_ANSWER_REJECTED: "I couldn't use that answer. Please reply to the current question with a short text answer.",
   SA_SERVICE_APPLICATION_SELECTION_REQUIRED: "Which numbered government application would you like to continue?",
   SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND: "I couldn't match that selection to one of your saved government applications. Please ask me to list them again.",
