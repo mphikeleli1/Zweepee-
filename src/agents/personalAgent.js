@@ -98,6 +98,13 @@ export class UserPassportDO {
             return { error: 'EMPLOYMENT_TRANSFER_RESERVATION_MISMATCH' };
           }
           if (action === 'commit') {
+            if (current.owner === 'CORE' && current.actorId === actorId &&
+                current.sourceHash === sourceHash && current.reservationId === reservationId) {
+              return { ok: true, ...current, replay: true };
+            }
+            if (current.owner !== 'TRANSFER_PENDING') {
+              return { error: 'EMPLOYMENT_TRANSFER_RESERVATION_MISMATCH' };
+            }
             const committed = {
               owner: 'CORE', actorId, sourceHash, reservationId,
               version: Number(current.version || 0) + 1, committedAt: Date.now()
