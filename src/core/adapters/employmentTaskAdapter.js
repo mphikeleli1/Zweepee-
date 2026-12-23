@@ -209,6 +209,40 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       const location = taskEntity(task, 'location') || text(profile?.location, 120);
 
       if (profile && task.intent === 'CV_REQUEST') {
+        const operation = taskEntity(task,'operation').toUpperCase();
+        if (operation === 'UPDATE_SECTION') {
+          if (Array.isArray(task.missing) && task.missing.length) {
+            return fail('CANDIDATE_CV_CORRECTION_DETAILS_REQUIRED',{missing:task.missing});
+          }
+          if (!assertWriteOwnership) return fail('CANDIDATE_CV_CORRECTION_OWNERSHIP_REQUIRED');
+          try { await assertWriteOwnership(); } catch (_) {
+            return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
+          }
+          const corrected = await applyCandidateCvCorrection({
+            db,profile,actorId,section:taskEntity(task,'section'),
+            fieldName:taskEntity(task,'field'),change:taskEntity(task,'change',2000),now
+          });
+          if (!corrected.ok) return corrected;
+          profile = corrected.profile;
+          if (typeof taskStore.listByActor === 'function') {
+            const priorTasks = await taskStore.listByActor(actorId);
+            for (const prior of priorTasks || []) {
+              if (prior.taskId === task.taskId || prior.status !== 'PREPARED' ||
+                  prior.preparedActionRef?.kind !== 'CANDIDATE_CV_DRAFT' ||
+                  prior.preparedActionRef?.approvalStatus !== 'PENDING_CANDIDATE_REVIEW') continue;
+              if (prior.preparedActionRef.approvalId) {
+                await revokeApproval(approvalStore,{actorId,approvalId:prior.preparedActionRef.approvalId},now);
+              }
+              const cancelled = await transitionTask(taskStore,{actorId,taskId:prior.taskId,
+                expectedVersion:prior.version,nextStatus:'CANCELLED',patch:{}},now);
+              if (!cancelled.ok && cancelled.code !== 'TASK_VERSION_CONFLICT') {
+                return fail('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING',{retrySafe:true});
+              }
+            }
+          }
+        } else if (!['CREATE_DRAFT','REGENERATE_DRAFT'].includes(operation)) {
+          return fail('CANDIDATE_CV_OPERATION_UNSUPPORTED');
+        }
         const prepared = prepareCandidateCv({ profile, version: 'master' });
         if (!prepared.ok) return prepared;
         const cvSha256 = await sha256Hex(prepared.cv.text);
