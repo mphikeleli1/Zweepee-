@@ -1553,8 +1553,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // this route; the opaque structured button ID is resolved from Core DB.
         // Green-API is the only enabled sender here because the Meta transport
         // adapter currently does not provide a confirmed outbound send receipt.
-        if (buttonPayload && buttonPayload.startsWith('core:v1:approve:') &&
-            env?.CORE_V2_APPROVAL_HANDOFF === 'true') {
+        const isCoreTaskApprovalButton = typeof buttonPayload === 'string' &&
+          buttonPayload.startsWith('core:v1:approve:');
+        const isCoreProtocolButton = typeof buttonPayload === 'string' &&
+          buttonPayload.startsWith('core:v1:');
+        if (isCoreProtocolButton &&
+            ((isCoreTaskApprovalButton && env?.CORE_V2_APPROVAL_HANDOFF === 'true') ||
+             env?.CORE_V2_WHATSAPP_ENABLED === 'true')) {
           const rejectApprovalHandoff = async (code, retryable = false) => {
             const recorded = await failWhatsAppInboundEvent(
               env?.DB, providerType, inboundMessageId, inboundEventClaim?.token, retryable, code
@@ -1573,7 +1578,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             return await rejectApprovalHandoff('CORE_APPROVAL_PROVIDER_NOT_CONFIGURED');
           }
           if (!senderLock || !inboundEventClaim?.token || !inboundMessageId ||
-              !env?.CORE_DB || !executionService) {
+              !env?.CORE_DB || (isCoreTaskApprovalButton && !executionService)) {
             return await rejectApprovalHandoff('CORE_APPROVAL_HANDOFF_NOT_CONFIGURED', true);
           }
           let coreBridge;
@@ -1583,7 +1588,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               env,
               senderLock,
               senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
-              executionService,
+              executionService: isCoreTaskApprovalButton ? executionService : null,
               capabilityAdapters: {},
               modalityAdapters: {},
               previewOnly: false,
@@ -1625,7 +1630,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
           return await inboundResponse(JSON.stringify({
             success: true,
-            handled: 'core-approval-button',
+            handled: 'core-typed-button',
             coreResult,
             responseDelivery: delivery
           }), { headers: { 'Content-Type': 'application/json' } });
