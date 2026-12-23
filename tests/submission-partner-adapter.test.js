@@ -28,8 +28,8 @@ test('preparation uses Core action context and rejects destinations outside the 
   const adapter = new HttpSubmissionPartnerAdapter(config, async () => {
     throw new Error('preparation must not make network calls');
   });
-  const prepared = await adapter.prepare({ destination: 'SARS', payload: { taxYear: 2026 } }, {
-    userId: 'actor-1', action: 'TAX_RETURN'
+  const prepared = await adapter.prepare({ destination: 'TAX', payload: { taxYear: 2026 } }, {
+    userId: 'actor-1', action: 'SUBMIT_TAX_FILING'
   });
   assert.equal(prepared.operation.destination, 'SARS');
   assert.equal(prepared.operation.action, 'TAX_RETURN');
@@ -81,7 +81,7 @@ test('unsigned or mismatched partner receipts are rejected', async () => {
   });
   const unsigned = new HttpSubmissionPartnerAdapter(config, async () => new Response(raw, { status: 200 }));
   await assert.rejects(() => unsigned.execute({
-    destination: 'CIPC', action: 'FILING', payload: {}, actorId: 'actor-3'
+    destination: 'CIPC', action: 'SUBMIT_CIPC_FILING', payload: {}, actorId: 'actor-3'
   }, { executionId: 'exec-3', idempotencyKey: 'exec-3' }), /INVALID_PARTNER_SIGNATURE/);
 });
 
