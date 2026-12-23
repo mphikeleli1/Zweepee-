@@ -15,7 +15,7 @@ async function sign(secret, value) {
 const config = {
   SUBMISSION_PARTNER_URL: 'https://filing-partner.example',
   SUBMISSION_PARTNER_TOKEN: 'partner-token',
-  SUBMISSION_PARTNER_HMAC_SECRET: 'a-test-shared-secret',
+  SUBMISSION_PARTNER_HMAC_SECRET: 'a-test-shared-secret-with-more-than-thirty-two-characters',
   SUBMISSION_PARTNER_DESTINATIONS: 'SARS,CIPC'
 };
 
