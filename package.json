@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/core/index.js"
+    "check": "node --check src/core/index.js && node --check src/core/d1TaskStore.js && node --check src/core/d1ExecutionStore.js && node --check src/core/execution.js"
   },
   "engines": { "node": ">=20" }
 }

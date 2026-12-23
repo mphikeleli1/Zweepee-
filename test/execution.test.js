@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { executeApprovedAction, reconcileAttempt } from "../src/core/execution.js";
+import { hashActionPayload } from "../src/core/d1ExecutionStore.js";
+
+const plan = {
+  planId:"plan-1", actorId:"actor-1", taskId:"task-1", action:"PLACE_ORDER",
+  target:"merchant-1", payload:{items:[{sku:"A",quantity:1}]},
+  payloadHash:"hash-1", stateVersion:4, providerKey:"merchant-api"
+};
+function harness() {
+  const calls=[];
+  const store={
+    async beginExecution(args){calls.push(["begin",args]);return {attemptId:"attempt-1"};},
+    async markUncertain(args){calls.push(["uncertain",args]);return {status:"RECONCILING"};},
+    async markFailed(args){calls.push(["failed",args]);return {status:"FAILED"};},
+    async completeVerified(args){calls.push(["complete",args]);return {status:"COMPLETED",receiptId:"receipt-1"};}
+  };
+  return {store,calls};
+}
+
+test("payload hash is stable across object key order", async()=>{
+  assert.equal(await hashActionPayload({b:2,a:1}),await hashActionPayload({a:1,b:2}));
+});
+
+test("verified provider receipt is the only completion path",async()=>{
+  const {store,calls}=harness();
+  const result=await executeApprovedAction({store,plan,approvalId:"approval-1",idempotencyKey:"idem-1",
+    adapter:{providerKey:"merchant-api",async execute(){return {status:"succeeded",receipt:{id:"R1"}};},
+      async verifyReceipt(){return {verified:true,providerReference:"R1"};},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(result.status,"COMPLETED");
+  assert.equal(calls.filter(([name])=>name==="complete").length,1);
+});
+
+test("provider exception never becomes a success",async()=>{
+  const {store,calls}=harness();
+  const result=await executeApprovedAction({store,plan,approvalId:"approval-1",idempotencyKey:"idem-2",
+    adapter:{providerKey:"merchant-api",async execute(){throw new Error("timeout");},
+      async verifyReceipt(){throw new Error("must not run");},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(result.status,"RECONCILING");
+  assert.equal(calls.filter(([name])=>name==="complete").length,0);
+});
+
+test("unverified receipt is held for reconciliation",async()=>{
+  const {store,calls}=harness();
+  const result=await executeApprovedAction({store,plan,approvalId:"approval-1",idempotencyKey:"idem-3",
+    adapter:{providerKey:"merchant-api",async execute(){return {status:"succeeded",receipt:{id:"R2"}};},
+      async verifyReceipt(){return {verified:false};},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(result.status,"RECONCILING");
+  assert.equal(calls.filter(([name])=>name==="complete").length,0);
+});
+
+test("reconciliation also requires a verified receipt",async()=>{
+  const {store,calls}=harness();
+  const result=await reconcileAttempt({store,attempt:{attemptId:"attempt-2",actorId:"actor-1",idempotencyKey:"idem-4"},
+    adapter:{async reconcile(){return {status:"succeeded",receipt:{id:"R3"}};},
+      async verifyReceipt(){return {verified:false};}}});
+  assert.equal(result.status,"RECONCILING");
+  assert.equal(calls.filter(([name])=>name==="complete").length,0);
+});
