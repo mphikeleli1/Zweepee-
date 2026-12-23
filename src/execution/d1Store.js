@@ -154,7 +154,11 @@ export class D1ExecutionStore {
     if (!row) return null;
     let evidence = null;
     try { evidence = row.evidence_json ? JSON.parse(row.evidence_json) : null; } catch { evidence = null; }
-    return { ...row, evidence };
+    const {
+      payload_json, payload_hash, actor_id,
+      ...visible
+    } = row;
+    return { ...visible, evidence };
   }
 
   async claimLegacyExecution(executionId, actorId, approvedAt, now) {
