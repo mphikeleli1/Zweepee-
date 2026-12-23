@@ -6028,7 +6028,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       // outbox and sent only to freshly verified actor-linked recipients.
       const menuService = new RestaurantMenuService(guardedFoodDb);
       const coreFoodRuntime = createCoreV2Runtime({env});
-      const coreFoodActorLinks = createD1WhatsAppActorLinkStore(env.DB);
+      const coreFoodActorLinks = createD1WhatsAppActorLinkStore(guardedFoodDb);
       const queueFoodNotice = async ({orderId,kind,phone,text}) => {
         if (!phone || !coreFoodRuntime.responseOutbox?.enqueue) return false;
         const identity = await coreFoodActorLinks.resolveActorForVerifiedSender({
@@ -6042,6 +6042,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         const expectedPhone = String(phone).replace(/@c\.us$/,'');
         if (!/^\d{7,15}$/.test(actualPhone) || actualPhone !== expectedPhone) return false;
         const executionId = 'core-food-notice:'+String(orderId)+':'+String(kind);
+        await assertNoticeRecoveryOwnership();
         const queued = await coreFoodRuntime.responseOutbox.enqueue({
           actorId:identity.actorId,provider:'GREEN_API',
           inboundEventId:executionId,taskId:'food-notice-task:'+String(orderId),
@@ -6062,7 +6063,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       await menuService.expireUnpaidOrders(now);
 
 
-      const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+      const expiredFoodOrders = await guardedFoodDb.prepare(`SELECT o.order_id, o.customer_phone,
         o.payment_status,o.food_expiry_customer_notice_state,o.food_expiry_owner_notice_state,m.owner_phone
         FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE ((o.status='EXPIRED' AND o.payment_status='NOT_STARTED')
@@ -6085,7 +6086,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }
       }
 
-      const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id,o.customer_phone,
+      const pendingRestaurantNotices = await guardedFoodDb.prepare(`SELECT o.order_id,o.customer_phone,
         o.item_name,o.delivery_address,o.customer_total_cents,o.quote_expires_at,m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
@@ -6102,7 +6103,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         await queueFoodNotice({orderId:notice.order_id,kind:'restaurant-order-request',phone:notice.owner_phone,text:message});
       }
 
-      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
+      const pendingCourierOrders = await guardedFoodDb.prepare(`SELECT order_id, customer_phone, restaurant_id,
         restaurant_name,item_name,item_price_cents,items_json,pickup_address,delivery_address,customer_email,
         customer_total_cents,payment_reference,paystack_transaction_id,paid_at,payment_split_state,
         paystack_restaurant_subaccount_code,paystack_courier_subaccount_code,
