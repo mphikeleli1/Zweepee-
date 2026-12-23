@@ -202,7 +202,13 @@ export function createUniversalMerchantOrderStore(db) {
         JOIN core_v2_merchant_refund_reviewers v ON v.merchant_id=o.merchant_id
         WHERE o.order_id=? AND v.status='ACTIVE'
           AND (v.expires_at IS NULL OR v.expires_at>?)
-        GROUP BY v.role ORDER BY v.role`).bind(orderId,now).all();
+          AND NOT EXISTS (
+            SELECT 1 FROM core_v2_merchant_refund_reviewers v2
+            WHERE v2.merchant_id=v.merchant_id AND v2.actor_id=v.actor_id
+              AND v2.role<>v.role AND v2.status='ACTIVE'
+              AND (v2.expires_at IS NULL OR v2.expires_at>?)
+          )
+        GROUP BY v.role ORDER BY v.role`).bind(orderId,now,now).all();
       return { ok: true, reviewers: Array.isArray(rows?.results) ? rows.results : [] };
     },
 
