@@ -1660,6 +1660,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }
           }
           let marketplaceConfirmation = null;
+          let marketplaceListingManagement = null;
           if (coreResult.outcome === 'MARKETPLACE_LISTING_PUBLISHED' && coreResult.replayed !== true) {
             try {
               await sessionEngine.assertWriteOwnership();
@@ -1669,9 +1670,31 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               marketplaceConfirmation = sent?.success === true
                 ? {status:'SENT',messageId:sent.messageId || null}
                 : {status:'DELIVERY_UNCONFIRMED'};
+              if (sent?.success === true && typeof coreResult.listing?.listing_id === 'string') {
+                await sessionEngine.assertWriteOwnership();
+                const controls = await transportAdapter.sendInteractiveButtonsReply(sender,{
+                  text:'Manage this listing. Mark it as sold only after you have agreed a sale; withdraw it if you no longer want buyers to see it.',
+                  buttons:[
+                    {buttonId:'core:v1:marketplace-listing:'+coreResult.listing.listing_id+':sold',buttonText:'Mark as sold'},
+                    {buttonId:'core:v1:marketplace-listing:'+coreResult.listing.listing_id+':withdrawn',buttonText:'Withdraw listing'}
+                  ]
+                });
+                marketplaceListingManagement = controls?.success===true?'SENT':'DELIVERY_UNCERTAIN';
+              }
             } catch (_) {
-              marketplaceConfirmation = {status:'DELIVERY_UNCERTAIN'};
+              marketplaceConfirmation = marketplaceConfirmation || {status:'DELIVERY_UNCERTAIN'};
+              marketplaceListingManagement = 'DELIVERY_UNCERTAIN';
             }
+          }
+          if (coreResult.outcome === 'MARKETPLACE_LISTING_STATUS_UPDATED') {
+            try {
+              await sessionEngine.assertWriteOwnership();
+              const statusText = coreResult.listing?.status === 'SOLD'
+                ? 'Your listing is marked as sold and is no longer shown to buyers.'
+                : 'Your listing has been withdrawn and is no longer shown to buyers.';
+              const sent = await transportAdapter.sendMessage(sender,{text:statusText});
+              marketplaceListingManagement = sent?.success===true?'STATUS_CONFIRMED':'STATUS_CONFIRMATION_UNCERTAIN';
+            } catch (_) { marketplaceListingManagement='STATUS_CONFIRMATION_UNCERTAIN'; }
           }
           let delivery;
           try {
@@ -1694,6 +1717,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             handled: 'core-typed-button',
             coreResult:safeCoreResult,
             ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
+            ...(marketplaceListingManagement ? {marketplaceListingManagement} : {}),
             ...(marketplaceEnquiryDelivery ? {marketplaceEnquiryDelivery} : {}),
             ...(marketplaceEnquiryReplyDelivery ? {marketplaceEnquiryReplyDelivery} : {}),
             responseDelivery: delivery
