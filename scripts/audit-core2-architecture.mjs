@@ -302,7 +302,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes("(!coreHandoffEmploymentTask || employmentOwnerState.owner === 'CORE')"),
     pendingEmploymentHandoverRecoversOnNextOwnedRequest:
       worker.includes("recoverEmploymentOwnerState(Date.now())") &&
-      worker.includes("employmentOwnerState.owner === 'TRANSFER_PENDING'"),
+      worker.includes("['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner)"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
       worker.includes("const employment = new EmploymentJourneyEngine"),
