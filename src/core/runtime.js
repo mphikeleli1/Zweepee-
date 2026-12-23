@@ -238,6 +238,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const fencedLegacyStateDb = legacyStateDb && assertWriteOwnership
     ? createOwnershipGuardedD1(legacyStateDb, assertWriteOwnership)
     : null;
+  // Candidate profiles, CV/application records and their existing consent
+  // evidence remain in the Worker employment domain database during cutover.
+  // Core owns the task/journey lifecycle; every employment-domain D1 operation
+  // is still fenced by the same sender lease.
+  const fencedLegacyEmploymentDb = legacyStateDb && assertWriteOwnership
+    ? createOwnershipGuardedD1(legacyStateDb, assertWriteOwnership)
+    : null;
+  const employmentDomainDb = fencedLegacyEmploymentDb || db;
   // The inventory reader is read-only. The food CAS writer is available only
   // when the Worker's live sender fence can guard every read and write.
   const legacyStateReader = legacyStateDb ? createLegacyStateReader(legacyStateDb) : null;
@@ -247,7 +255,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const legacyFoodOrderStore = fencedLegacyStateDb
     ? createLegacyFoodOrderStore(fencedLegacyStateDb)
     : null;
-  const employment = createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack });
+  const employment = createEmploymentTaskAdapter({
+    db:employmentDomainDb, journeyStore, taskStore, env, deliverApplicationPack
+  });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
   const publicMerchantDelivery = createPublicClickCollectTaskAdapter({
