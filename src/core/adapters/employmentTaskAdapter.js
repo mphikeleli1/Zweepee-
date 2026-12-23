@@ -31,7 +31,7 @@ function taskEntity(task, type, max = 160) {
 
 const CV_CONTACT_FIELDS = Object.freeze({NAME:'fullName',EMAIL:'email',PHONE:'phone',LOCATION:'location'});
 
-async function applyCandidateCvCorrection({ db, profile, actorId, section, fieldName, change, now }) {
+async function applyCandidateCvCorrection({ db, profile, actorId, taskId, section, fieldName, change, now }) {
   const sectionKey = String(section || '').trim().toUpperCase();
   const contactField = CV_CONTACT_FIELDS[String(fieldName || '').trim().toUpperCase()];
   const value = text(change, 2000);
@@ -54,6 +54,19 @@ async function applyCandidateCvCorrection({ db, profile, actorId, section, field
   let nextProfile;
   try { nextProfile = JSON.parse(candidate.profile_json); } catch (_) { return fail('CANDIDATE_CV_PROFILE_INVALID'); }
   if (!nextProfile || typeof nextProfile !== 'object' || Array.isArray(nextProfile)) return fail('CANDIDATE_CV_PROFILE_INVALID');
+  const changeHash = await sha256Hex(value);
+  const correctionEvents = Array.isArray(nextProfile.mraiCvCorrectionEvents) ? nextProfile.mraiCvCorrectionEvents : [];
+  const priorCorrection = correctionEvents.find(item => item?.taskId === taskId);
+  if (priorCorrection) {
+    if (priorCorrection.changeHash !== changeHash || priorCorrection.section !== sectionKey ||
+        (priorCorrection.field || null) !== (fieldName || null)) {
+      return fail('CANDIDATE_CV_CORRECTION_TASK_CONFLICT');
+    }
+    return {ok:true,replay:true,profile:{...nextProfile,candidateId:profile.candidateId,
+      identityId:profile.identityId,fullName:String(candidate.full_name),name:String(candidate.full_name),
+      phone:'+'+phone,targetRole:String(candidate.target_role||''),location:String(candidate.location||''),
+      profileUpdatedAt:Number(candidate.updated_at)}};
+  }
   if (['skills','certifications','languages'].includes(field)) {
     nextProfile[field] = value.split(/[,;\\n]/).map(item=>item.trim()).filter(Boolean);
     if (!nextProfile[field].length) return fail('CANDIDATE_CV_CORRECTION_EMPTY');
@@ -61,6 +74,9 @@ async function applyCandidateCvCorrection({ db, profile, actorId, section, field
   const fullName = text(nextProfile.fullName || nextProfile.name || candidate.full_name,160);
   const targetRole = text(nextProfile.targetRole || candidate.target_role,120);
   const location = text(nextProfile.location || candidate.location,160);
+  nextProfile.mraiCvCorrectionEvents = [...correctionEvents.slice(-19),{
+    taskId,section:sectionKey,field:fieldName || null,changeHash,updatedAt:now
+  }];
   const nextJson = JSON.stringify(nextProfile);
   const guard = db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','$') END");
   try {
@@ -222,7 +238,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
             return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
           }
           const corrected = await applyCandidateCvCorrection({
-            db,profile,actorId,section:taskEntity(task,'section'),
+            db,profile,actorId,taskId:task.taskId,section:taskEntity(task,'section'),
             fieldName:taskEntity(task,'field'),change:taskEntity(task,'change',2000),now
           });
           if (!corrected.ok) return corrected;
