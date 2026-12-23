@@ -106,7 +106,7 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
           if(sql.includes('approval_status=?'))approvalStatus=values[index++];
           const extra=[];
           if(sql.includes('submission_channel=?'))extra.push('submission_channel','provider_reference','submitted_at');
-          const statusList=sql.match(/status IN \\(([^)]*)\\)/);
+          const statusList=sql.match(/status IN \(([^)]*)\)/);
           const fromCount=statusList?statusList[1].split(',').length:1;
           const appIndex=values.length-fromCount-1;
           const applicationId=values[appIndex];
