@@ -575,7 +575,6 @@ export class EmploymentJourneyEngine {
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
             AND c.consent_revoked_at IS NULL
-            AND (? IS NULL OR c.updated_at = ?)
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -1181,6 +1180,7 @@ export class EmploymentJourneyEngine {
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
             AND c.consent_revoked_at IS NULL
+            AND (? IS NULL OR c.updated_at = ?)
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
