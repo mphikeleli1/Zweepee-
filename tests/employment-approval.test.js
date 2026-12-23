@@ -329,6 +329,32 @@ test('application approval rejects a CV snapshot without an exact file hash', as
   assert.equal(writes,0);
 });
 
+test('application approval rejects a CV object whose hash differs from the reviewed snapshot', async () => {
+  let writes = 0;
+  const db = {
+    prepare() {
+      return {bind(){return {
+        first:async()=>({
+          application_id:'app_hash_mismatch',vacancy_id:'vac_hash_mismatch',status:'AWAITING_APPROVAL',
+          application_ref:'MR-HASH-MISMATCH',candidate_id:'candidate_hash_mismatch',
+          vacancy_status:'ACTIVE',source_verified:1,expires_at:Date.now()+86400000,
+          title:'Driver',company_name:'Example'
+        }),
+        run:async()=>{writes++;return {meta:{changes:1}};}
+      };}};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const snapshot = {...approvedSnapshotFor('vac_hash_mismatch','candidate_hash_mismatch'),applicationRef:'MR-HASH-MISMATCH'};
+  snapshot.candidateProfile.applicationCvDocuments['MR-HASH-MISMATCH'] = {
+    objectKey:'approved/cv.pdf',approved:true,sha256:'b'.repeat(64)
+  };
+  const result = await engine.approveApplication('27820000004','MR-HASH-MISMATCH',snapshot);
+  assert.equal(result.success,false);
+  assert.equal(result.status,'APPROVED_SNAPSHOT_INVALID');
+  assert.equal(writes,0);
+});
+
 test('application approval is atomic and cannot be approved twice', async () => {
   let updateCount = 0;
   let eventCount = 0;
