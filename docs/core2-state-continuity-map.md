@@ -62,13 +62,24 @@ The contract:
 
 Regression coverage includes KFC branch recovery, owner-confirmed checkout evidence, mixed-service blocked operations, branch conflicts, shared non-food address prompts and claim-token redaction. This is a typed read-only import contract, not a state migration or a live Core food adapter.
 
-## Transactional ownership-transfer primitive (not wired to Worker)
+## Cross-database ownership transfer and active employment onboarding
 
-`src/core/compatibility/legacyJourneyHandoverPlanner.js` recomputes each field's action against the canonical continuity policy. Unknown fields, duplicate classifications, empty checkpoints, manual-review fields and references without an explicit Core mapping are rejected. Only discard-and-revalidate actions can currently proceed automatically.
+`src/core/compatibility/legacyJourneyHandoverPlanner.js` recomputes every checkpoint field against the versioned continuity policy. Unknown fields, duplicate classifications, empty checkpoints, manual-review fields and references without an explicit Core mapping are rejected.
 
-`src/core/compatibility/d1LegacyJourneyHandoverStore.js` is an isolated D1 transfer primitive. It recomputes inventory from the exact source payload, requires a provider-verified sender and the current Worker inbound processing token, refuses to copy legacy checkpoint fields into the Core record, and batches Core journey insertion, legacy ownership fencing and Worker-event Core binding. Conditional-write guards deliberately throw inside the D1 batch so a missed condition rolls back the batch rather than leaving a partial transfer. The legacy food CAS writer and employment checkpoint/claim writers now refuse writes when `journey_owner` is `CORE`.
+The live transfer coordinator is `src/core/compatibility/crossDatabaseLegacyJourneyHandover.js`, composed by `src/core/transport/workerCoreBridgeFactory.js`. It reserves the sender's Durable Object owner as `TRANSFER_PENDING`, stages the exact Worker D1 checkpoint and inbound-event claim, commits the typed Core journey and receipt in the separate Core D1 database, commits the Durable Object owner to `CORE`, then finalizes the Worker D1 owner and inbound-event binding. Recovery resumes the same durable reservation; the Worker must not fall back to legacy writes while ownership is pending.
 
-This primitive is not called by `src/worker.js`; it does not yet convert active employment, commerce, Google, government or recovery journeys into their domain-specific Core adapters. The Worker still has legacy session/KV reads and orchestration paths. Therefore this work does not authorize or perform a live ownership transfer, and must not be treated as production-ready until tests run against D1 and the Worker has a single-owner route for Core-owned journeys.
+The separate `src/core/compatibility/d1LegacyJourneyHandoverStore.js` remains an unused single-database prototype and is not the live cross-database transfer path. It must not be used alongside the coordinator.
+
+For the employment onboarding subset, the Worker now reads the exact `job_onboard:<WhatsApp actor>` KV snapshot through `inspectLegacyEmploymentOnboardingState()`, reads the durable `mrai_journey_state` checkpoint through the sender-fenced bridge, and invokes the cross-database handover only when:
+- the checkpoint explicitly marks `jobOnboardingActive=true`;
+- the KV snapshot is provider-verified, active, unpaused and on a supported interview step;
+- the checkpoint has no parked onboarding, pending employer questions, pending application pack or CV-awaiting state;
+- the Worker independently confirms no active application-pack pointer or question, no durable pending application, no employer follow-up and no pending CV/document intake;
+- the Core journey contains the converted onboarding step, exact current question and saved answers, not copied legacy session flags.
+
+The employment continuity policy is version 2. Its candidate fields are classified for revalidation, but the bridge independently rejects any pending or parked state before it can reserve ownership. Unsupported or mixed checkpoints remain LEGACY. No general migration of active application packs, CV upload/review, employer screening or other legacy domains is implied.
+
+Source wiring and regression tests have been added, but they have not been run. No live transfer, migration application, merge or deployment has occurred.
 
 ## Employment onboarding KV continuity (read-only)
 
