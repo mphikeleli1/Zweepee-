@@ -1050,6 +1050,18 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantCourier.bookOrRecover(input);
     },
+    async importLegacyPaidFoodOrder(input = {}) {
+      if (previewOnly) return { ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const imported = await universalMerchantOrders.importLegacyPaidFoodOrder(input,input.now);
+      if (!imported?.ok) return imported;
+      if (imported.order.lifecycle_status !== 'READY_FOR_COURIER') {
+        return { ...imported, courier:{ok:true,outcome:'LEGACY_FOOD_ORDER_IMPORTED_WITHOUT_NEW_BOOKING'} };
+      }
+      const courier = await universalMerchantCourier.bookOrRecover({
+        actorId:input.actorId,orderId:imported.order.order_id,now:input.now
+      });
+      return { ...imported, courier };
+    },
     async submitUniversalMerchantOrder(input = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       const submitted = await universalMerchantCheckout.submitOrRecover(input);
