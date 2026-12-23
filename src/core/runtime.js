@@ -1066,6 +1066,38 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       return tradesProviderStore.withdrawPublicListingConsent(input.actorId);
     },
     taskStore,
+    /**
+     * Explicit operator-only, bounded legacy encryption maintenance.
+     * Never runs during normal WhatsApp traffic. Requires a dedicated
+     * deployment flag, the active key ring, and the Core ownership fence.
+     */
+    async migrateSensitivePersistenceBatch({ limit = 25 } = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      if (env?.CORE_RECORD_MIGRATION_ENABLED !== 'true') {
+        return { ok: false, code: 'CORE_RECORD_MIGRATION_NOT_ENABLED' };
+      }
+      if (!coreRecordKeyRing) return { ok: false, code: 'CORE_RECORD_ENCRYPTION_KEY_REQUIRED' };
+      if (typeof assertWriteOwnership !== 'function') {
+        return { ok: false, code: 'CORE_RECORD_MIGRATION_OWNERSHIP_FENCE_REQUIRED' };
+      }
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return { ok: false, code: 'CORE_RECORD_MIGRATION_BATCH_LIMIT_INVALID' };
+      }
+      try {
+        await assertWriteOwnership();
+        const tasks = await taskStore.migrateLegacyBatch(limit);
+        if (!tasks.ok) return { ok: false, code: 'CORE_TASK_RECORD_MIGRATION_FAILED', tasks };
+        const journeys = await journeyStore.migrateLegacyBatch(limit);
+        if (!journeys.ok) return { ok: false, code: 'CORE_JOURNEY_RECORD_MIGRATION_FAILED', tasks, journeys };
+        return {
+          ok: tasks.failed === 0 && journeys.failed === 0,
+          outcome: 'CORE_SENSITIVE_RECORD_MIGRATION_BATCH_COMPLETED',
+          tasks, journeys
+        };
+      } catch (_) {
+        return { ok: false, code: 'CORE_SENSITIVE_RECORD_MIGRATION_FAILED', retrySafe: true };
+      }
+    },
     eventStore,
     approvalStore,
     responseOutbox,
