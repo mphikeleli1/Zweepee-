@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getSaPublicServiceGuide,
   getSaPublicServiceExecutionPolicy,
+  isSupportedSaPublicServiceAction,
   resolveSaPublicServiceDestination,
   SA_PUBLIC_SERVICE_DESTINATIONS
 } from '../src/lib/saPublicServiceRegistry.js';
@@ -52,4 +53,13 @@ test('configured applicant portal policy matches its guide official origin', () 
     assert.equal(new URL(guide.officialUrl).origin, new URL(policy.portal.url).origin, destination);
     assert.equal(new URL(guide.officialUrl).hostname, policy.portal.host, destination);
   }
+});
+
+
+test('filing action validation is shared and exact for each canonical destination', () => {
+  assert.equal(isSupportedSaPublicServiceAction('SARS', 'SUBMIT_TAX_FILING'), true);
+  assert.equal(isSupportedSaPublicServiceAction('tax', 'SUBMIT_TAX_FILING'), true);
+  assert.equal(isSupportedSaPublicServiceAction('CIPC', 'SUBMIT_CIPC_FILING'), true);
+  assert.equal(isSupportedSaPublicServiceAction('SARS', 'SUBMIT_APPLICATION'), false);
+  assert.equal(isSupportedSaPublicServiceAction('unknown department', 'SUBMIT_APPLICATION'), false);
 });
