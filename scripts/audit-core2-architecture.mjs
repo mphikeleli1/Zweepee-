@@ -361,7 +361,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes("['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner)"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
-      worker.includes('getEmploymentCoreRuntime().employmentCandidateJourney') &&
+      worker.includes('const employment = employmentCoreRuntime.employmentCandidateJourney') &&
       !worker.includes('new EmploymentJourneyEngine('),
     employmentDomainDataUsesSingleFencedLegacyBoundary:
       coreRuntime.includes('const employmentDomainDb = fencedLegacyStateDb || db') &&
