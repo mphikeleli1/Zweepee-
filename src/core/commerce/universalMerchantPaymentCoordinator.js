@@ -17,6 +17,45 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     throw new TypeError('Universal merchant payment order store is required');
   }
 
+  async function recordCanonicalPayment(provider, reference, canonical, now = Date.now()) {
+    if (canonical?.success !== true || canonical.provider !== provider ||
+        canonical.reference !== reference || canonical.status !== 'PAID' ||
+        !Number.isSafeInteger(canonical.amountCents) || canonical.amountCents <= 0 ||
+        canonical.currency !== 'ZAR') {
+      return fail('PAYMENT_SETTLEMENT_PROVIDER_EVIDENCE_INVALID', { sideEffects: false });
+    }
+    const found = await orderStore.getByPaymentReference(provider, reference);
+    if (!found.ok) return found;
+    const order = found.order;
+    if (canonical.amountCents !== order.customer_total_cents || canonical.currency !== order.currency) {
+      return fail('PAYMENT_SETTLEMENT_AMOUNT_OR_CURRENCY_MISMATCH', { sideEffects: false });
+    }
+    if (order.payment_status === 'PAID' &&
+        ['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
+      return { ok: true, outcome: 'MERCHANT_PAYMENT_ALREADY_CONFIRMED', orderId: order.order_id };
+    }
+    if (order.lifecycle_status !== 'PAYMENT_PENDING' || order.payment_status !== 'PENDING') {
+      return fail('MERCHANT_ORDER_NOT_AWAITING_PAYMENT_SETTLEMENT');
+    }
+    try { await assertWriteOwnership?.(); }
+    catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: false }); }
+    const settled = await orderStore.transition({
+      actorId: order.actor_id, orderId: order.order_id, expectedVersion: order.version,
+      fromStatus: 'PAYMENT_PENDING', toStatus: 'MERCHANT_PENDING',
+      patch: { payment_status: 'PAID', payment_transaction_id: canonical.transactionId || null,
+        payment_paid_at: now, merchant_status: 'SUBMISSION_PENDING' }
+    }, now);
+    if (!settled.ok) {
+      const latest = await orderStore.getOwnedOrder(order.actor_id, order.order_id);
+      if (latest.ok && latest.order.payment_status === 'PAID') {
+        return { ok: true, outcome: 'MERCHANT_PAYMENT_SETTLEMENT_RECOVERED', orderId: order.order_id };
+      }
+      return { ...settled, retrySafe: true };
+    }
+    return { ok: true, outcome: 'MERCHANT_PAYMENT_CONFIRMED',
+      orderId: order.order_id, paymentReference: reference, nextStep: 'MERCHANT_SUBMISSION' };
+  }
+
   async function startOrRecover({ actorId, orderId, now = Date.now() } = {}) {
     if (typeof actorId !== 'string' || !actorId.trim() ||
         typeof orderId !== 'string' || !orderId.trim() ||
@@ -35,6 +74,17 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     let order = found.order;
     if (order.lifecycle_status === 'PAYMENT_PENDING' && order.payment_status === 'PENDING' &&
         order.payment_provider === paymentAdapter.providerId && order.payment_reference) {
+      if (typeof paymentAdapter.lookupPayment === 'function') {
+        try {
+          const canonical = await paymentAdapter.lookupPayment({ reference: order.payment_reference });
+          if (canonical?.success === true && canonical.status === 'PAID') {
+            return recordCanonicalPayment(paymentAdapter.providerId, order.payment_reference, canonical, now);
+          }
+        } catch {
+          // A provider lookup outage must not cause a second charge or destroy
+          // the already-persisted checkout URL. The same URL remains reusable.
+        }
+      }
       if (typeof order.payment_checkout_url === 'string' && validHttps(order.payment_checkout_url) &&
           Number.isSafeInteger(Number(order.payment_expires_at)) && Number(order.payment_expires_at) > now) {
         return {
@@ -136,44 +186,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     let canonical;
     try { canonical = await paymentAdapter.lookupPayment({ reference }); }
     catch (_) { return fail('PAYMENT_SETTLEMENT_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
-    if (canonical?.success !== true || canonical.provider !== provider ||
-        canonical.reference !== reference || canonical.status !== 'PAID' ||
-        !Number.isSafeInteger(canonical.amountCents) || canonical.amountCents <= 0 ||
-        canonical.currency !== 'ZAR') {
-      return fail('PAYMENT_SETTLEMENT_PROVIDER_EVIDENCE_INVALID', { sideEffects: false });
-    }
-    const found = await orderStore.getByPaymentReference(provider, reference);
-    if (!found.ok) return found;
-    const order = found.order;
-    if (canonical.amountCents !== order.customer_total_cents || canonical.currency !== order.currency) {
-      return fail('PAYMENT_SETTLEMENT_AMOUNT_OR_CURRENCY_MISMATCH', { sideEffects: false });
-    }
-    if (order.payment_status === 'PAID' &&
-        ['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
-      return { ok: true, outcome: 'MERCHANT_PAYMENT_ALREADY_CONFIRMED', orderId: order.order_id };
-    }
-    if (order.lifecycle_status !== 'PAYMENT_PENDING' || order.payment_status !== 'PENDING') {
-      return fail('MERCHANT_ORDER_NOT_AWAITING_PAYMENT_SETTLEMENT');
-    }
-    try { await assertWriteOwnership?.(); }
-    catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: false }); }
-    const settled = await orderStore.transition({
-      actorId: order.actor_id, orderId: order.order_id, expectedVersion: order.version,
-      fromStatus: 'PAYMENT_PENDING', toStatus: 'MERCHANT_PENDING',
-      patch: { payment_status: 'PAID', payment_transaction_id: canonical.transactionId || null, payment_paid_at: now, merchant_status: 'SUBMISSION_PENDING' }
-    }, now);
-    if (!settled.ok) {
-      const latest = await orderStore.getOwnedOrder(order.actor_id, order.order_id);
-      if (latest.ok && latest.order.payment_status === 'PAID') {
-        return { ok: true, outcome: 'MERCHANT_PAYMENT_SETTLEMENT_RECOVERED', orderId: order.order_id };
-      }
-      return { ...settled, retrySafe: true };
-    }
-    return {
-      ok: true, outcome: 'MERCHANT_PAYMENT_CONFIRMED',
-      orderId: order.order_id, paymentReference: reference,
-      nextStep: 'MERCHANT_SUBMISSION'
-    };
+    return recordCanonicalPayment(provider, reference, canonical, now);
   }
 
   return Object.freeze({ startOrRecover, settleVerifiedPayment });
