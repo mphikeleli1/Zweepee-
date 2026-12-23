@@ -7,7 +7,7 @@ import {
   getJobSeekerCurrentQuestion,
   getWorkHistoryInterviewQuestion,
   getWorkHistoryQuestions
-} from '../src/employment/jobOnboarding.js';
+} from '../src/core/adapters/jobSeekerOnboardingCoordinator.js';
 
 function realisticWorkHistoryState() {
   const state = {
