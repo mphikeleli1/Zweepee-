@@ -276,6 +276,9 @@ export class TransportAggregator {
       let trackingUrl;
       try { trackingUrl = new URL(booking?.trackingUrl); } catch { return {found:false,definitive:false}; }
       if (String(booking?.providerId || '').toUpperCase() !== providerId ||
+          booking?.orderId !== orderId ||
+          booking?.quoteId !== quoteId ||
+          booking?.idempotencyKey !== idempotencyKey ||
           typeof booking?.bookingId !== 'string' || !/^[A-Za-z0-9._:-]{6,160}$/.test(booking.bookingId) ||
           !allowed.has(status) || trackingUrl.protocol !== 'https:' ||
           trackingUrl.username || trackingUrl.password ||
