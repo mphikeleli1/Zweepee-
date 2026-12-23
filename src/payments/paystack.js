@@ -318,6 +318,7 @@ export class PaystackPaymentGateway {
       success: true,
       refundId: Number(refund.id),
       refundReference: String(refund.reference),
+      transactionReference: reference,
       amountCents: Number(refund.amount),
       currency: 'ZAR',
       status
