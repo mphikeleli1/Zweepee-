@@ -13,6 +13,7 @@ import {
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { getJourney } from '../journeys/journeyManager.js';
 import { createApplicationPackJourneyAdapter } from './applicationPackJourney.js';
+import { createApproval } from '../policy/approvalManager.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const text = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -63,7 +64,7 @@ async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
   });
 }
 
-export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack, deliverCandidateCv } = {}) {
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, approvalStore, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
@@ -94,6 +95,24 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       const existingTask = await getTask(taskStore, actorId, task.taskId);
       if (!existingTask.ok) return existingTask;
       if (existingTask.task.status === 'PREPARED') {
+        const preparedRef = existingTask.task.preparedActionRef;
+        if (preparedRef?.kind === 'CANDIDATE_CV_DRAFT' &&
+            preparedRef.approvalStatus === 'PENDING_CANDIDATE_REVIEW' &&
+            typeof deliverCandidateCvReviewButton === 'function') {
+          let reviewDelivery;
+          try {
+            reviewDelivery = await deliverCandidateCvReviewButton({
+              actorId,taskId:task.taskId,cvSha256:preparedRef.cvSha256,
+              approvalButtonId:'core:v1:candidate-cv-approve:'+preparedRef.approvalId
+            });
+          } catch (_) {
+            return fail('CANDIDATE_CV_REVIEW_BUTTON_PENDING',{retrySafe:true});
+          }
+          if (!reviewDelivery?.ok) return fail('CANDIDATE_CV_REVIEW_BUTTON_PENDING',{
+            retrySafe:reviewDelivery?.retrySafe===true,reason:reviewDelivery?.code || 'REVIEW_BUTTON_DELIVERY_UNCONFIRMED'
+          });
+          return {ok:true,outcome:'CV_DRAFT_AWAITING_CANDIDATE_REVIEW',task:existingTask.task,replay:true};
+        }
         return { ok: true, outcome: 'EMPLOYMENT_TASK_ALREADY_PREPARED', task: existingTask.task, replay: true };
       }
       if (existingTask.task.status === 'WAITING_FOR_USER_INPUT') {
@@ -156,6 +175,18 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
             retrySafe:delivery?.retrySafe === true,reason:delivery?.code || 'DELIVERY_RECEIPT_REQUIRED'
           });
         }
+        if (!approvalStore || typeof deliverCandidateCvReviewButton !== 'function' ||
+            typeof delivery.objectKey !== 'string' || !delivery.objectKey) {
+          return fail('CANDIDATE_CV_REVIEW_APPROVAL_UNAVAILABLE',{retrySafe:false});
+        }
+        const approvalId = 'cv-' + crypto.randomUUID();
+        const approvalExpiresAt = now + 7 * 24 * 60 * 60 * 1000;
+        const approval = await createApproval(approvalStore,{
+          approvalId,actorId,taskId:task.taskId,actionId:'candidate.cv.approve',
+          targetRef:delivery.objectKey,payloadHash:cvSha256,previewHash:cvSha256,
+          stateVersion:1,expiresAt:approvalExpiresAt
+        },now);
+        if (!approval.ok) return fail('CANDIDATE_CV_REVIEW_APPROVAL_SAVE_FAILED',{retrySafe:true,reason:approval.code});
         const saved = await setTaskPrepared(taskStore, actorId, task.taskId, {
           kind: 'CANDIDATE_CV_DRAFT',
           candidateId: profile.candidateId,
@@ -164,12 +195,29 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
           cvObjectKey:delivery.objectKey,
           cvSha256,
           deliveryReceiptId:delivery.receiptId,
+          approvalId,
+          approvalStateVersion:1,
+          approvalExpiresAt,
           approvalStatus:'PENDING_CANDIDATE_REVIEW'
         });
         if (!saved.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+        let reviewDelivery;
+        try {
+          reviewDelivery = await deliverCandidateCvReviewButton({
+            actorId,taskId:task.taskId,cvSha256,
+            approvalButtonId:'core:v1:candidate-cv-approve:'+approvalId
+          });
+        } catch (_) {
+          return fail('CANDIDATE_CV_REVIEW_BUTTON_PENDING',{retrySafe:true,task:saved.task});
+        }
+        if (!reviewDelivery?.ok) return fail('CANDIDATE_CV_REVIEW_BUTTON_PENDING',{
+          retrySafe:reviewDelivery?.retrySafe===true,reason:reviewDelivery?.code || 'REVIEW_BUTTON_DELIVERY_UNCONFIRMED',
+          task:saved.task
+        });
         return {
-          ok: true, outcome: 'CV_DRAFT_PREPARED', task: saved.task,
-          result: { ...prepared, deliveryReceiptId:delivery.receiptId, candidateApprovalRequired:true }
+          ok: true, outcome: 'CV_DRAFT_AWAITING_CANDIDATE_REVIEW', task: saved.task,
+          result: { ...prepared, deliveryReceiptId:delivery.receiptId, candidateApprovalRequired:true,
+            approvalExpiresAt, approvalButtonDelivered:true }
         };
       }
 
