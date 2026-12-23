@@ -1050,6 +1050,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantCourier.bookOrRecover(input);
     },
+    recordFoodPaymentSplitEvidence(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      return universalMerchantOrders.recordFoodPaymentSplitEvidence(input,input.now);
+    },
     async importLegacyPaidFoodOrder(input = {}) {
       if (previewOnly) return { ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       const imported = await universalMerchantOrders.importLegacyPaidFoodOrder(input,input.now);
