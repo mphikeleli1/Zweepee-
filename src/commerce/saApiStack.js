@@ -28,7 +28,6 @@ const PROVIDERS = [
   ['cipc', 'Companies and Intellectual Property Commission', 'COMPANY_REGISTRATION_AND_FILINGS'],
   ['rht', 'Rental Housing Tribunal', 'RENTAL_DISPUTES'],
   ['municipal', 'Municipal billing and service providers', 'MUNICIPAL_ACCOUNTS_AND_SERVICES'],
-  ['etenders', 'National Treasury eTenders', 'PUBLIC_TENDERS']
 ];
 
 export class SAApiStackManager {
@@ -95,7 +94,6 @@ export class SAApiStackManager {
   queryCipc(input = {}) { return this.invoke('cipc', 'queryCompanyOrFiling', input); }
   queryRentalHousingTribunal(input = {}) { return this.invoke('rht', 'queryComplaintRoute', input); }
   queryMunicipalService(input = {}) { return this.invoke('municipal', 'queryAccountOrService', input); }
-  queryGovernmentTenders(input = {}) { return this.invoke('etenders', 'searchTenders', input); }
   async executeBrowserRenderingFallback({ portalName, targetUrl } = {}) {
     return {
       type: 'BROWSER_RENDERING_FALLBACK',
@@ -117,7 +115,6 @@ export class SAApiStackManager {
       { domain: 'Accommodation', source: 'Rental Housing Tribunals via provincial government portals', url: 'https://www.gov.za/', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Home Affairs', source: 'DHA eHomeAffairs', url: 'https://ehome.dha.gov.za/eHomeAffairs', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Municipal', source: 'PayAt Municipal Gateway', url: 'https://api.payat.co.za/v2/municipal', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
-      { domain: 'Tenders', source: 'National Treasury eTenders', url: 'https://www.etenders.gov.za', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Agriculture', source: 'DALRRD CASP Portal', url: 'https://www.dalrrd.gov.za', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Licensing', source: 'Gauteng Liquor Board', url: 'https://www.gauteng.gov.za', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Appeals', source: 'CMS Appeals Portal', url: 'https://www.medicalschemes.max.gov.za', status: 'SOURCE_DECLARED_NOT_CONNECTED' }
