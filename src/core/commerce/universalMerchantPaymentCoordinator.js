@@ -71,6 +71,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
         session = await paymentAdapter.createSession({
           idempotencyKey, orderId, actorId,
           amountCents: order.customer_total_cents, currency: order.currency,
+          customerEmail: order.customer_email,
           merchantName: order.merchant_name, description: 'mrAI merchant order'
         });
       } catch (_) {
