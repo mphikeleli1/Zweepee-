@@ -1199,16 +1199,16 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
             return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
           }
           let latestProfile;
-        try { latestProfile = await resolveProfile(actorId); } catch (_) {
-          return fail('APPLICATION_CV_APPROVAL_PROFILE_LOOKUP_PENDING',{retrySafe:true});
-        }
-        if (!latestProfile || latestProfile.candidateId !== data.profile?.candidateId ||
-            latestProfile.identityId !== data.profile?.identityId ||
-            !Number.isSafeInteger(data.profile?.profileUpdatedAt) ||
-            latestProfile.profileUpdatedAt !== data.profile.profileUpdatedAt) {
-          return fail('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED');
-        }
-        const approved = await approveApplicationPackCv({
+          try { latestProfile = await resolveProfile(actorId); } catch (_) {
+            return fail('APPLICATION_CV_APPROVAL_PROFILE_LOOKUP_PENDING',{retrySafe:true});
+          }
+          if (!latestProfile || latestProfile.candidateId !== data.profile?.candidateId ||
+              latestProfile.identityId !== data.profile?.identityId ||
+              !Number.isSafeInteger(data.profile?.profileUpdatedAt) ||
+              latestProfile.profileUpdatedAt !== data.profile.profileUpdatedAt) {
+            return fail('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED');
+          }
+          const approved = await approveApplicationPackCv({
           db,resumesStore,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
           vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
           cvObjectKey:data.applicationIdentity?.cvObjectKey,approvedAt:now
