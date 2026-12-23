@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 import { CheckinAdapter } from './checkinAdapter.js';
 
@@ -6,6 +7,10 @@ export class TripManagementEngine {
   constructor(flightEngine, saStack, options = {}) {
     this.aeronology = flightEngine || new AeronologyAdapter(options.aeronology || {});
     this.checkin = options.checkinAdapter || new CheckinAdapter(options.checkin || {});
+    if (!hasProviderAdapterContract(this.aeronology, ['searchFlights', 'getFlightStatus'], { identityField: 'provider' }) ||
+        !hasProviderAdapterContract(this.checkin, ['registerPassengerForAutoCheckin', 'getCheckinStatus'], { requireProviderId: false })) {
+      throw new TypeError('Travel providers must satisfy the shared Core adapter contract');
+    }
     this.saStack = saStack;
   }
 
