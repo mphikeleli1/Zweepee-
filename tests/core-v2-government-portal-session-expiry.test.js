@@ -86,3 +86,23 @@ test('expired portal credentials are erased even if browser close cannot be conf
   assert.equal(result.closeFailures, 1);
   assert.equal(row.secret_ciphertext, null);
 });
+
+test('expiry does not count a missing browser-close confirmation as a successful close', async () => {
+  const now = 1_800_000_000_000;
+  const db = makeDb();
+  const store = createD1GovernmentPortalSessionStore({
+    db, encryptionSecret:'z'.repeat(48), now:() => now, uuid:() => 'session-3'
+  });
+  const created = await store.create({
+    actorId:'actor-3', taskId:'task-3', destination:'SASSA',
+    sessionId:'browser-session-secret-3', targetId:'target-3',
+    liveViewUrl:'https://live.browser.run/private-token-3',
+    expiresAt:now + 60_000, liveViewExpiresAt:now + 30_000
+  });
+  const row = db.rows.get(created.sessionRecordId);
+  const result = await store.expire(now + 31_000, async () => undefined);
+  assert.equal(result.expired, 1);
+  assert.equal(result.sessionsClosed, 0);
+  assert.equal(result.closeFailures, 1);
+  assert.equal(row.secret_ciphertext, null);
+});
