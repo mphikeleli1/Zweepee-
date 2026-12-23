@@ -4,7 +4,7 @@
  * It prepares a checklist and official route only; it never submits applications.
  */
 import { getHeavyweightGuide } from '../../lib/heavyweightGuides.js';
-import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
+import { createJourney, getJourney, advanceJourney, resumeJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 
 const ADAPTER = 'core.sa-service-preparation.v1';
@@ -165,6 +165,27 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
           const synced = await syncTaskQuestion(actorId, task.taskId, existing.journey.currentQuestion, now);
           return synced.ok
             ? { ok: true, outcome: 'SA_SERVICE_PREPARATION_RESUMED', task: synced.task, journey: existing.journey, replay: true }
+            : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+        }
+        if (existing.journey.status === 'PARKED') {
+          if (typeof journeyStore.listByActor !== 'function') {
+            return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
+          }
+          let actorJourneys;
+          try { actorJourneys = await journeyStore.listByActor(actorId); }
+          catch (_) { return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
+          if (!Array.isArray(actorJourneys) ||
+              actorJourneys.some((item) => item?.status === 'ACTIVE' && item.journeyId !== journeyId)) {
+            return fail('SA_SERVICE_ANOTHER_JOURNEY_ACTIVE', { retrySafe: true });
+          }
+          const resumed = await resumeJourney(journeyStore, {
+            actorId, journeyId,
+            resumingTaskId: existing.journey.interruptedByTaskId
+          }, now);
+          if (!resumed.ok) return resumed;
+          const synced = await syncTaskQuestion(actorId, task.taskId, resumed.journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'SA_SERVICE_PREPARATION_RESUMED', task: synced.task, journey: resumed.journey }
             : fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
         }
         return fail('SA_SERVICE_JOURNEY_NOT_ACTIVE');
