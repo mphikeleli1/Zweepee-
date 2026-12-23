@@ -44,6 +44,7 @@ import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
+import { createCandidateCvReviewButtonAdapter } from './transport/candidateCvReviewButtonAdapter.js';
 import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
 import { createMarketplaceEnquiryButtonAdapter } from './transport/marketplaceEnquiryButtonAdapter.js';
 import { createMarketplaceEnquiryReplyButtonAdapter } from './transport/marketplaceEnquiryReplyButtonAdapter.js';
@@ -75,7 +76,7 @@ import { createVaultPinGuard } from '../vault/vaultPinGuard.js';
 import { createEncryptedVaultStore } from '../vault/encryptedVaultStore.js';
 import { createProfessionalClientIntakeTokenStore } from './profession/professionalClientIntakeTokenStore.js';
 
-export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandidateCv, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, authorizeMerchantRefundReview = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
+export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton, executionService = null, capabilityAdapters = {}, modalityAdapters = {}, interpretInbound = null, assertWriteOwnership = null, inboundEventStore = null, previewOnly = false, merchantPaymentAdapter = null, merchantOrderAdapter = null, merchantCourierAdapter = null, authorizeMerchantRefundReview = null, resolveProfessionalWorkContext = null, professionalProfileStore = null, professionalAuthorityProvider = null, tradesProviderVerificationProvider = null, tradesAuthorityVerificationDependencies = null, professionalExternalToolProviders = {}, authorizeProfessionalExternalToolAction = null, professionalVaultStore = null, authorizeProfessionalVaultAccess = null, professionalVaultPinGuard = null, verifyProfessionalVaultConsent = null, verifyProfessionalVaultActionApproval = null, resolveProfessionalVaultOwner = null, professionalClientIntakeTokenStore = null, professionalClientWhatsAppIdentityStore = null, queueTradesNotification = null } = {}) {
   // Core-owned journey/task/approval state must use a separately provisioned
   // D1 binding. Never fall back to the Worker's production DB binding.
   const rawDb = env?.CORE_DB;
@@ -253,7 +254,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     ? createLegacyFoodOrderStore(fencedLegacyStateDb)
     : null;
   const employment = createEmploymentTaskAdapter({
-    db:employmentDomainDb, journeyStore, taskStore, env, deliverApplicationPack, deliverCandidateCv
+    db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
   });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
@@ -1889,6 +1890,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       recoverTaskAction: (input) => runtime.recoverTaskAction(input),
       assertWriteOwnership
     }) : null;
+    const candidateCvReviewButtonAdapter = createCandidateCvReviewButtonAdapter({
+      approvalStore, taskStore, assertWriteOwnership
+    });
     const marketplacePublicationButtonAdapter = createMarketplacePublicationButtonAdapter({
       approveMarketplacePublication: (input) => runtime.approveMarketplacePublication(input)
     });
@@ -2024,6 +2028,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-collected:')) {
         return merchantCollectionConfirmationAdapter[method](input);
+      }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:candidate-cv-approve:')) {
+        if (method !== 'handle') return {ok:false,code:'CANDIDATE_CV_APPROVAL_RECONCILIATION_UNSUPPORTED'};
+        return candidateCvReviewButtonAdapter.handle(input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:approve:') && taskButtonAdapter) {
         return taskButtonAdapter[method](input);
