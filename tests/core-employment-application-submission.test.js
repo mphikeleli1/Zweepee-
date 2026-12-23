@@ -128,7 +128,7 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
             return {meta:{changes:ok?1:0}};
           }
           const [eventId,applicationId,eventType,detail,evidence,at]=values;
-          events.push({event_id:eventId,application_id:eventId,event_type:eventType,event_detail:detail,evidence_reference:evidence,occurred_at:at});
+          events.push({event_id:eventId,application_id:applicationId,event_type:eventType,event_detail:detail,evidence_reference:evidence,occurred_at:at});
           return {meta:{changes:1}};
         }
         if(sql.includes('INSERT INTO employment_candidate_notifications')) {
@@ -169,7 +169,7 @@ test('Core submits only the exact approved snapshot and records a provider-confi
       providerCalls++;
       assert.equal(input.candidate.profile.candidateId,'candidate-1');
       assert.equal(input.vacancy.vacancy_id,'vacancy-1');
-      return {success:true,submitted:true,reference:'LEVER-RECEIPT-1',channel:'LEVER'};
+      return {success:true,submitted:true,reference:'LEVER-RECEIPT-1',channel:'LEVER',disclosure:{documents:[{name:'candidate-cv.pdf',transferStatus:'CONFIRMED'}]}};
     }}
   });
   const result=await coordinator.dispatch({notifyCandidate:true});
@@ -179,6 +179,7 @@ test('Core submits only the exact approved snapshot and records a provider-confi
   assert.equal(db.row.status,'SUBMITTED');
   assert.equal(db.row.provider_reference,'LEVER-RECEIPT-1');
   assert.equal(db.events.some(item=>item.event_type==='SUBMITTED'),true);
+  assert.equal(db.events.some(item=>item.event_type==='CANDIDATE_DATA_SHARED'),true);
   assert.equal(db.notifications.some(item=>item.type==='APPLICATION_SUBMITTED'),true);
 });
 
@@ -245,4 +246,56 @@ test('Core checks the durable ownership fence before any application claim',asyn
   await assert.rejects(()=>coordinator.dispatch(),/lease lost/);
   assert.equal(db.row.status,'QUEUED');
   assert.equal(providerCalls,0);
+});
+
+test('Core pauses an approved application when the provider requires new candidate answers',async()=>{
+  const db=makeDb();
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){return {
+      success:false,status:'LEVER_REQUIRED_ANSWERS_MISSING',
+      missing:['Why this role?'],
+      missingFields:[{kind:'custom',fieldId:'q1',label:'Why this role?',required:true}]
+    };}}
+  });
+  const result=await coordinator.dispatch({notifyCandidate:true});
+  assert.equal(result.applicationsAwaitingCandidateAnswers,1);
+  assert.equal(db.row.status,'AWAITING_CANDIDATE_ANSWERS');
+  const profile=JSON.parse(db.candidate.profile_json);
+  assert.equal(profile.leverPendingApplications['application-1'].questions[0].label,'Why this role?');
+  assert.equal(db.notifications.some(item=>item.type==='APPLICATION_ANSWERS_REQUIRED'),true);
+});
+
+test('Core records an honest external-portal handoff without claiming submission',async()=>{
+  const db=makeDb();
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){return {
+      success:false,status:'EXTERNAL_APPLICATION_REQUIRED',
+      externalUrl:'https://jobs.example/official-apply'
+    };}}
+  });
+  const result=await coordinator.dispatch({notifyCandidate:true});
+  assert.equal(result.applicationsAwaitingExternalAction,1);
+  assert.equal(db.row.status,'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION');
+  assert.equal(db.row.provider_reference,undefined);
+  assert.equal(db.events.some(item=>item.event_type==='EXTERNAL_APPLICATION_ACTION_REQUIRED'),true);
+  assert.equal(db.notifications.some(item=>item.type==='EXTERNAL_APPLICATION_ACTION_REQUIRED'),true);
+});
+
+test('concurrent Core dispatchers cannot claim the same application twice',async()=>{
+  const db=makeDb();
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){
+      providerCalls++;
+      await new Promise(resolve=>setTimeout(resolve,5));
+      return {success:true,submitted:true,reference:'ONE-RECEIPT'};
+    }}
+  });
+  const results=await Promise.all([
+    coordinator.dispatch({notifyCandidate:true}),
+    coordinator.dispatch({notifyCandidate:true})
+  ]);
+  assert.equal(providerCalls,1);
+  assert.equal(db.row.status,'SUBMITTED');
+  assert.equal(results.reduce((sum,item)=>sum+(item.applicationsSubmitted||0),0),1);
 });
