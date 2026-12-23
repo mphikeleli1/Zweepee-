@@ -60,7 +60,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
     if (approvalStatus) updateValues.push(approvalStatus);
     updateValues.push(...extraValues, applicationId, fromStatus);
     const update = db.prepare(`UPDATE employment_applications SET ${assignments.join(', ')}
-      WHERE application_id=? AND status=?`).bind(...updateValues);
+      WHERE application_id=? AND status ${Array.isArray(fromStatus) ? 'IN (' + fromStatus.map(() => '?').join(',') + ')' : '= ?'}`).bind(...updateValues.slice(0, -2), applicationId, ...(Array.isArray(fromStatus) ? fromStatus : [fromStatus]));
     const event = db.prepare(`INSERT INTO employment_application_events
       (event_id,application_id,event_type,event_detail,evidence_reference,occurred_at)
       SELECT ?,application_id,?,?,?,? FROM employment_applications
@@ -219,6 +219,9 @@ export function createEmploymentApplicationSubmissionCoordinator({
                 AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at>?))`)
         .bind(claimedAt,row.application_id,claimedAt,claimedAt-LEVER_SOURCE_FRESHNESS_MS).run();
       if (changed(claim) !== 1) {
+        const current = await db.prepare(`SELECT v.status,v.source_verified,v.expires_at FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id WHERE a.application_id=? AND a.status='QUEUED' AND a.approval_status='APPROVED'`).bind(row.application_id).first();
+        const isExpired = current && (current.status !== 'ACTIVE' || Number(current.source_verified) !== 1 || (current.expires_at != null && Number(current.expires_at) <= Date.now()));
+        if (!isExpired) continue;
         const at = Date.now();
         const expired = await transition({
           applicationId:row.application_id,fromStatus:'QUEUED',toStatus:'EXPIRED',approvalStatus:'EXPIRED',
@@ -272,7 +275,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
       const at = Date.now();
       if (submitted?.success === true && submitted?.submitted === true && submitted.reference) {
         const saved = await transition({
-          applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'SUBMITTED',
+          applicationId:row.application_id,fromStatus:['SUBMITTING','SUBMISSION_UNCERTAIN'],toStatus:'SUBMITTED',
           extraSql:'submission_channel=?,provider_reference=?,submitted_at=?',
           extraValues:[submitted.channel||null,submitted.reference,at],
           eventType:'SUBMITTED',detail:'Provider confirmed application submission.',
@@ -308,7 +311,17 @@ export function createEmploymentApplicationSubmissionCoordinator({
       }
       if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
           Array.isArray(submitted?.missingFields) && submitted.missingFields.length) {
-        await saveMissingQuestions(row,submitted.missingFields,at);
+        const questionsSaved = await saveMissingQuestions(row,submitted.missingFields,at);
+        if (!questionsSaved) {
+          const failed = await transition({
+            applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'SUBMISSION_FAILED',
+            eventType:'APPLICATION_ANSWERS_NOT_PERSISTED',
+            detail:'Employer required additional answers, but Core could not durably save the exact questions. The application was not submitted and has been stopped for review.',
+            now:at
+          });
+          if (failed.ok) result.applicationsFailed++;
+          continue;
+        }
         const first = submitted.missingFields[0];
         const label = first?.label||first?.text||first?.fieldName||'an additional employer question';
         const saved = await transition({
