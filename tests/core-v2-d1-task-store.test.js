@@ -226,6 +226,16 @@ test('WorkLife task records are encrypted before D1 insert and can be reopened',
     recordId: workTask.taskId, schemaVersion: workTask.schemaVersion
   }, keyRing);
   assert.equal(opened.record.confirmedInputs[0].value, sensitive);
+  const tenderTask = { ...workTask, taskId: 'tender-task-1', capabilityId: 'procurement.public_tenders', intent: 'PUBLIC_TENDER_DISCOVERY' };
+  assert.equal(await createD1TaskStore(db, { keyRing }).createBatch([tenderTask]), true);
+  const tenderEnvelope = JSON.parse(insertValues[13]);
+  assert.equal(JSON.stringify(tenderEnvelope).includes(sensitive), false);
+  assert.equal(insertValues[14].startsWith('mrai-core-record:v2:v1:'), true);
+  const tenderOpened = await decryptCoreRecord(insertValues[14], {
+    table: 'core_v2_tasks', actorId: tenderTask.actorId,
+    recordId: tenderTask.taskId, schemaVersion: tenderTask.schemaVersion
+  }, keyRing);
+  assert.equal(tenderOpened.record.confirmedInputs[0].value, sensitive);
 });
 
 test('WorkLife task creation is refused when the encryption key ring is absent', async () => {
