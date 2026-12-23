@@ -67,8 +67,13 @@ export function createPaystackUniversalMerchantPaymentAdapter({
         return { found: false, definitive: false };
       }
       const data = payload.data;
-      if (Number(data.amount) !== amountCents || String(data.currency || '').toUpperCase() !== currency ||
-          String(data.metadata?.order_id || '') !== orderId) {
+      let metadata = data.metadata || {};
+      if (typeof metadata === 'string') {
+        try { metadata = JSON.parse(metadata); } catch { return { found: true, definitive: false, reference: stable }; }
+      }
+      if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) ||
+          Number(data.amount) !== amountCents || String(data.currency || '').toUpperCase() !== currency ||
+          String(metadata.order_id || '') !== orderId) {
         throw new Error('PAYSTACK_EXISTING_TRANSACTION_BINDING_MISMATCH');
       }
       // Paystack's verification response does not guarantee the original hosted
