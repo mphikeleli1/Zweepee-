@@ -630,13 +630,12 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       if (ownerIdentity?.ok) ownerActorId = ownerIdentity.actorId;
     }
     if (booked) {
-      const bookingId = imported.order.courier_booking_id || courier.bookingId;
       const trackingUrl = imported.order.courier_tracking_url || courier.trackingUrl;
       const eta = Number(courier.etaMinutes || imported.order.courier_eta_minutes || 0);
-      await queueCoreNotice(actorId,customerPhone,'CUSTOMER',
+      await queueCoreNotice(actorId,customerPhone,
         'Courier booked for your paid order '+order.order_id+'.'+(eta > 0 ? ' ETA: '+eta+' minutes.' : '')+
         (trackingUrl ? ' Track: '+trackingUrl : ''),'customer-booked');
-      await queueCoreNotice(ownerActorId,ownerPhone,'OWNER',
+      await queueCoreNotice(ownerActorId,ownerPhone,
         'Payment verified and courier booked for order '+order.order_id+'. Do not hand over the order until courier collection.',
         'owner-booked');
     } else {
@@ -6044,7 +6043,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
     const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
       // Paid orders receive one durable courier booking attempt. Ambiguous
       // provider outcomes are never replayed; expired quotes are escalated.
-      if (!env?.DB) throw new Error('D1_UNAVAILABLE');
+      if (!env?.DB?.prepare || !env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') throw new Error('FOOD_CORE_DATABASE_NOT_CONFIGURED');
       const now = Date.now();
       // A crash during Paystack session initialization is ambiguous. Quarantine
       // stale claims rather than creating a second checkout session.
