@@ -234,3 +234,16 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - **Still not complete:** no registered provider/action UI currently issues the exact Marketplace publication approval; no WhatsApp-facing listing/enquiry workflow or notification delivery is connected; contact sharing remains disabled; no payment, escrow, sale settlement, collection or delivery is implemented. mrAI does not hold funds.
 - The old P2P/A2A modules remain unreferenced legacy source pending repository-wide reference cleanup. The legacy WhatsApp and MCP execution routes remain retired.
 - Source saved on `fix/whatsapp-greeting-capability-and-pending-owner`. No tests/builds, migration apply, merge or deployment performed. The shared physical Worker/Core D1 binding remains a hard activation blocker.
+
+
+## Marketplace WhatsApp publication approval — 23 December 2026
+
+- Added a listing-specific approval preparation method in Core. It binds a single-use approval to the seller actor, source task, exact listing ID, listing version, and SHA-256 payload/preview hashes. The approval expires after 15 minutes.
+- Added a dedicated typed BUTTON adapter for `core:v1:marketplace-publish:`. It resolves the opaque button reference against the authenticated actor's Core approval record, consumes the exact binding once, and only then publishes the matching seller-owned listing.
+- Registered the Marketplace approval button adapter in Core's typed inbound router. It does not use free-form text or generic YES as approval.
+- Added a Green-API WhatsApp approval prompt showing the item, condition, asking price and location. The seller must press **Publish listing** to publish. The prompt explicitly states that contact details remain private and that no payment, sale, collection or delivery is started.
+- Seller contact sharing is now explicitly **off** when a listing is published. Publication does not grant buyers access to the seller's phone number or personal contact details.
+- The Worker now sends a publication confirmation after the Core approval button succeeds. The Worker sender-fence check is applied before that confirmation.
+- The Core feature catalogue now reflects the publication approval capability and the dedicated Marketplace store/button adapter.
+- **Still outstanding:** buyer-facing search result presentation and enquiry initiation/replies in WhatsApp; seller/buyer inbox notifications; withdrawal and sold-state interaction in WhatsApp; payment-provider handoff, settlement, collection and delivery. No money is held by mrAI.
+- This remains source-level work only. The Core D1 migration has not been applied; the separate Core database binding is still required. No tests/builds, migrations, merge or deployment were run.
