@@ -63,6 +63,10 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreRuntime = get('src/core/runtime.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
+  const legacyEmploymentOnboarding = get('src/core/compatibility/legacyEmploymentOnboarding.js');
+  const whatsappIntentBridge = get('src/core/compatibility/whatsappIntentBridge.js');
+  const legacyJourneyIdentity = get('src/core/compatibility/legacyWhatsAppJourneyIdentity.js');
+  const crossDatabaseHandover = get('src/core/compatibility/crossDatabaseLegacyJourneyHandover.js');
   const candidateIdentityAdapter = get('src/core/adapters/whatsappCandidateIdentity.js');
   const intentLayer = get('src/intentLayer.js');
   const entitySchemas = get('src/core/interpretation/entitySchemas.js');
@@ -173,6 +177,22 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('inspectLegacyEmploymentOnboardingState({') &&
       worker.includes("snapshot:{ok:true,source:'job_onboard_kv'") &&
       worker.includes("employmentOnboarding:{source:'job_onboard_kv',sourceHash:imported.sourceHash}"),
+    activeEmploymentTransferMatchesSingleValidatedAiEnvelope:
+      legacyEmploymentOnboarding.includes('legacyWhatsAppJourneyIdentity({') &&
+      legacyEmploymentOnboarding.includes('version:journeyIdentity.stateVersion') &&
+      legacyEmploymentOnboarding.includes('questionId:journeyIdentity.questionId') &&
+      legacyJourneyIdentity.includes('export function legacyWhatsAppJourneyIdentity') &&
+      whatsappIntentBridge.includes('item.journeyId || identity.journeyId') &&
+      whatsappIntentBridge.includes('item.questionId || identity.questionId') &&
+      whatsappIntentBridge.includes('item.stateVersion) ? item.stateVersion : identity.stateVersion') &&
+      crossDatabaseHandover.includes('coreJourney.version < 1') &&
+      crossDatabaseHandover.includes('storedCoreRecord.version') &&
+      crossDatabaseHandover.includes("VALUES (?,?,?,'ACTIVE',?,?,?,?)"),
+    coreOwnedEmploymentQuestionIsLoadedBeforeAi:
+      coreBridgeFactory.includes('async function getActiveEmploymentJourneyContext') &&
+      worker.includes('coreContextBridge.getActiveEmploymentJourneyContext({') &&
+      worker.includes('if (coreActiveEmploymentJourneyContext) activeJourneyContexts.push(coreActiveEmploymentJourneyContext)') &&
+      worker.includes('CORE_EMPLOYMENT_JOURNEY_CONTEXT_UNAVAILABLE'),
     activeEmploymentTransferUsesOneCrossDatabaseOwnerProtocol:
       coreBridgeFactory.includes('async function readLegacyJourneyCheckpoint()') &&
       coreBridgeFactory.includes('async function handoverEmploymentJourney(input = {})') &&
