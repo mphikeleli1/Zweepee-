@@ -105,7 +105,7 @@ export function renderTenderCoreResponse(result) {
         '\nEligibility: not assessed. The full tender notice and amendments still need review.'
       : null,
     prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION' && prepared.bidPack
-      ? 'Bid-pack preparation checklist (not a completed bid):\\n' +
+      ? 'Bid-pack preparation checklist (not a completed bid):\n' +
         prepared.bidPack.tasks.map((item, index) => (index + 1) + '. ' + item.detail).join('\n') +
         (prepared.bidPack.listedDocuments.length
           ? '\nSource-listed documents for review: ' + prepared.bidPack.listedDocuments.length +
