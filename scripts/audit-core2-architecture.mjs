@@ -31,6 +31,26 @@ export async function collectCore2ArchitectureAudit() {
   const files = await filesUnder(SOURCE);
   const contents = new Map(await Promise.all(files.map(async file => [path.relative(ROOT, file).replaceAll('\\', '/'), await readFile(file, 'utf8')])));
   const get = name => contents.get(name) || '';
+
+  // Resolve every relative JavaScript import against the tracked source tree.
+  // This catches dangling imports left behind when a legacy module is retired.
+  const sourcePaths = new Set(contents.keys());
+  const missingRelativeSourceImports = [];
+  for (const [file, source] of contents) {
+    const importPattern = /(?:^|\\n)\\s*(?:import|export)\\s+(?:[\\s\\S]*?\\s+from\\s+)?['"]([^'"]+)['"]|\\bimport\\s*\\(\\s*['"]([^'"]+)['"]\\s*\\)/g;
+    for (const match of source.matchAll(importPattern)) {
+      const specifier = match[1] || match[2];
+      if (!specifier?.startsWith('.')) continue;
+      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
+      const candidates = /\\.(?:js|mjs|cjs|json)$/.test(resolved)
+        ? [resolved]
+        : [resolved, `${resolved}.js`, `${resolved}.mjs`, `${resolved}.cjs`,
+          `${resolved}/index.js`, `${resolved}/index.mjs`];
+      if (!candidates.some(candidate => sourcePaths.has(candidate))) {
+        missingRelativeSourceImports.push({ file, specifier });
+      }
+    }
+  }
   const worker = get('src/worker.js');
   const session = get('src/whatsapp/sessionEngine.js');
   const round2 = get('src/whatsapp/round2Handlers.js');
@@ -143,6 +163,7 @@ export async function collectCore2ArchitectureAudit() {
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
+    missingRelativeSourceImports,
     coreDatabaseIsolation,
     core2RuntimeEntrypointPresent: contents.has('src/core/runtime.js'),
     coreBridgeFactoryImportedByWorker: /from ['\"]\.\/core\/transport\/workerCoreBridgeFactory\.js['\"]/.test(worker),
@@ -183,6 +204,7 @@ export async function collectCore2ArchitectureAudit() {
   };
 
   const hasLegacy = coreDatabaseIsolation.status !== 'SEPARATE_DATABASES_CONFIGURED' ||
+    missingRelativeSourceImports.length > 0 ||
     Object.values(legacyPhraseCounts).some(Boolean) ||
     workerBypassMarkers.length > 0 || workerLegacyDispatchMarkers.length > 0 ||
     workerPreCoreDomainDispatchMarkers.length > 0 || legacySessionCalls.length > 0 ||
