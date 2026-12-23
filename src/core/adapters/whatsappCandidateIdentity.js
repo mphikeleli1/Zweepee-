@@ -79,7 +79,7 @@ export function createWhatsAppCandidateProfileResolver({ db } = {}) {
       candidateId: String(row.candidate_id),
       fullName: String(row.full_name),
       name: String(row.full_name),
-      phone: '+' + phone,
+      phone: profile.phone || ('+' + phone),
       targetRole: profile.targetRole || String(row.target_role || ''),
       location: profile.location || String(row.location || ''),
       profileUpdatedAt: Number(row.updated_at)
