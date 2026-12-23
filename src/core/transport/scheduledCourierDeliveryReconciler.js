@@ -46,6 +46,20 @@ export async function reconcileCoreCourierDeliveries({ env, now = Date.now(), li
       if (!result?.ok) { failed++; continue; }
       if (result.outcome === 'MERCHANT_DELIVERY_ALREADY_COMPLETED') { unchanged++; continue; }
       updated++;
+      // Legacy food-order tables are compatibility projections only. Core remains
+      // authoritative; this mirrors verified courier status for existing screens.
+      if (row.order_id.startsWith('food-')) {
+        const legacyOrderId = row.order_id.slice(5);
+        const legacyStatus = result.deliveryStatus === 'DELIVERED' ? 'DELIVERED' :
+          result.deliveryStatus === 'FAILED' ? 'DELIVERY_FAILED' :
+          result.deliveryStatus === 'PICKED_UP' ? 'PICKED_UP' :
+          result.deliveryStatus === 'IN_TRANSIT' ? 'IN_TRANSIT' : 'COURIER_BOOKED';
+        await env.DB.prepare(`UPDATE restaurant_orders
+          SET delivery_status=?,status=?,updated_at=?
+          WHERE order_id=? AND courier_booking_id IS NOT NULL
+            AND payment_status='PAID' AND payment_split_state='VERIFIED'`)
+          .bind(result.deliveryStatus,legacyStatus,now,legacyOrderId).run();
+      }
       const linked = await actorLinks.resolveRecipient({actorId:row.actor_id,now});
       if (!linked?.ok || linked.verified !== true || linked.active !== true ||
           linked.provider !== 'GREEN_API' || typeof linked.address !== 'string') continue;
