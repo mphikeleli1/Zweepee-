@@ -89,6 +89,7 @@ export async function attachTenderDocument({
   catch (_) { return fail('TENDER_VAULT_LOOKUP_FAILED', { retrySafe: true }); }
 
   let item = existing?.item || null;
+  let newlyStored = false;
   if (item) {
     if (approval.status !== 'CONSUMED' || !Number.isSafeInteger(approval.consumedAt)) {
       return fail('TENDER_DOCUMENT_APPROVAL_RECOVERY_INVALID');
@@ -129,11 +130,15 @@ export async function attachTenderDocument({
     });
     if (!stored?.ok) return fail('TENDER_DOCUMENT_VAULT_WRITE_FAILED', { reason: stored?.code || 'VAULT_WRITE_FAILED', retrySafe: true });
     item = stored.item;
+    newlyStored = stored.replayed !== true;
   }
 
   const current = await getTask(taskStore, actorId, taskId);
   if (!current.ok || !validTenderTask(current.task, actorId, taskId)) {
-    return fail('TENDER_DOCUMENT_TASK_RECOVERY_REQUIRED', { retrySafe: true });
+    if (newlyStored && item?.itemId) {
+      try { await vaultStore.delete(vaultOwnerId, item.itemId); } catch (_) {}
+    }
+    return fail('TENDER_DOCUMENT_TASK_NOT_ATTACHABLE');
   }
   const refs = Array.isArray(current.task.preparedActionRef.bidPack?.vaultDocuments)
     ? current.task.preparedActionRef.bidPack.vaultDocuments : [];
@@ -158,7 +163,16 @@ export async function attachTenderDocument({
       }
     })
   }, now);
-  if (!updated.ok) return fail('TENDER_DOCUMENT_TASK_LINK_PENDING', { reason: updated.code, retrySafe: true });
+  if (!updated.ok) {
+    if (newlyStored && updated.code === 'PREPARED_TASK_METADATA_SCOPE_MISMATCH' && item?.itemId) {
+      try { await vaultStore.delete(vaultOwnerId, item.itemId); } catch (_) {}
+      return fail('TENDER_DOCUMENT_TASK_NOT_ATTACHABLE', { reason: updated.code });
+    }
+    return fail('TENDER_DOCUMENT_TASK_LINK_PENDING', {
+      reason: updated.code,
+      retrySafe: ['TASK_VERSION_CONFLICT', 'TASK_PERSISTENCE_FAILED'].includes(updated.code)
+    });
+  }
   return {
     ok: true, outcome: 'TENDER_DOCUMENT_ATTACHED',
     taskId, vaultItemId: item.itemId, replayed: existing != null
