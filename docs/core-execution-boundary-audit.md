@@ -242,3 +242,10 @@ Remaining cutover gates:
 - A Core response-outbox confirmation tells the candidate that approval applies only to the reviewed version and does not share the CV with an employer or submit an application.
 - Added focused source tests for actor isolation, exact-hash binding and idempotent approval replay. Tests and the static architecture audit have not been run.
 - This implements the explicit approval step only. Candidate-requested corrections and regeneration into a new review version remain outstanding; no CV is shared or submitted by this approval.
+### Candidate CV correction and supersession
+- CV_REQUEST UPDATE_SECTION now accepts only grounded WORK_EXPERIENCE, EDUCATION, or CONTACT_DETAILS corrections. Contact edits require an explicit NAME, EMAIL, PHONE, or LOCATION field and the exact replacement value. Unsupported presentation/whole-document edits fail closed rather than silently changing facts.
+- Candidate profile correction updates the existing employment_candidates and employment_candidate_identities records together through the sender-fenced D1 boundary, using old-row version/content predicates and D1 batch guards. Existing work history and education are retained when appending candidate-provided updates.
+- Correction writes include a task-scoped change hash in the candidate profile so an inbound replay cannot append the same work-history or education update twice. Reusing the same task ID with different correction content is rejected.
+- Pending review tasks for older CV versions are cancelled after correction. Independently, the review-button adapter compares the draft's recorded candidate profile updated_at with the current candidate row; a superseded draft cannot be approved even if its old button is replayed.
+- The candidate profile resolver preserves a candidate-provided CV contact phone rather than replacing it with the WhatsApp identity number.
+- Focused CV approval tests now include profile-revision supersession. No tests or architecture audit have been run; source changes remain unverified at runtime.
