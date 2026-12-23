@@ -1692,6 +1692,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     listMarketplaceEnquiries(actorId, limit = 50) {
       return marketplaceStore.listEnquiries(actorId, limit);
     },
+    getMarketplaceEnquiryConversation(actorId, enquiryId, limit = 100) {
+      return marketplaceStore.getEnquiryConversation(actorId, enquiryId, limit);
+    },
 
     coordinateInbound({
       message,
