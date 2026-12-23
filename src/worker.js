@@ -609,6 +609,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         record = raw ? JSON.parse(raw) : null;
       } catch {}
       if (!record || !/^employment\/application-packs\/[A-Za-z0-9._/-]{1,220}$/.test(record.objectKey || '') ||
+          String(record.objectKey).split('/').some(segment => !segment || segment === '.' || segment === '..') ||
           !/^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(record.fileName || '') ||
           record.contentType !== 'application/pdf' || !Number.isSafeInteger(record.expiresAt) ||
           record.expiresAt <= Date.now()) {
@@ -2560,6 +2561,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         } = {}) => {
           if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
               typeof env.USERS_KV.put !== 'function' || typeof resumesStore?.get !== 'function' ||
+              typeof actorId !== 'string' || !actorId.trim() ||
+              typeof applicationRef !== 'string' || !applicationRef.trim() ||
               typeof idempotencyKey !== 'string' || !idempotencyKey.trim() ||
               !Array.isArray(generatedArtifacts) || !generatedArtifacts.length || generatedArtifacts.length > 4) {
             return { success:false, status:'SECURE_APPLICATION_PACK_DELIVERY_UNAVAILABLE' };
