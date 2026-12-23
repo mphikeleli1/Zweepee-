@@ -267,6 +267,14 @@ export class ExecutionService {
     }, this.clock());
   }
 
+  async listOperationalReviewQueue() {
+    if (typeof this.store.listOperationalReviewQueue !== 'function') {
+      throw new Error('EXECUTION_REVIEW_STORE_UNAVAILABLE');
+    }
+    const staleBefore = new Date(Date.parse(this.clock()) - 5 * 60 * 1000).toISOString();
+    return this.store.listOperationalReviewQueue(staleBefore);
+  }
+
   async reconcileLegacyExecution({ executionId, resolution, reviewer, evidenceReference } = {}) {
     executionId = requiredString(executionId, 'executionId');
     reviewer = requiredString(reviewer, 'reviewer');
