@@ -31,7 +31,7 @@ function taskEntity(task, type, max = 160) {
 
 const CV_CONTACT_FIELDS = Object.freeze({NAME:'fullName',EMAIL:'email',PHONE:'phone',LOCATION:'location'});
 
-async function applyCandidateCvCorrection({ db, profile, actorId, taskId, section, fieldName, change, now }) {
+export async function applyCandidateCvCorrection({ db, profile, actorId, taskId, section, fieldName, change, now }) {
   const sectionKey = String(section || '').trim().toUpperCase();
   const contactField = CV_CONTACT_FIELDS[String(fieldName || '').trim().toUpperCase()];
   const value = text(change, 2000);
