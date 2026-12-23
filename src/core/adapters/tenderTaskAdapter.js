@@ -43,8 +43,11 @@ export function resolveTenderAnswerSchema(journey) {
   };
 }
 
-export function createTenderTaskAdapter({ taskStore, journeyStore } = {}) {
+export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchClient = null } = {}) {
   if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
+  if (tenderSearchClient !== null && typeof tenderSearchClient.search !== 'function') {
+    throw new TypeError('Tender search client must expose search()');
+  }
 
   async function syncTaskQuestion(actorId, taskId, question, now) {
     const found = await getTask(taskStore, actorId, taskId);
@@ -69,6 +72,18 @@ export function createTenderTaskAdapter({ taskStore, journeyStore } = {}) {
         found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_PREPARATION') {
       return { ok: true, outcome: 'TENDER_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
     }
+    let sourceSearch = null;
+    if (task.intent === 'PUBLIC_TENDER_DISCOVERY') {
+      if (!tenderSearchClient) return fail('TENDER_SOURCE_NOT_CONFIGURED', { retrySafe: true });
+      sourceSearch = await tenderSearchClient.search({
+        workScope: answers.work_scope,
+        industryCategory: answers.industry_category,
+        limit: 20
+      });
+      if (!sourceSearch?.ok) return fail('TENDER_SOURCE_UNAVAILABLE', {
+        reason: sourceSearch?.code || 'SOURCE_SEARCH_FAILED', retrySafe: true
+      });
+    }
     const preparedActionRef = {
       kind: 'PUBLIC_TENDER_PREPARATION',
       version: 1,
@@ -77,8 +92,9 @@ export function createTenderTaskAdapter({ taskStore, journeyStore } = {}) {
       sourceTaskId: task.taskId,
       answers,
       preparationStatus: 'PREPARED',
-      sourceState: 'NOT_CONNECTED',
-      listingVerification: 'NOT_ASSESSED',
+      sourceState: sourceSearch ? 'PUBLIC_SOURCE_QUERIED' : 'NOT_ASSESSED',
+      sourceSearch,
+      listingVerification: 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
       submissionStatus: 'NOT_SUBMITTED',
       createdAt: now
     };
