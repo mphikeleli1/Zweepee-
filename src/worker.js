@@ -526,44 +526,97 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
 }
 
 async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
-  let booking = null;
-  // Payment is recorded before courier dispatch. A durable one-time claim
-  // prevents concurrent webhooks or recovery workers from booking twice.
-  // Ambiguous provider outcomes remain quarantined.
-  if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
-      await restaurantOrders.claimCourierBooking(order.order_id)) {
-    const courier = new TransportAggregator({ env });
-    booking = Number(order.quote_expires_at) > Date.now()
-      ? await courier.bookLiveDelivery({
-        orderId: order.order_id,
-        providerId: order.courier_provider,
-        providerQuoteId: order.courier_quote_id,
-        pickupLocation: order.pickup_address,
-        dropoffLocation: order.delivery_address,
-        items: getFoodOrderItems(order)
-      })
-      : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
-    if (!booking?.success) {
-      if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
-        await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
-      } else {
-        await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
-      }
-    }
-    if (booking?.success) {
-      const recorded = await restaurantOrders.recordCourierBooking({
-        orderId: order.order_id, bookingId: booking.bookingId,
-        trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-      });
-      if (!recorded.updated) {
-        const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
-        if (latestOrder?.courier_booking_id !== booking.bookingId) {
-          booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
+  if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true' ||
+      !env?.DB?.prepare || !order || order.payment_status !== 'PAID' ||
+      order.status !== 'PAID' || order.payment_split_state !== 'VERIFIED' ||
+      !/^[1-9][0-9]{0,19}$/.test(String(order.paystack_transaction_id || ''))) {
+    return { booking:{success:false,errorCode:'CORE_FOOD_FULFILMENT_NOT_CONFIGURED'} };
+  }
+  const phone = String(order.customer_phone || '').replace(/@c\.us$/,'');
+  if (!/^\d{7,15}$/.test(phone)) {
+    return { booking:{success:false,errorCode:'FOOD_CUSTOMER_IDENTITY_INVALID'} };
+  }
+  let basket;
+  try {
+    const parsed = JSON.parse(String(order.items_json || '[]'));
+    const source = Array.isArray(parsed) && parsed.length ? parsed : [{
+      id:'legacy-single-item',name:order.item_name,priceCents:order.item_price_cents,quantity:1
+    }];
+    basket = source.map((item,index) => {
+      const quantity = Number(item.quantity);
+      const unitPriceCents = Number(item.unitPriceCents ?? item.priceCents);
+      return {
+        itemId:String(item.itemId || item.id || ('food-item-'+(index+1))),
+        name:String(item.name || ''),
+        quantity,unitPriceCents,lineTotalCents:quantity*unitPriceCents
+      };
+    });
+  } catch (_) {
+    return { booking:{success:false,errorCode:'FOOD_ORDER_BASKET_INVALID'} };
+  }
+  const canonical = {
+    orderId:String(order.order_id),actorPhone:phone,restaurantId:String(order.restaurant_id),
+    restaurantName:String(order.restaurant_name),basket,
+    goods:Number(order.expected_restaurant_share_cents),
+    courier:Number(order.expected_courier_share_cents),
+    platform:Number(order.expected_platform_share_cents),
+    total:Number(order.customer_total_cents),paymentReference:String(paymentReference),
+    transactionId:String(order.paystack_transaction_id),quoteId:String(order.courier_quote_id),
+    quoteProvider:String(order.courier_provider),quoteExpiresAt:Number(order.quote_expires_at)
+  };
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical)));
+  const payloadHash = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  try {
+    const runtime = createCoreV2Runtime({env,merchantCourierAdapter:createUniversalMerchantCourierAdapter({env})});
+    const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
+    const linked = await actorLinks.resolveActorForVerifiedSender({
+      provider:'GREEN_API',senderAddress:order.customer_phone,now:Date.now()
+    });
+    const actorId = linked?.ok ? linked.actorId :
+      linked?.code === 'WHATSAPP_SENDER_NOT_LINKED' ? phone : null;
+    if (!actorId) return { booking:{success:false,errorCode:'FOOD_CUSTOMER_CORE_IDENTITY_UNAVAILABLE'} };
+    const imported = await runtime.importLegacyPaidFoodOrder({
+      legacyOrderId:String(order.order_id),actorId,payloadHash,
+      restaurantId:String(order.restaurant_id),restaurantName:String(order.restaurant_name),
+      basket,goodsSubtotalCents:canonical.goods,courierProviderId:String(order.courier_provider || '').toUpperCase(),
+      courierQuoteId:String(order.courier_quote_id || ''),courierAmountCents:canonical.courier,
+      courierQuoteExpiresAt:canonical.quoteExpiresAt,platformMarginCents:canonical.platform,
+      customerTotalCents:canonical.total,customerEmail:String(order.customer_email || ''),
+      paymentReference:String(paymentReference),paymentTransactionId:String(order.paystack_transaction_id),
+      paidAt:Number(order.paid_at) || Date.now(),collectionAddress:String(order.pickup_address || ''),
+      deliveryAddress:String(order.delivery_address || ''),existingCourierBookingId:order.courier_booking_id || null,
+      existingCourierTrackingUrl:order.courier_tracking_url || null,
+      existingDeliveryStatus:String(order.delivery_status || order.status || ''),now:Date.now()
+    });
+    if (!imported?.ok) return { booking:{success:false,errorCode:imported?.code || 'CORE_FOOD_ORDER_IMPORT_FAILED'} };
+    const courier = imported.courier || {};
+    const alreadyBooked = !!imported.order.courier_booking_id;
+    const booked = alreadyBooked || (courier.ok === true &&
+      ['MERCHANT_COURIER_BOOKED','MERCHANT_COURIER_ALREADY_BOOKED'].includes(courier.outcome));
+    if (booked) {
+      const bookingId = imported.order.courier_booking_id || courier.bookingId;
+      const trackingUrl = imported.order.courier_tracking_url || courier.trackingUrl;
+      const projection = await env.DB.prepare(\`UPDATE restaurant_orders
+        SET courier_booking_id=?,courier_tracking_url=?,delivery_status=?,
+            courier_booking_state='BOOKED',status=CASE WHEN status='PAID' THEN 'COURIER_BOOKED' ELSE status END,
+            updated_at=?
+        WHERE order_id=? AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND (courier_booking_id IS NULL OR courier_booking_id=?)\`)
+        .bind(bookingId,trackingUrl,imported.order.delivery_status || 'BOOKED',
+          Date.now(),String(order.order_id),bookingId).run();
+      if (Number(projection?.meta?.changes || 0) !== 1) {
+        const latest = await restaurantOrders.getOrderByPaymentReference(paymentReference);
+        if (latest?.courier_booking_id !== bookingId) {
+          return { booking:{success:false,errorCode:'CORE_FOOD_BOOKING_PROJECTION_CONFLICT'} };
         }
       }
+      return { booking:{success:true,bookingId,trackingUrl} };
     }
+    return { booking:{success:false,errorCode:courier.code || 'CORE_FOOD_COURIER_PENDING'} };
+  } catch (error) {
+    console.error('[core-food-fulfilment] Core import or courier booking failed:',error?.message || 'unknown');
+    return { booking:{success:false,errorCode:'CORE_FOOD_FULFILMENT_UNAVAILABLE'} };
   }
-  return { booking };
 }
 
 const worker = {
