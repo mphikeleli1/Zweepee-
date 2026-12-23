@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLICK_COLLECT_BRANDS, AnyPublicBusinessAdapter, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
+import { CloudflareBrowserRunBridge } from '../src/commerce/cloudflareBrowserRun.js';
 
 test('national chain discovery explicitly prioritises major food, grocery, pharmacy and retail groups', async () => {
   const { NATIONAL_CHAIN_TARGETS } = await import('../src/commerce/publicClickCollect.js');
@@ -894,4 +895,41 @@ test('open-world merchant handoff rejects missing identity or collection proof b
   });
   assert.deepEqual(result, { ok: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' });
   assert.equal(acquired, 0);
+});
+
+
+test('government portal handoff is restricted to exact source-backed official hosts', async () => {
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({ BROWSER: {
+    acquire: async options => { acquired++; assert.deepEqual(options.guardrails.allowedDomains, ['services.sassa.gov.za', '*.services.sassa.gov.za']); return { sessionId: 'gov-session-1' }; },
+    script: async () => new Response(JSON.stringify({ success: true, result: {
+      ok: true, finalUrl: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home', title: 'SASSA Services'
+    } }), { status: 200 }),
+    devtools: { listTargets: async () => [{ type: 'page', id: 'target-1', url: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home' }] },
+    getLiveView: async () => ({ devtoolsFrontendUrl: 'https://live.browser.run/ui/inspector?token=short-lived' }),
+    closeSession: async () => {}
+  } });
+  const rejected = await bridge.startGovernmentPortalHandoff({
+    destination: 'SASSA', channelUrl: 'https://attacker.example/'
+  });
+  assert.equal(rejected.code, 'GOVERNMENT_PORTAL_HOST_NOT_ALLOWLISTED');
+  assert.equal(acquired, 0);
+  const handoff = await bridge.startGovernmentPortalHandoff({ destination: 'SASSA' });
+  assert.equal(handoff.ok, true);
+  assert.equal(handoff.destination, 'SASSA');
+  assert.equal(handoff.applicantMustAuthenticate, true);
+  assert.equal(handoff.applicantMustReviewAndSubmit, true);
+  assert.equal(handoff.mraiSubmissionPerformed, false);
+  assert.equal(handoff.liveViewUrl, 'https://live.browser.run/ui/inspector?token=short-lived');
+  assert.equal(acquired, 1);
+});
+
+test('government portal handoff refuses destinations without an exact approved portal host', async () => {
+  const bridge = new CloudflareBrowserRunBridge({ BROWSER: {
+    acquire: async () => { throw new Error('must not acquire'); },
+    script: async () => { throw new Error('must not execute'); }
+  } });
+  const result = await bridge.startGovernmentPortalHandoff({ destination: 'MUNICIPAL' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'GOVERNMENT_PORTAL_ROUTE_NOT_ALLOWLISTED');
 });
