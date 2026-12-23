@@ -81,8 +81,10 @@ test('Home Affairs personal-particulars changes use a dedicated safe preparation
   assert.match(result, /have not changed a record/i);
 });
 
-test('public tender requests are not routed through the legacy destination resolver', () => {
+test('public tender requests are not routed through legacy destination or session journeys', () => {
   assert.equal(resolveDestination('Find me a government tender'), null);
+  const engine = new WhatsAppSessionEngine();
+  assert.equal(engine.processHeavyweightRuleBookRequest('27820000000', 'Find me a government tender', {}, { name: 'Test' }), null);
 });
 
 test('destination metadata never implies an unconnected provider is live', () => {
