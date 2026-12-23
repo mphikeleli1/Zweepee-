@@ -122,3 +122,4 @@ Remaining cutover gates:
 
 - Scheduled courier recovery no longer bulk-rewrites stale legacy `PROCESSING` booking rows to `UNCERTAIN` in Worker code. It selects stale attempts by `courier_booking_attempted_at`, claims each order, then lets Core import the ambiguous state as `BOOKING_PENDING` and perform provider-lookup-first reconciliation under the same operation lease.
 - Stale WhatsApp notice-state bookkeeping is still performed by the scheduled Worker path and remains a separate migration item; it is not treated as courier booking evidence.
+- The scheduled food task now applies the same per-run ownership assertion to its legacy D1 reads, menu-expiry operations, actor-link lookups, and immediately before each Core response-outbox enqueue. No direct `env.DB` read/write remains inside the scheduled food block; legacy state transitions are Core store methods and all other D1 access uses the guarded binding.
