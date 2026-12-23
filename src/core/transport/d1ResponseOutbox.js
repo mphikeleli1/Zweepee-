@@ -69,7 +69,7 @@ export function createD1ResponseOutbox(db, { encryptionSecret = null } = {}) {
         input.actorId, input.provider, input.inboundEventId, input.taskId
       ].join(':'));
       const responseCiphertext = input.sensitive === true ? await encryptText(input.responseText,encryptionSecret,outboxId) : null;
-      const responseText = input.sensitive === true ? null : input.responseText;
+      const responseText = input.sensitive === true ? '' : input.responseText;
       const inserted = await db.prepare(`
         INSERT OR IGNORE INTO ${TABLE}
           (outbox_id,actor_id,provider,inbound_event_id,task_id,execution_id,recipient,
