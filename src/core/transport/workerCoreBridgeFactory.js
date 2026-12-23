@@ -200,14 +200,19 @@ export function createWorkerCoreBridge({
   async function employmentOwnerAction(action, { actorId, sourceHash, reservationId } = {}) {
     try { await assertWriteOwnership(); }
     catch (_) { return { ok:false, code:'EMPLOYMENT_OWNER_SENDER_FENCE_INVALID', retrySafe:true }; }
-    const response = await senderLock.stub.fetch('https://user-passport-do/employment-owner/' + action, {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        lockToken:senderLock.token, lockFence:senderLock.fence,
-        actorId, sourceHash, reservationId
-      })
-    });
+    let response;
+    try {
+      response = await senderLock.stub.fetch('https://user-passport-do/employment-owner/' + action, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          lockToken:senderLock.token, lockFence:senderLock.fence,
+          actorId, sourceHash, reservationId
+        })
+      });
+    } catch (_) {
+      return { ok:false, code:'EMPLOYMENT_OWNER_TRANSPORT_UNAVAILABLE', retrySafe:true };
+    }
     let result;
     try { result = await response.json(); } catch (_) {
       return { ok:false, code:'EMPLOYMENT_OWNER_RESPONSE_INVALID', retrySafe:true };
@@ -224,9 +229,15 @@ export function createWorkerCoreBridge({
         !identity?.actorId || !coreJourney || !Number.isSafeInteger(now)) {
       return { ok:false, code:'EMPLOYMENT_HANDOVER_INPUT_INVALID' };
     }
-    const sourceDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourcePayload));
-    const sourceHash = [...new Uint8Array(sourceDigest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
-    const reservationId = crypto.randomUUID();
+    let sourceHash;
+    let reservationId;
+    try {
+      const sourceDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourcePayload));
+      sourceHash = [...new Uint8Array(sourceDigest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+      reservationId = crypto.randomUUID();
+    } catch (_) {
+      return { ok:false, code:'EMPLOYMENT_HANDOVER_RESERVATION_ID_UNAVAILABLE', retrySafe:true };
+    }
     const reserved = await employmentOwnerAction('reserve', { actorId:identity.actorId, sourceHash, reservationId });
     if (!reserved.ok) return reserved;
     const prepared = await legacyHandover.prepare({
