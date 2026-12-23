@@ -241,15 +241,16 @@ export class ExecutionService {
     }
     let parsedSourceUrl = null;
     try { parsedSourceUrl = new URL(sourceUrl); } catch { /* invalid callback URL */ }
+    const signedFields = [executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt];
     if (!/^[A-Za-z0-9._:-]{2,160}$/.test(executionId) ||
         !/^[A-Za-z0-9._-]{2,80}$/.test(providerId) ||
-        providerReference.length > 160 || providerReference.includes('\\') ||
-        providerReference.includes('\n') || providerReference.includes('\r') ||
-        providerReference.includes('<') || providerReference.includes('>') ||
+        providerReference.length > 160 || /[\\|\n\r<>]/.test(providerReference) ||
+        signedFields.some((value) => value.includes('|')) ||
         sourceUrl.length > 2048 || !parsedSourceUrl || parsedSourceUrl.protocol !== 'https:' ||
         Boolean(parsedSourceUrl.username || parsedSourceUrl.password) ||
         !Number.isFinite(Date.parse(confirmedAt)) ||
         !Number.isFinite(Date.parse(sentAt)) ||
+        Date.parse(confirmedAt) > Date.parse(sentAt) + 5 * 60 * 1000 ||
         Math.abs(Date.parse(this.clock()) - Date.parse(sentAt)) > 5 * 60 * 1000 ||
         !/^[a-f0-9]{64}$/i.test(signature)) {
       return { success: false, status: 'INVALID_CALLBACK' };
