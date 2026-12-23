@@ -148,3 +148,27 @@ test('Core D1 compatibility store owns legacy review queue and audited reconcili
   assert.equal(calls.filter((call) => call.kind === 'batch').length, 1);
   assert.equal(calls.find((call) => call.kind === 'batch').statements, 2);
 });
+
+
+test('Core records verified legacy completion telemetry without letting telemetry alter callback success', async () => {
+  const events = [];
+  const service = new ExecutionService({
+    registry: new ConnectorRegistry(),
+    store: {
+      async confirmLegacyProviderEvidence(input) {
+        return {
+          success: true, status: 'COMPLETED', providerReference: input.providerReference,
+          actorId: 'actor-1', destination: 'SARS', action: 'FILE_RETURN'
+        };
+      }
+    },
+    clock: () => '2026-12-23T05:01:00.000Z',
+    outcomeObserver: { async recordOutcome(actorId, event) { events.push({ actorId, ...event }); } }
+  });
+  const result = await service.confirmLegacyProviderEvidence(await signedCallback(), SECRET);
+  assert.equal(result.status, 'COMPLETED');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].actorId, 'actor-1');
+  assert.equal(events[0].outcome, 'VERIFIED_COMPLETION');
+  assert.equal(events[0].verified, true);
+});
