@@ -197,6 +197,7 @@ async function persistApplicationPackArtifacts({ resumesStore, profile, pack, id
   const profileSnapshot = {
     candidateId: profile.candidateId,
     identityId: profile.identityId || null,
+    profileUpdatedAt: Number.isSafeInteger(profile.profileUpdatedAt) ? profile.profileUpdatedAt : null,
     fullName: profile.fullName || profile.name || null,
     name: profile.name || profile.fullName || null,
     email: profile.email || null,
@@ -451,7 +452,7 @@ async function markApplicationPackReviewed({ db, applicationId, candidateId, vac
   return { ok: true, snapshot, snapshotSha };
 }
 
-async function reconcileApplicationDecision({ db, resumesStore, engine, actorId, data, answer, now }) {
+async function reconcileApplicationDecision({ db, resumesStore, resolveProfile, engine, actorId, data, answer, now }) {
   const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
     return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
@@ -489,6 +490,16 @@ async function reconcileApplicationDecision({ db, resumesStore, engine, actorId,
           snapshot.profileSnapshot?.applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256 ||
           snapshot.profileSnapshot?.applicationCvDocuments?.[data.applicationRef]?.objectKey !== cvApproval.objectKey) {
         return fail('APPLICATION_APPROVAL_CV_BINDING_INVALID');
+      }
+      let latestProfile;
+      try { latestProfile = await resolveProfile(actorId); } catch (_) {
+        return fail('APPLICATION_APPROVAL_PROFILE_LOOKUP_PENDING',{retrySafe:true});
+      }
+      if (!latestProfile || latestProfile.candidateId !== snapshot.candidateId ||
+          latestProfile.identityId !== snapshot.profileSnapshot?.identityId ||
+          !Number.isSafeInteger(snapshot.profileSnapshot?.profileUpdatedAt) ||
+          latestProfile.profileUpdatedAt !== snapshot.profileSnapshot.profileUpdatedAt) {
+        return fail('APPLICATION_APPROVAL_PROFILE_SUPERSEDED');
       }
       const verifiedFile = await verifyStoredApplicationCvArtifact(resumesStore,cvArtifact);
       if (!verifiedFile.ok) return verifiedFile;
@@ -1172,6 +1183,16 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         if (!match || match[1].toUpperCase() !== data.applicationRef) {
           return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
         }
+        let latestProfile;
+        try { latestProfile = await resolveProfile(actorId); } catch (_) {
+          return fail('APPLICATION_CV_APPROVAL_PROFILE_LOOKUP_PENDING',{retrySafe:true});
+        }
+        if (!latestProfile || latestProfile.candidateId !== data.profile?.candidateId ||
+            latestProfile.identityId !== data.profile?.identityId ||
+            !Number.isSafeInteger(data.profile?.profileUpdatedAt) ||
+            latestProfile.profileUpdatedAt !== data.profile.profileUpdatedAt) {
+          return fail('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED');
+        }
         const approved = await approveApplicationPackCv({
           db,resumesStore,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
           vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
@@ -1212,7 +1233,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         outcome = 'APPLICATION_PACK_REVIEW_CONFIRMED_AWAITING_EXPLICIT_APPROVAL';
       } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
         const decision = await reconcileApplicationDecision({
-          db,resumesStore,engine: applicationEngine, actorId, data, answer, now
+          db,resumesStore,resolveProfile,engine: applicationEngine, actorId, data, answer, now
         });
         if (!decision.ok) return decision;
         data.stage = decision.decision === 'approve' ? 'APPROVED_QUEUED' : 'DECLINED';
