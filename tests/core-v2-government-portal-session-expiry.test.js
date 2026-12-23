@@ -11,10 +11,10 @@ function makeDb() {
         return {
           async run() {
             if (sql.includes('INSERT INTO core_v2_government_portal_sessions')) {
-              const [id, actorId, taskId, destination, ciphertext, expiresAt, liveViewExpiresAt, status, createdAt, updatedAt] = args;
+              const [id, actorId, taskId, destination, ciphertext, expiresAt, liveViewExpiresAt, createdAt, updatedAt] = args;
               rows.set(id, { session_record_id:id, actor_id:actorId, task_id:taskId,
                 destination, secret_ciphertext:ciphertext, expires_at:expiresAt,
-                live_view_expires_at:liveViewExpiresAt, status, created_at:createdAt, updated_at:updatedAt });
+                live_view_expires_at:liveViewExpiresAt, status:'ACTIVE', created_at:createdAt, updated_at:updatedAt });
               return { meta:{ changes:1 } };
             }
             if (sql.includes("SET status='EXPIRED'")) {
