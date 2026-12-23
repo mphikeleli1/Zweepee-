@@ -318,6 +318,28 @@ test('Core refuses application-specific CV approval if the stored PDF changed af
   assert.equal(saved.cvApproval,undefined);
 });
 
+test('Core rejects CV approval when the candidate profile changed after pack generation', async () => {
+  const store = stores();
+  store.tasks.set('wa:27820000000:task-application-1',plannedTask());
+  const db = makeDb({questions:[]});
+  let currentProfile = {...profile};
+  const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
+    db,...store,async resolveCandidateProfile(){return currentProfile;}
+  });
+  const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
+  const delivered = await adapter.advance({actorId:'wa:27820000000',journey:started.journey,answer:'yes',now:200});
+  currentProfile = {...profile,profileUpdatedAt:2};
+  const approval = await adapter.advance({
+    actorId:'wa:27820000000',journey:delivered.journey,
+    answer:'CV APPROVED '+delivered.journey.data.applicationRef,now:250
+  });
+  assert.equal(approval.ok,false);
+  assert.equal(approval.code,'APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED');
+  const saved = JSON.parse([...db.applications.values()][0].application_pack_json);
+  assert.equal(saved.cvApproval,undefined);
+});
+
 test('Core rejects application approval if candidate profile changes after the tailored CV was approved', async () => {
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1',plannedTask());
