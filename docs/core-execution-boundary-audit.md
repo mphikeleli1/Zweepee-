@@ -218,3 +218,9 @@ Remaining cutover gates:
 - A final source trace found that the Worker supplied `deliverCandidateCv` but `createWorkerCoreBridge` did not destructure that option before forwarding it to `createCoreV2Runtime`. JavaScript therefore left the runtime callback undefined, so the candidate CV path could not actually reach the Worker WhatsApp delivery adapter.
 - The bridge now accepts and forwards `deliverCandidateCv`. The architecture audit explicitly checks both the bridge input and runtime forwarding, in addition to the Worker callback and Core adapter.
 - This corrects source wiring only. The CV send, private download links, sender-fence checks and candidate review lifecycle still require tests and runtime verification.
+
+
+### Candidate CV content-version binding
+- Core computes a SHA-256 fingerprint of the exact generated CV text and persists it with the prepared candidate-CV task reference.
+- The Worker WhatsApp delivery adapter requires that fingerprint, records it with the delivery state, and refuses to replay a completed or uncertain delivery if the same actor/task is later presented with different CV content. This prevents a delivery receipt for an older file from being attached to a newer CV draft after a partial task-state failure.
+- The content hash is a consistency binding, not candidate approval. The candidate must still review and explicitly approve the exact draft before it is used, shared or submitted. Runtime delivery and review behaviour remain untested.
