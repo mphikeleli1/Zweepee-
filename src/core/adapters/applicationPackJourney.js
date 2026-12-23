@@ -352,6 +352,7 @@ async function approveApplicationPackCv({ db, applicationId, candidateId, vacanc
     contentType:cvArtifact.contentType || 'application/pdf',classification:'CV',
     approved:true,approvedAt,sha256:cvArtifact.sha256,version:snapshot.packVersion
   };
+  snapshot.applicationRef = applicationRef;
   snapshot.cvApproval = {applicationRef,approved:true,approvedAt,objectKey:cvArtifact.objectKey,sha256:cvArtifact.sha256};
   snapshot.profileSnapshot.applicationCvDocuments = {
     ...(snapshot.profileSnapshot.applicationCvDocuments || {}),[applicationRef]:approvedDocument
@@ -1131,14 +1132,35 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           if (!pending.ok) return pending;
           data.applicationId = pending.applicationId;
           data.applicationRef = pending.applicationRef;
-          data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
+          data.stage = 'AWAITING_CANDIDATE_CV_APPROVAL';
           nextQuestion = {
-            questionId: 'application:pack-review:' + pending.applicationRef,
-            text: 'Your complete application pack for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + ' has been delivered. Please inspect the attached vacancy-specific CV, cover letter and screening answers. If everything is accurate, reply PACK REVIEWED ' + pending.applicationRef + '. This only confirms that you reviewed the pack; it does not submit an application. If anything is wrong, request a correction. Nothing has been sent to the employer.',
+            questionId: 'application:cv-approval:' + pending.applicationRef,
+            text: 'Your vacancy-specific CV has been delivered for ' + data.vacancy.title + ' at ' + data.vacancy.company_name + '. Inspect that exact CV. If it is accurate and you authorise this CV to be used for this application only, reply CV APPROVED ' + pending.applicationRef + '. If it needs changes, request a correction instead. This does not approve or submit the application.',
             answerContract: { type: 'free_text', maxLength: 100 }
           };
-          outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW';
+          outcome = 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_CV_APPROVAL';
         }
+      } else if (stage === 'AWAITING_CANDIDATE_CV_APPROVAL') {
+        const match = clean(answer,100).match(/^CV APPROVED (MR-[A-Z0-9-]+)$/i);
+        if (!match || match[1].toUpperCase() !== data.applicationRef) {
+          return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
+        }
+        const approved = await approveApplicationPackCv({
+          db,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
+          vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
+          cvObjectKey:data.applicationIdentity?.cvObjectKey,approvedAt:now
+        });
+        if (!approved.ok) return approved;
+        data.cvApprovedAt = approved.approvedAt;
+        data.cvApprovedSha256 = approved.cvSha256;
+        data.cvObjectKey = approved.cvObjectKey;
+        data.stage = 'AWAITING_CANDIDATE_PACK_REVIEW';
+        nextQuestion = {
+          questionId: 'application:pack-review:' + data.applicationRef,
+          text: 'Your exact tailored CV is approved for this application only. Now inspect the cover letter and every employer answer in the application pack. If all are accurate, reply PACK REVIEWED ' + data.applicationRef + '. This does not approve or submit the application.',
+          answerContract: { type: 'free_text', maxLength: 100 }
+        };
+        outcome = 'APPLICATION_CV_APPROVED_AWAITING_PACK_REVIEW';
       } else if (stage === 'AWAITING_CANDIDATE_PACK_REVIEW') {
         const match = clean(answer, 100).match(/^PACK REVIEWED (MR-[A-Z0-9-]+)$/i);
         if (!match || match[1].toUpperCase() !== data.applicationRef) {
