@@ -212,3 +212,13 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - The current branch contains no durable Marketplace listing/enquiry store or Marketplace-specific migration. Those are still required before real listing publication, discovery, and buyer-seller inbox/conversations can be connected.
 - Retail shopping remains mapped to the existing `commerce.retail` capability; it is not folded into the second-hand Marketplace capability.
 - No tests, builds, migrations, merges, or deployments were run as part of this source integration.
+
+
+## Marketplace legacy execution retired — 23 December 2026
+
+- Removed the legacy P2P/A2A commerce engine imports and instances from the WhatsApp session engine. Grounded `SELL_ITEM` and `BUY_USED_ITEM` requests now fail closed in that legacy path; they cannot create listings, searches, enquiries, negotiations or transactions there.
+- Retired the legacy MCP Marketplace endpoint. `/api/v25/mcp/rpc` and `/api/v25/mcp/tools` now return HTTP 410 and cannot expose legacy offer registration, negotiation or checkout tools.
+- The Core Marketplace preparation adapter remains the only active Marketplace task adapter. It stores seller/buyer preparation in Core task/journey records and does not publish listings or execute transactions.
+- The old `P2PCommerceEngine`, `A2ACommerceEngine` and MCP adapter source files are retained temporarily as unreferenced legacy modules pending a complete repository-wide reference and test inventory; they are not imported by the Worker or WhatsApp session engine after this change.
+- The old in-memory escrow implementation remains inactive and is not a payment provider or source of transaction truth. mrAI must never hold customer funds; any regulated custody/escrow must be performed by an appropriately licensed external provider.
+- Source changes are saved on `fix/whatsapp-greeting-capability-and-pending-owner`. No tests, builds, migrations, merge or deployment were run. This is source-level retirement, not live WhatsApp verification.
