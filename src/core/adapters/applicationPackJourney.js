@@ -47,7 +47,7 @@ function questionFor(pack, stage) {
     index: null,
     question: {
       questionId: 'application:review',
-      text: 'Have you inspected the tailored CV, cover letter and every employer answer for this specific vacancy? Reply YES only when you have checked them, or NO if you need more time.',
+      text: 'I have prepared an application pack for this vacancy. May I send the private draft to you on WhatsApp so you can review it? Reply YES to receive it or NO to wait. This does not approve the CV or application, and nothing is sent to the employer.',
       answerContract: { type: 'choice', values: ['yes', 'no'] }
     }
   };
