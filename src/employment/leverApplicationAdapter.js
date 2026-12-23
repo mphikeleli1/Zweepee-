@@ -114,13 +114,15 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
     const end = Math.min(binary.length, offset + 0x8000);
     for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
   }
-  if (!/^[a-f0-9]{64}$/.test(document.sha256 || '')) {
-    return { success: false, status: 'CANDIDATE_DOCUMENT_HASH_REQUIRED' };
-  }
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const actualSha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  if (actualSha256 !== document.sha256) {
-    return { success: false, status: 'CANDIDATE_DOCUMENT_HASH_MISMATCH' };
+  if (String(document.classification || '').toUpperCase() === 'CV') {
+    if (!/^[a-f0-9]{64}$/.test(document.sha256 || '')) {
+      return { success: false, status: 'CANDIDATE_DOCUMENT_HASH_REQUIRED' };
+    }
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const actualSha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    if (actualSha256 !== document.sha256) {
+      return { success: false, status: 'CANDIDATE_DOCUMENT_HASH_MISMATCH' };
+    }
   }
   const fileName = clean(document.fileName) || 'candidate-document.pdf';
   const contentType = clean(document.contentType) || 'application/pdf';
