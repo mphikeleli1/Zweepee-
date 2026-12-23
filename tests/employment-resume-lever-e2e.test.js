@@ -78,6 +78,7 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
         applicationCvDocuments: {
           'MR-E2E-123': {
             objectKey: saved.key,
+            sha256: '0935a279daee3e446585435524ece4b2636da80fa1de3530c044290e1bcd341e',
             fileName: saved.fileName,
             contentType: saved.contentType,
             classification: 'CV',
