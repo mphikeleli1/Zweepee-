@@ -31,8 +31,7 @@ export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurant
       return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
         fulfillmentStarted:false, reason:'UNMATCHED_PAYMENT' };
     }
-    const amountCents = Number(paymentData.amountCents);
-    const providerTransactionId = String(paymentData.transactionId || '');
+    const providerTransactionId = transactionId;
     const sameVerifiedPayment = Number(order.customer_total_cents) === amountCents &&
       order.payment_status === 'PAID' && order.payment_split_state === 'VERIFIED' &&
       ((providerTransactionId && String(order.paystack_transaction_id || '') === providerTransactionId) ||
