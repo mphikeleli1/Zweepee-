@@ -7,9 +7,10 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * Payment evidence is settled before this is called. Import is idempotent,
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
-export function createFoodCoreRuntime(env) {
+export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {}) {
   return createCoreV2Runtime({
     env,
+    assertWriteOwnership,
     merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
   });
 }
