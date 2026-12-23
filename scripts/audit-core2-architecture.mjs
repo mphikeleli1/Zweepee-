@@ -53,6 +53,7 @@ export async function collectCore2ArchitectureAudit() {
   }
   const worker = get('src/worker.js');
 const personalAgent = get('src/agents/personalAgent.js');
+  const continuityPolicy = get('src/core/compatibility/legacyStateContinuityPolicy.js');
   const session = get('src/whatsapp/sessionEngine.js');
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
@@ -194,6 +195,9 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreEmploymentAdapter.includes('CANDIDATE_CV_DELIVERY_UNAVAILABLE'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
+    pendingEmploymentReviewStateRequiresDomainReview:
+      continuityPolicy.includes("pendingLeverQuestions: 'manual_review'") &&
+      continuityPolicy.includes("cvAwaiting: 'manual_review'"),
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
       worker.includes("env?.CORE_V2_WHATSAPP_ENABLED === 'true'") &&
       worker.includes("env?.CORE_DB?.prepare"),
