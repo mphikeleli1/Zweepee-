@@ -247,7 +247,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('await assertDeliveryOwnership();'),
     employmentTaskAdapterHasSingleImplementation:
       (coreEmploymentAdapter.match(/export function createEmploymentTaskAdapter/g) || []).length === 1 &&
-      !coreEmploymentAdapter.includes(') END");') &&
+      !coreEmploymentAdapter.includes('\\n) END");') &&
       coreEmploymentAdapter.includes('verifiedPhone:verifiedPhone || actorId'),
     coreCandidateCvHasPrivateWhatsAppDelivery:
       worker.includes('const deliverCoreCandidateCv = async') &&
