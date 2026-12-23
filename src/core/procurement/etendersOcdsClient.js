@@ -11,6 +11,7 @@ const OFFICIAL_TENDERS_URL = 'https://www.etenders.gov.za/';
 const MAX_PAGE_SIZE = 1000;
 const MAX_PAGES = 3;
 const REQUEST_TIMEOUT_MS = 12000;
+const GENERIC_TERMS = new Set(['the', 'and', 'for', 'with', 'from', 'supply', 'delivery', 'goods', 'services', 'service', 'work', 'works', 'business', 'company', 'looking']);
 
 const fail = (code, extra = {}) => ({
   ok: false, code, source: 'NATIONAL_TREASURY_ETENDERS_OCDS', results: [], ...extra
@@ -64,7 +65,7 @@ function termsFor(input) {
   return [input?.workScope, input?.industryCategory]
     .filter((value) => typeof value === 'string')
     .flatMap((value) => value.toLowerCase().split(/[^a-z0-9]+/))
-    .filter((word) => word.length >= 3)
+    .filter((word) => word.length >= 3 && !GENERIC_TERMS.has(word))
     .slice(0, 24);
 }
 
@@ -111,6 +112,7 @@ export function createEtendersOcdsClient({
     const start = dateFrom || new Date(now() - 180 * 86400000).toISOString().slice(0, 10);
     const collected = new Map();
     let fetchedReleaseCount = 0;
+    let pagesScanned = 0;
     let publishedAt = null;
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const result = await fetchPage(page, MAX_PAGE_SIZE, start, end);
@@ -118,6 +120,7 @@ export function createEtendersOcdsClient({
         if (page === 1) return fail(result.code, { httpStatus: result.httpStatus || null });
         break;
       }
+      pagesScanned += 1;
       publishedAt = result.body.publishedDate || publishedAt;
       const releases = result.body.releases;
       fetchedReleaseCount += releases.length;
@@ -156,6 +159,8 @@ export function createEtendersOcdsClient({
       checkedAt: new Date(now()).toISOString(),
       dateRange: { from: start, to: end },
       fetchedReleaseCount,
+      pagesScanned,
+      scanCoverage: 'BOUNDED_FIRST_PAGES_ONLY',
       resultCount: results.length,
       results,
       coverageWarning: 'This feed contains only procurement data shared with National Treasury. It is not a complete list of every South African public tender. Verify every notice, amendment, eligibility requirement and closing date on the official portal before acting.',
