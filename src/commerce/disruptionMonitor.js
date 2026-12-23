@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 
 /**
@@ -7,6 +8,9 @@ export class FlightDisruptionMonitor {
   constructor(flightIssuer, aeronologyAdapter) {
     this.flightIssuer = flightIssuer;
     this.aeronology = aeronologyAdapter || new AeronologyAdapter();
+    if (!hasProviderAdapterContract(this.aeronology, ['getFlightStatus'], { identityField: 'provider' })) {
+      throw new TypeError('Flight-status provider must satisfy the shared Core adapter contract');
+    }
   }
 
   async checkFlightDisruption(pnr) {
