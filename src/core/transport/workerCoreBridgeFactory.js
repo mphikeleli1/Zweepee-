@@ -23,6 +23,7 @@ import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerc
 import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
 import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
 import { getSaPublicServiceExecutionPolicy, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
+import { SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER } from '../../commerce/submissionPartnerAdapter.js';
 
 const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
   result?.status === 'closing' || result?.status === 'closed' ||
@@ -862,7 +863,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         const directConnectorReady = typeof directProvider === 'string' &&
           executionService?.registry?.has?.(directProvider, 'applications') === true;
         const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
-          executionService?.registry?.has?.('sa-government-submissions', 'applications') === true;
+          executionService?.registry?.has?.(SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER, 'applications') === true;
         // When no authorised direct filing connector exists, prefer a verified
         // applicant-operated official portal route before considering a partner.
         // This is navigation only: the applicant authenticates, completes,
@@ -1012,7 +1013,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         // A partner is last resort: only consider it when no direct connector
         // and no verified applicant-operated official portal route is available.
         const filingProvider = directConnectorReady ? directProvider
-          : partnerConnectorReady ? 'sa-government-submissions' : null;
+          : partnerConnectorReady ? SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER : null;
         if (!filingProvider) {
           return { ...result, governmentSubmission: {
             ok: false, code: 'GOVERNMENT_FILING_INTEGRATION_NOT_CONFIGURED',
