@@ -75,6 +75,12 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
         return {results:[]};
       },
       async run(){
+        if(sql.includes("SET status='SUBMISSION_UNCERTAIN'")) {
+          const [at,applicationId,oldUpdatedAt]=values;
+          const ok=applicationId===row.application_id&&row.status==='SUBMITTING'&&row.updated_at===oldUpdatedAt;
+          if(ok){row.status='SUBMISSION_UNCERTAIN';row.updated_at=at;}
+          return {meta:{changes:ok?1:0}};
+        }
         if(sql.includes("SET status='SUBMITTING'")) {
           const [at,applicationId,validAt,freshAt]=values;
           const sourceFresh=!['Lever public job board — ','Greenhouse public job board — ']
@@ -104,6 +110,12 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
           return {meta:{changes:ok?1:0}};
         }
         if(sql.includes('INSERT INTO employment_application_events')) {
+          if(sql.includes('SELECT') && values.length===5) {
+            const [eventId,detail,at,applicationId,updatedAt]=values;
+            const ok=applicationId===row.application_id&&row.status==='SUBMISSION_UNCERTAIN'&&row.updated_at===updatedAt;
+            if(ok)events.push({event_id:eventId,event_type:'SUBMISSION_UNCERTAIN',event_detail:detail,occurred_at:at});
+            return {meta:{changes:ok?1:0}};
+          }
           if(sql.includes('SELECT')) {
             const [eventId,eventType,detail,evidence,at,applicationId,nextStatus,updatedAt]=values;
             const ok=applicationId===row.application_id&&row.status===nextStatus&&row.updated_at===updatedAt;
@@ -115,6 +127,13 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
           return {meta:{changes:1}};
         }
         if(sql.includes('INSERT INTO employment_candidate_notifications')) {
+          if(values.length===6) {
+            const [notificationId,message,createdAt,updatedAt,applicationId,statusUpdatedAt]=values;
+            const ok=applicationId===row.application_id&&row.status==='SUBMISSION_UNCERTAIN'&&row.updated_at===statusUpdatedAt&&
+              candidate.application_mandate===1&&!candidate.consent_revoked_at;
+            if(ok)notifications.push({notificationId,type:'APPLICATION_SUBMISSION_UNCERTAIN',message,createdAt,updatedAt});
+            return {meta:{changes:ok?1:0}};
+          }
           const [notificationId,type,message,createdAt,updatedAt,applicationId,status]=values;
           const ok=applicationId===row.application_id&&row.status===status&&
             candidate.application_mandate===1&&!candidate.consent_revoked_at;
