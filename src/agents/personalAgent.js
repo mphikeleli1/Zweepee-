@@ -64,7 +64,7 @@ export class UserPassportDO {
         return new Response('Valid sender lock proof required', { status: 400 });
       }
       const action = url.pathname.slice('/employment-owner/'.length);
-      if (!['status', 'reserve', 'commit', 'abort'].includes(action)) return new Response('Not Found', { status: 404 });
+      if (!['status', 'reserve', 'commit', 'abort', 'activate-core'].includes(action)) return new Response('Not Found', { status: 404 });
       if (action !== 'status' && (!actorId || actorId.length > 160 ||
           !/^[a-f0-9]{64}$/i.test(sourceHash) || !/^[0-9a-f-]{36}$/i.test(reservationId))) {
         return new Response('Invalid employment ownership proof', { status: 400 });
@@ -78,6 +78,21 @@ export class UserPassportDO {
           const key = 'employment-onboarding-owner';
           const current = await txn.get(key) || { owner: 'LEGACY', version: 0 };
           if (action === 'status') return { ok: true, ...current };
+          if (action === 'activate-core') {
+            if (current.owner === 'CORE' && current.actorId === actorId &&
+                current.sourceHash === sourceHash && current.reservationId === reservationId &&
+                current.activation === 'CLEAN_EMPLOYMENT_STATE') {
+              return { ok:true, ...current, replay:true };
+            }
+            if (current.owner !== 'LEGACY') return { error:'EMPLOYMENT_OWNER_NOT_LEGACY' };
+            const activated = {
+              owner:'CORE', actorId, sourceHash, reservationId,
+              activation:'CLEAN_EMPLOYMENT_STATE',
+              version:Number(current.version || 0) + 1, activatedAt:Date.now()
+            };
+            await txn.put(key, activated);
+            return { ok:true, ...activated };
+          }
           if (action === 'reserve') {
             if (current.owner === 'CORE') return { error: 'EMPLOYMENT_ALREADY_CORE_OWNED' };
             if (current.owner === 'TRANSFER_PENDING') {
