@@ -8,6 +8,7 @@
 import { createJourney, getJourney, advanceJourney, resumeJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { TENDER_INTENT_STEPS, isTenderIntent } from '../procurement/tenderOperations.js';
+import { rankTenderMatches } from '../procurement/tenderMatching.js';
 
 const ADAPTER = 'core.public-tenders.v1';
 const MAX_ANSWER = 1800;
@@ -85,6 +86,16 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
             operatingLocation: answers.operating_location,
             limit: 20
           });
+          if (sourceSearch?.ok === true && Array.isArray(sourceSearch.results)) {
+            sourceSearch = {
+              ...sourceSearch,
+              results: rankTenderMatches(sourceSearch.results, {
+                workScope: answers.work_scope,
+                industryCategory: answers.industry_category,
+                operatingLocation: answers.operating_location
+              })
+            };
+          }
         } catch (_) {
           sourceSearch = null;
         }
