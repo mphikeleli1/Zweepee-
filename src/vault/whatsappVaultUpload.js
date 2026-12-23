@@ -1,4 +1,5 @@
 import { createGreenApiMediaReferenceRegistry } from '../whatsapp/greenApiMediaReferenceRegistry.js';
+import { createMetaMediaResolver } from '../whatsapp/metaMediaResolver.js';
 
 const FORMATS = Object.freeze({
   pdf: { contentType: 'application/pdf', category: 'OTHER', kind: 'DOCUMENT' },
@@ -15,7 +16,7 @@ const FORMATS = Object.freeze({
  * the Vault still validates the actual file signature before encryption.
  */
 export async function saveWhatsAppDocumentToVault({
-  vaultStore, actorId, media, eventId = null, fetchImpl = globalThis.fetch
+  vaultStore, actorId, media, eventId = null, provider = 'GREEN_API', metaAccessToken = null, metaGraphApiVersion = null, fetchImpl = globalThis.fetch
 } = {}) {
   if (!vaultStore || typeof vaultStore.put !== 'function') return { ok: false, code: 'VAULT_STORE_NOT_CONFIGURED' };
   if (typeof actorId !== 'string' || !actorId.trim() || actorId.length > 160) {
@@ -33,22 +34,27 @@ export async function saveWhatsAppDocumentToVault({
   }
   const stableEventId = typeof eventId === 'string' && eventId.trim()
     ? eventId.trim().slice(0, 256) : 'vault-upload-' + crypto.randomUUID();
-  const resolver = createGreenApiMediaReferenceRegistry({ fetchImpl });
-  const mediaRef = resolver.register({
-    provider: 'GREEN_API', eventId: stableEventId,
-    url: media?.url, fileName
-  });
-  if (!mediaRef) return { ok: false, code: 'VAULT_MEDIA_URL_UNTRUSTED' };
-  const downloaded = await resolver.resolve({
-    provider: 'GREEN_API', eventId: stableEventId, mediaRef,
-    expectedType: format.kind
-  });
+  let resolver;
+  let mediaRef;
+  let downloaded;
+  if (provider === 'META_WEBHOOK') {
+    if (typeof metaAccessToken !== 'string' || typeof metaGraphApiVersion !== 'string') return { ok: false, code: 'VAULT_META_MEDIA_NOT_CONFIGURED' };
+    resolver = createMetaMediaResolver({ accessToken: metaAccessToken, graphApiVersion: metaGraphApiVersion, fetchImpl });
+    mediaRef = resolver.register({ provider, eventId: stableEventId, mediaId: media?.mediaId, fileName });
+    if (!mediaRef) return { ok: false, code: 'VAULT_MEDIA_REFERENCE_INVALID' };
+    downloaded = await resolver.resolve({ provider, eventId: stableEventId, mediaRef, expectedType: format.kind });
+  } else if (provider === 'GREEN_API') {
+    resolver = createGreenApiMediaReferenceRegistry({ fetchImpl });
+    mediaRef = resolver.register({ provider, eventId: stableEventId, url: media?.url, fileName });
+    if (!mediaRef) return { ok: false, code: 'VAULT_MEDIA_URL_UNTRUSTED' };
+    downloaded = await resolver.resolve({ provider, eventId: stableEventId, mediaRef, expectedType: format.kind });
+  } else return { ok: false, code: 'VAULT_MEDIA_PROVIDER_UNSUPPORTED' };
   resolver.clear();
   if (!downloaded?.ok) return {
     ok: false,
-    code: downloaded?.code === 'GREEN_API_MEDIA_SIZE_OR_READ_INVALID'
+    code: ['GREEN_API_MEDIA_SIZE_OR_READ_INVALID','META_MEDIA_SIZE_OR_READ_INVALID'].includes(downloaded?.code)
       ? 'VAULT_DOCUMENT_DOWNLOAD_INVALID'
-      : downloaded?.code === 'GREEN_API_MEDIA_DOWNLOAD_FAILED'
+      : ['GREEN_API_MEDIA_DOWNLOAD_FAILED','META_MEDIA_DOWNLOAD_FAILED','META_MEDIA_METADATA_UNAVAILABLE'].includes(downloaded?.code)
         ? 'VAULT_MEDIA_DOWNLOAD_FAILED' : 'VAULT_MEDIA_DOWNLOAD_INVALID'
   };
   if (downloaded.mimeType !== format.contentType) {
