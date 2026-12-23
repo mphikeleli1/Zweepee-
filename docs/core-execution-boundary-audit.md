@@ -269,3 +269,11 @@ Remaining cutover gates:
 - The WhatsApp application-approval step also refuses to proceed unless the exact CV file hash was saved with the candidate's application-specific CV approval. Older records without that digest must be refreshed and reviewed again; they are not silently grandfathered into submission.
 - This is separate from standalone candidate CV approval. Approving a general CV draft does not grant permission to share it with an employer, approve an application, or submit an application. The per-application CV review and separate application approval remain mandatory.
 - Regression fixtures were updated and a missing-hash approval test was added. Tests and the architecture audit have not been run; this remains source-level work only.
+
+
+### Core application-pack CV approval is now a separate step
+- The Core application-pack journey now delivers the vacancy-specific pack, then asks the candidate to explicitly approve the exact tailored CV using the matching application reference. A generic YES or PACK REVIEWED response cannot satisfy this CV approval stage.
+- CV approval is persisted against the existing D1 application-pack snapshot using its current SHA-256 compare-and-set. It binds the generated CV artifact's object key and PDF hash to that one application reference. The pack cannot advance to general pack review until this evidence is present and valid.
+- The subsequent PACK REVIEWED step confirms the cover letter and employer answers; the final APPROVE MR-… step remains a separate authorisation for the application itself. Core reconstructs the submission snapshot from the reviewed, integrity-checked D1 record and passes the exact approved CV object key/hash into the existing application approval gate.
+- The application approval boundary rechecks the stored pack hash, review timestamp, CV approval, artifact hash and application reference. The Lever submission adapter independently hashes the retrieved PDF bytes immediately before upload. Standalone CV approval remains unrelated to employer sharing or application submission.
+- Core journey tests were updated for the additional CV approval stage, early pack-review rejection and exact approved CV binding. The tests and static audit have not been run; source changes are not runtime-verified.
