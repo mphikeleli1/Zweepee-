@@ -2588,6 +2588,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   }
                 });
                 if (activated?.ok) {
+                  // Once the Durable Object has accepted CORE ownership, never
+                  // continue through the legacy writer if status confirmation
+                  // itself becomes unavailable.
+                  employmentOwnerState = { owner:'UNAVAILABLE' };
                   const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
                     method:'POST',headers:{'Content-Type':'application/json'},
                     body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
