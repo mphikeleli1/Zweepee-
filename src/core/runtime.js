@@ -34,6 +34,7 @@ import { createLegalNavigationTaskAdapter, resolveLegalNavigationAnswerSchema } 
 import { createTravelPreparationTaskAdapter, resolveTravelPreparationAnswerSchema } from './adapters/travelPreparationTaskAdapter.js';
 import { createHealthNavigationTaskAdapter, resolveHealthNavigationAnswerSchema } from './adapters/healthNavigationTaskAdapter.js';
 import { createInsuranceNavigationTaskAdapter, resolveInsuranceNavigationAnswerSchema } from './adapters/insuranceNavigationTaskAdapter.js';
+import { createMarketplacePreparationTaskAdapter, resolveMarketplacePreparationAnswerSchema } from './adapters/marketplacePreparationTaskAdapter.js';
 import { resolveEmploymentOnboardingAnswerSchema } from './adapters/employmentOnboardingJourney.js';
 import { resolveApplicationPackAnswerSchema } from './adapters/applicationPackJourney.js';
 import { createLegacyStateReader } from './compatibility/legacyStateReader.js';
@@ -234,6 +235,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
+  const marketplacePreparation = createMarketplacePreparationTaskAdapter({ taskStore, journeyStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
   const healthNavigation = createHealthNavigationTaskAdapter({ taskStore, journeyStore });
@@ -505,6 +507,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
     'commerce.trades': trades,
+    'commerce.marketplace': marketplacePreparation,
     'services.sa_administration': saServicePreparation,
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
@@ -519,6 +522,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
     'commerce.trades': trades,
+    'commerce.marketplace': marketplacePreparation,
     'services.sa_administration': saServicePreparation,
     'services.legal_navigation': legalNavigation,
     'travel.booking': travelPreparation,
@@ -1581,7 +1585,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         adapterContext: tradesNotificationHandler ? { queueTradesNotification: tradesNotificationHandler } : {},
         resolveProfessionalWorkContext: resolveProfessionalContextForActor,
         resolveProfessionalToolContext: ({ actorId }) => professionalToolRegistry.list({ actorId }),
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveMarketplacePreparationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
