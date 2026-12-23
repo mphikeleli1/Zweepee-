@@ -316,3 +316,11 @@ Remaining cutover gates:
 - Updated the application-pack test fixture to exercise Core's direct atomic approval/audit batch rather than a stubbed legacy engine. Moved dispatcher-specific tests out of the legacy engine suite and added focused Core submission-state-machine tests for verified receipts, provider uncertainty/no retry, late confirmation, stale recovery, invalid/missing snapshots, consent revocation, vacancy invalidation, external portal handoff, required candidate answers and concurrent claim exclusion. Added architecture-audit assertions for the Core boundary and retirement of the legacy dispatcher.
 - **Validation is outstanding:** no tests or architecture audit have been run. The container could not reach GitHub to obtain a local checkout, and GitHub Actions quota remains unavailable. No successful test/build is claimed.
 - No production database migration, merge or deployment was performed. The work remains on this isolated branch pending validation and review.
+
+
+### Remaining employment lifecycle boundaries after submission cutover
+
+- Candidate vacancy matching remains a preparation-only compatibility task in `EmploymentJourneyEngine`. It is isolated from provider submission, guarded by its own scheduler lease, and can create only `AWAITING_APPROVAL` rows. It must move to Core before the legacy employment domain engine can be retired completely.
+- Candidate completion of provider-required Lever questions, resumption of an `AWAITING_CANDIDATE_ANSWERS` application, and candidate-reported external-portal submission still use legacy employment-domain methods. The Core submission coordinator now persists the required question state and owns provider outcomes, but those candidate-response transitions remain a follow-on migration boundary.
+- These remaining methods do not restore a second provider dispatcher: `EmploymentJourneyEngine` no longer has `dispatchQueuedWork()`, `reconcileStaleSubmissions()`, a provider-adapter field, or provider-submission outcome reflection. The Worker scheduled provider submission task is exclusively Core-routed.
+- Full retirement of `EmploymentJourneyEngine` is not claimed. Tests/build/audit remain unrun; no merge or deployment has occurred.
