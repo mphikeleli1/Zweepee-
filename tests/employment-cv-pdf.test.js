@@ -42,13 +42,13 @@ test('CV renderer rejects empty content', () => {
 });
 
 test('rejecting a replacement upload leaves the existing CV state intact', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   let saved = null;
   const kv = {
     get: async () => saved,
     put: async (_key, value) => { saved = value; }
   };
-  const engine = new JobSeekerOnboardingEngine(kv);
+  const engine = new CoreJobSeekerOnboardingCoordinator(kv);
   await engine.saveOnboardingState('27820000000', {
     step: 'AWAITING_CV_CONFIRMATION',
     data: {
@@ -252,7 +252,7 @@ test('CV profile includes captured answers from an unfinished interview without 
 
 
 test('employment interview selects distinct professional paths across HR, procurement, academia, marketing and finance', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const profiles = [
     ['HR Manager', /workforce size|employee groups/i],
     ['Procurement Specialist', /categories, materials, services/i],
@@ -348,8 +348,8 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
 });
 
 test('adaptive role-specific work-history interviews ask relevant questions and save evidence', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
 
   const profiles = [
     { id: '27820000055', role: 'Store Supervisor', intent: 'Retail FMCG wholesale',
@@ -423,8 +423,8 @@ test('adaptive role-specific work-history interviews ask relevant questions and 
 });
 
 test('adaptive interview preserves negative answers, allows DONE, and resumes persisted questions', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   await engine.saveOnboardingState('27820000060', {
     step: 'WORK_HISTORY_INTERVIEW',
     data: { targetRole: 'Mechanical Engineer', workHistoryInterview: { index: 0, answers: {} } }
@@ -542,8 +542,8 @@ test('CV builder includes role-specific engineering and architecture evidence', 
 });
 
 test('education update saves institution and completion year as supplied without inferring NQF', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   await engine.saveOnboardingState('27820000056', {
     step: 'EDUCATION_UPDATE',
     data: { targetRole: 'Store Supervisor', experienceAndSkills: 'Retail management' }
@@ -557,7 +557,7 @@ test('education update saves institution and completion year as supplied without
 
 
 test('employment interview covers fitness, property, sport, technology and a broad range of additional professions', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const profiles = [
     ['Personal Trainer', /fitness role/i],
     ['Property Portfolio Manager', /property did you manage/i],
@@ -583,7 +583,7 @@ test('employment interview covers fitness, property, sport, technology and a bro
 
 
 test('open occupational interview supports hybrid roles and formal, informal and self-employed work', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const hybrid = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 0, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(hybrid), /IT specialism/i);
   const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 1, answers: {} } } };
@@ -595,8 +595,8 @@ test('open occupational interview supports hybrid roles and formal, informal and
 });
 
 test('adaptive interview guides vague unfamiliar-role answers with a simpler question', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000061';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -621,8 +621,8 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
 
 
 test('work-history interview lets candidates switch between guided prompts and their own words', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
 
   const guidedId = '27820000071';
   await engine.saveOnboardingState(guidedId, {
@@ -661,8 +661,8 @@ test('work-history interview lets candidates switch between guided prompts and t
 
 
 test('broad responsibility answers are broken into separate stock, HR and sales questions', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000073';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -686,8 +686,8 @@ test('broad responsibility answers are broken into separate stock, HR and sales 
 
 
 test('work-history questions stay short and options requests do not advance', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000081';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -707,7 +707,7 @@ test('work-history questions stay short and options requests do not advance', as
 });
 
 test('store manager answers mentioning HR duties do not select the HR specialist interview bank', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const state = {
     data: {
       targetRole: 'Store Manager',
@@ -719,8 +719,8 @@ test('store manager answers mentioning HR duties do not select the HR specialist
 });
 
 test('a detailed team answer is not followed by a duplicate guided yes/no question', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000082';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -738,8 +738,8 @@ test('a detailed team answer is not followed by a duplicate guided yes/no questi
 
 
 test('legacy Store Manager interview sessions drop specialist HR questions without losing earlier answers', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000091';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -765,8 +765,8 @@ test('legacy Store Manager interview sessions drop specialist HR questions witho
 });
 
 test('store manager broad answers do not reopen already-covered stock, staff and sales topics', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000092';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -791,7 +791,7 @@ test('store manager broad answers do not reopen already-covered stock, staff and
 
 
 test('Store Manager interview options stay practical and role-specific', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const department = getWorkHistoryInterviewQuestion({ data: {
     targetRole: 'Store Manager',
     workHistoryInterview: { index: 0, answers: {}, questions: [
@@ -810,7 +810,7 @@ test('Store Manager interview options stay practical and role-specific', async (
 });
 
 test('Store Manager role selection ignores incidental HR wording in intent and experience', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const outputs = [];
   for (let index = 0; index < 30; index += 1) {
     outputs.push(getWorkHistoryInterviewQuestion({ data: {
@@ -824,8 +824,8 @@ test('Store Manager role selection ignores incidental HR wording in intent and e
 });
 
 test('a legacy Store Manager session discards a stale HR specialist question before recording the next answer', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000093';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -980,8 +980,8 @@ test('CV quality audit gives targeted confirmation checks for claims needing evi
 
 
 test('onboarding stores candidate-declared education and availability without claiming external verification', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   await engine.saveOnboardingState('27820000101', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000101', 'University of Johannesburg');
   let state = await engine.getOnboardingState('27820000101');
@@ -1016,7 +1016,7 @@ test('onboarding stores candidate-declared education and availability without cl
 
 
 test('sales interview asks each stage separately instead of bundling the sales cycle', async () => {
-  const { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const state = { data: { targetRole: 'Sales Representative' } };
   const questions = getWorkHistoryQuestions(state);
   const fields = questions.map(item => item.field);
@@ -1034,7 +1034,7 @@ test('sales interview asks each stage separately instead of bundling the sales c
 });
 
 test('work-history questions offer numbered choices while keeping free-text answers available', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const state = { data: { workHistoryInterview: {
     index: 0,
     answers: {},
@@ -1044,7 +1044,7 @@ test('work-history questions offer numbered choices while keeping free-text answ
   assert.match(prompt, /1\. ordering/i);
   assert.match(prompt, /3\. stock counts/i);
   assert.match(prompt, /type your own answer/i);
-  const engine = new JobSeekerOnboardingEngine(null);
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000159';
   await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
@@ -1058,7 +1058,7 @@ test('work-history questions offer numbered choices while keeping free-text answ
 });
 
 test('compound work-history questions are not misleadingly presented as yes-no', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
     index: 0, answers: {}, questions: [{ field: 'supplierManagement', prompt: 'Did you negotiate supplier prices, check invoices, and follow up deliveries? What could you approve?' }]
   } } });
@@ -1067,7 +1067,7 @@ test('compound work-history questions are not misleadingly presented as yes-no',
 });
 
 test('sales interview separates product, customer, proposal and results details', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const questions = getWorkHistoryQuestions({ data: { targetRole: 'Sales Manager' } });
   const fields = questions.map(item => item.field);
   for (const field of ['salesProducts', 'salesCustomers', 'salesProposals', 'salesResults', 'salesResultsPeriod']) {
@@ -1082,7 +1082,7 @@ test('sales interview separates product, customer, proposal and results details'
 });
 
 test('sales prospecting questions offer relevant options without restricting free text', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
     index: 0, answers: {}, questions: [{ field: 'salesProspecting', prompt: 'How did you identify and approach prospective customers?' }]
   } } });
@@ -1092,7 +1092,7 @@ test('sales prospecting questions offer relevant options without restricting fre
 });
 
 test('genuinely closed work-history questions show yes-no choices', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
     index: 0, answers: {}, questions: [{ field: 'pdp', prompt: 'Do you currently hold a valid PDP?' }]
   } } });
@@ -1103,7 +1103,7 @@ test('genuinely closed work-history questions show yes-no choices', async () => 
 });
 
 test('profession-specific interviews retain relevant questions beyond the old nine-question cap', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const retail = getWorkHistoryQuestions({ data: { targetRole: 'Retail Store Manager' } });
   const fields = retail.map(item => item.field);
   assert.ok(retail.length > 10, 'retail bank must not be silently truncated');
@@ -1114,8 +1114,8 @@ test('profession-specific interviews retain relevant questions beyond the old ni
 });
 
 test('a saved interview longer than twelve questions is not treated as corrupt by length alone', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000158';
   const questions = Array.from({ length: 57 }, (_, index) => ({
     field: `validQuestion${index}`,
@@ -1137,8 +1137,8 @@ test('a saved interview longer than twelve questions is not treated as corrupt b
 });
 
 test('legacy 57-question sales interview is reduced to pending role-specific questions', async () => {
-  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator, getWorkHistoryInterviewQuestion } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000157';
   const questions = Array.from({ length: 57 }, (_, index) => ({
     field: index === 50 ? 'salesCycle' : `legacyQuestion${index}`,
@@ -1168,7 +1168,7 @@ test('legacy 57-question sales interview is reduced to pending role-specific que
 
 
 test('legal assistant, lecturer and laboratory interviews use distinct focused questions', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     {
       role: 'Legal Assistant',
@@ -1193,7 +1193,7 @@ test('legal assistant, lecturer and laboratory interviews use distinct focused q
 
 
 test('healthcare, accounting, IT and project-management interviews separate distinct evidence', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Registered Nurse', required: ['healthcareSetting', 'healthcareDiscipline', 'patientGroup', 'clinicalScope', 'clinicalCaseload', 'clinicalResponsibilities', 'clinicalStandards', 'infectionControl', 'patientSafety', 'clinicalAuthority', 'clinicalSupervision'] },
     { role: 'Accountant', required: ['accountingScope', 'accountingEntities', 'accountingVolume', 'accountingProcesses', 'accountingClose', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingAudit', 'accountingControls', 'accountingAuthority', 'accountingSignoff'] },
@@ -1210,7 +1210,7 @@ test('healthcare, accounting, IT and project-management interviews separate dist
 
 
 test('engineering, architecture, procurement, marketing, education, trades, logistics and social-care interviews retain focused specialist evidence', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Civil Engineer', required: ['engineeringDiscipline', 'engineeringSpecialisation', 'projectPurpose', 'projectRole', 'technicalDesign', 'engineeringStandards', 'technicalAuthority', 'technicalSignoff', 'engineeringRegistration'] },
     { role: 'Architectural Technologist', required: ['architectureTitle', 'architectureStatus', 'projectTypes', 'designStages', 'designDocuments', 'buildingCodes', 'planningApprovals', 'contractAdministration', 'sacapStatus'] },
@@ -1231,7 +1231,7 @@ test('engineering, architecture, procurement, marketing, education, trades, logi
 
 
 test('retail, HR, finance, hospitality, fitness, property, sports and technology interviews use focused questions', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Retail Store Manager', required: ['departmentAndProducts', 'customerSegments', 'teamAndLeadership', 'directReports', 'salesTargets', 'targetPeriod', 'commercialTurnover', 'grossMargin', 'stockManagement', 'supplierManagement', 'financialControls', 'accountManagement', 'decisionAuthority'] },
     { role: 'HR Manager', required: ['hrWorkforceScope', 'hrSites', 'hrRecruitment', 'hrRecruitmentVolume', 'hrEmployeeRelations', 'hrCaseAuthority', 'hrLabourLaw', 'hrSystems', 'hrAdvisory', 'hrApproval'] },
@@ -1252,7 +1252,7 @@ test('retail, HR, finance, hospitality, fitness, property, sports and technology
 
 
 test('real-estate, construction, manufacturing, security, administration, creative, agriculture, banking and energy interviews retain distinct evidence', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Estate Agent', required: ['realEstateMarket', 'realEstatePropertyTypes', 'realEstateLeadGeneration', 'realEstateQualification', 'realEstateViewings', 'realEstateTransactions', 'realEstateCompliance', 'realEstateCredentials'] },
     { role: 'Construction Site Manager', required: ['constructionSector', 'constructionProjectTypes', 'constructionScope', 'constructionRole', 'constructionPlanning', 'constructionSubcontractors', 'constructionCertificates', 'constructionSafety', 'constructionAuthority'] },
@@ -1274,7 +1274,7 @@ test('real-estate, construction, manufacturing, security, administration, creati
 
 
 test('general fallback interview asks focused questions and preserves unique fields', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const questions = getWorkHistoryQuestions({ data: { targetRole: 'Operations Assistant' } });
   const fields = questions.map(item => item.field);
   for (const field of ['employerAndTitle', 'dates', 'workEnvironment', 'department', 'coreResponsibilities', 'personalTasks', 'toolsAndSystems', 'independentWork', 'decisionAuthority', 'approvalLimits', 'achievements', 'achievementEvidence']) {
@@ -1286,7 +1286,7 @@ test('general fallback interview asks focused questions and preserves unique fie
 
 
 test('travel and tourism has a dedicated interview path separate from hospitality', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const travel = getWorkHistoryQuestions({ data: { targetRole: 'Travel Consultant' } });
   const travelFields = travel.map(item => item.field);
   for (const field of ['travelTourismSetting', 'travelTourismRole', 'travelTourismServices', 'travelTourismSystems', 'travelTourismItineraries', 'travelTourismTicketing', 'travelTourismDisruptions', 'travelTourismSales', 'travelTourismOutcomes']) {
@@ -1304,7 +1304,7 @@ test('travel and tourism has a dedicated interview path separate from hospitalit
 
 
 test('marine, aviation and economics roles use dedicated specialist interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Marine Operations Officer', required: ['marineSector', 'marineRole', 'marineVessel', 'marineOperations', 'marineSafety', 'marineCompliance', 'marineCredentials', 'marineAuthority'] },
     { role: 'Commercial Pilot', required: ['aviationSector', 'aviationRole', 'aviationAircraft', 'aviationOperations', 'aviationSafety', 'aviationCompliance', 'aviationCredentials', 'aviationAuthority'] },
@@ -1318,7 +1318,7 @@ test('marine, aviation and economics roles use dedicated specialist interview pa
 });
 
 test('marine and aviation technical roles can retain their engineering specialist path', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const marineEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Marine Engineer' } }).map(item => item.field);
   assert.ok(marineEngineer.includes('marineSector'));
   assert.ok(marineEngineer.includes('engineeringDiscipline'));
@@ -1328,7 +1328,7 @@ test('marine and aviation technical roles can retain their engineering specialis
 });
 
 test('science and accounting retain their existing dedicated interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const science = getWorkHistoryQuestions({ data: { targetRole: 'Research Scientist' } }).map(item => item.field);
   for (const field of ['scienceDiscipline', 'scienceMethods', 'scienceEquipment', 'scienceDataAnalysis', 'scienceCredentials']) assert.ok(science.includes(field));
   const accounting = getWorkHistoryQuestions({ data: { targetRole: 'Accountant' } }).map(item => item.field);
@@ -1337,7 +1337,7 @@ test('science and accounting retain their existing dedicated interview paths', a
 
 
 test('safety, mining, infrastructure, NGO, domestic work, government and general-worker roles have dedicated interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Occupational Health and Safety Officer', required: ['safetySector', 'safetyRole', 'safetyRiskAssessments', 'safetyInspections', 'safetyIncidents', 'safetyLegal', 'safetyAudits', 'safetyCredentials', 'safetyAuthority'] },
     { role: 'Underground Miner', required: ['miningOperation', 'miningCommodity', 'miningRole', 'miningEquipment', 'miningMethods', 'miningSafety', 'miningCompliance', 'miningCredentials'] },
@@ -1356,7 +1356,7 @@ test('safety, mining, infrastructure, NGO, domestic work, government and general
 });
 
 test('sector and profession paths combine for hybrid public-sector, NGO and infrastructure roles', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const publicAccountant = getWorkHistoryQuestions({ data: { targetRole: 'Municipal Accountant' } }).map(item => item.field);
   assert.ok(publicAccountant.includes('governmentSphere'));
   assert.ok(publicAccountant.includes('accountingProcesses'));
@@ -1372,7 +1372,7 @@ test('sector and profession paths combine for hybrid public-sector, NGO and infr
 
 
 test('leisure, outdoor, lifestyle, care, entertainment and educational roles use dedicated interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Leisure Centre Manager', required: ['leisureSetting', 'leisureRole', 'leisureActivities', 'leisureSafety', 'leisureFacilities', 'leisureResults'] },
     { role: 'Adventure Guide', required: ['outdoorEnvironment', 'outdoorRole', 'outdoorPlanning', 'outdoorRisk', 'outdoorEmergencies', 'outdoorCredentials'] },
@@ -1390,7 +1390,7 @@ test('leisure, outdoor, lifestyle, care, entertainment and educational roles use
 });
 
 test('leisure, outdoor and entertainment roles remain separate from unrelated hospitality paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const leisure = getWorkHistoryQuestions({ data: { targetRole: 'Recreation Centre Supervisor' } }).map(item => item.field);
   assert.ok(leisure.includes('leisureSetting'));
   const outdoor = getWorkHistoryQuestions({ data: { targetRole: 'Wilderness Guide' } }).map(item => item.field);
@@ -1401,7 +1401,7 @@ test('leisure, outdoor and entertainment roles remain separate from unrelated ho
 
 
 test('fashion, beauty, personal care, automotive, animal, home and garden roles use dedicated interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Fashion Buyer', required: ['fashionSector', 'fashionRole', 'fashionRange', 'fashionSourcing', 'fashionMerchandising'] },
     { role: 'Beauty Therapist', required: ['beautySetting', 'beautyRole', 'beautyTreatments', 'beautyHygiene', 'beautyContraindications', 'beautyTraining'] },
@@ -1419,7 +1419,7 @@ test('fashion, beauty, personal care, automotive, animal, home and garden roles 
 });
 
 test('automotive, home and garden specialist paths combine with relevant technical trades where appropriate', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const mechanic = getWorkHistoryQuestions({ data: { targetRole: 'Automotive Mechanic' } }).map(item => item.field);
   assert.ok(mechanic.includes('automotiveSector'));
   assert.ok(mechanic.includes('tradeSpecialism'));
@@ -1433,7 +1433,7 @@ test('automotive, home and garden specialist paths combine with relevant technic
 
 
 test('contact-centre and BPO roles use a dedicated customer-operations interview path', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Call Centre Agent', required: ['contactCentreOperation', 'contactCentreCampaign', 'contactCentreChannels', 'contactCentreVolume', 'contactCentreSystems', 'contactCentreResolution', 'contactCentreEscalation', 'contactCentreTargets', 'contactCentreQuality', 'contactCentreCompliance'] },
     { role: 'BPO Quality Analyst', required: ['contactCentreOperation', 'contactCentreSystems', 'contactCentreQuality', 'contactCentrePerformance'] },
@@ -1447,7 +1447,7 @@ test('contact-centre and BPO roles use a dedicated customer-operations interview
 });
 
 test('professional drivers use a dedicated transport and road-safety interview path', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Truck Driver', required: ['driverWorkType', 'driverVehicle', 'driverLicence', 'driverPdp', 'driverRoutes', 'driverDistance', 'driverLoads', 'driverInspections', 'driverSafety', 'driverRecords', 'driverIncidents'] },
     { role: 'Delivery Driver', required: ['driverWorkType', 'driverPlanning', 'driverCustomerHandling', 'driverPerformance'] },
@@ -1462,7 +1462,7 @@ test('professional drivers use a dedicated transport and road-safety interview p
 
 
 test('emergency, telecoms, utilities, religious, corrections, consulting and executive roles use specialist interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Firefighter', required: ['emergencyDiscipline', 'emergencyIncidents', 'emergencyProtocols', 'emergencyEquipment', 'emergencySafety', 'emergencyCredentials'] },
     { role: 'Paramedic', required: ['emergencyIncidents', 'emergencyMedicalScope', 'emergencyProtocols', 'emergencyRecords'] },
@@ -1481,8 +1481,8 @@ test('emergency, telecoms, utilities, religious, corrections, consulting and exe
 });
 
 test('job-seeker onboarding captures employment circumstances, work eligibility and work setting separately', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const id = '27820000181';
 
   await engine.saveOnboardingState(id, { step: 'EMPLOYMENT_CONTEXT', seekerType: 'GENERAL', data: {} });
@@ -1521,7 +1521,7 @@ test('job-seeker onboarding captures employment circumstances, work eligibility 
 
 
 test('commercial cleaning, warehouse operations and facilities management have distinct specialist interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Commercial Cleaning Supervisor', required: ['cleaningSetting', 'cleaningScope', 'cleaningMethods', 'cleaningChemicals', 'cleaningStandards', 'cleaningSchedule', 'cleaningInspections', 'cleaningSupervision', 'cleaningSafety', 'cleaningOutcomes'] },
     { role: 'Warehouse Inventory Controller', required: ['warehouseType', 'warehouseGoods', 'warehouseFlow', 'warehouseVolume', 'warehouseSystems', 'warehouseAccuracy', 'warehouseInventory', 'warehouseDispatch', 'warehouseSafety', 'warehouseAuthority'] },
@@ -1542,7 +1542,7 @@ test('commercial cleaning, warehouse operations and facilities management have d
 
 
 test('waste-management role matching and insurance operations have dedicated evidence-led interview paths', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Waste Management Supervisor', required: ['wasteSetting', 'wasteStreams', 'wasteProcess', 'wasteScale', 'wasteRecords', 'wasteCompliance', 'wasteSafety', 'wasteEnvironmental', 'wasteTeam', 'wasteAuthority', 'wasteOutcomes'] },
     { role: 'Recycling Operator', required: ['wasteSetting', 'wasteStreams', 'wasteEquipment', 'wasteSafety', 'wastePerformance'] },
@@ -1562,7 +1562,7 @@ test('waste-management role matching and insurance operations have dedicated evi
 
 
 test('informal traders, self-employed workers and freelancers receive relevant experience questions', async () => {
-  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const { getWorkHistoryQuestions } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   const cases = [
     { role: 'Retail Assistant', employmentContext: 'informal trader; spaza shop', required: ['informalBusinessType', 'informalProducts', 'informalPurchasing', 'informalStock', 'informalSales', 'informalPayments', 'informalRecords', 'informalResults'] },
     { role: 'Plumber', employmentContext: 'self-employed; own business', required: ['selfEmploymentService', 'selfEmploymentClients', 'selfEmploymentDelivery', 'selfEmploymentFinance', 'selfEmploymentQuality', 'selfEmploymentEvidence', 'tradeSpecialism', 'tradeProjects', 'tradeQuoting'] },
@@ -1578,8 +1578,8 @@ test('informal traders, self-employed workers and freelancers receive relevant e
 // Regression coverage for non-formal South African work histories.
 
 test('first-time job seekers are asked about practical evidence before target roles', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
-  const engine = new JobSeekerOnboardingEngine(null);
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
 
   const noExampleId = '27820000071';
   await engine.saveOnboardingState(noExampleId, {
