@@ -112,7 +112,7 @@ import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}, coreExecutionRuntime = null) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
@@ -123,7 +123,7 @@ export class WhatsAppSessionEngine {
     this.vaultPinGuard = env?.VAULT_DATA_ENCRYPTION_KEY && db?.prepare
       ? createVaultPinGuard({ db, encryptionSecret: env.VAULT_DATA_ENCRYPTION_KEY }) : null;
     this.aiGateEnabled = true;
-    this.universalExecution = createUniversalExecutionRuntime(env);
+    this.universalExecution = coreExecutionRuntime || createUniversalExecutionRuntime(env);
     this.selfAwareness = new AgentSelfAwareness(db);
     this.commerce = new CommerceAggregator(db, { env });
     this.transport = new TransportAggregator({ env });
@@ -139,7 +139,7 @@ export class WhatsAppSessionEngine {
     this.saStack = new SAApiStackManager();
     // Submission lifecycle is owned by Core's single execution service.
     // Missing Core storage/configuration fails closed; no legacy engine fallback exists.
-    this.executionEngine = this.universalExecution.service || {
+    this.coreExecutionService = this.universalExecution.service || {
       prepare: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
       get: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
       executeApproved: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED', executed: false }),
@@ -1999,7 +1999,7 @@ export class WhatsAppSessionEngine {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
-        const status = await this.executionEngine.get(pending.executionId, waId);
+        const status = await this.coreExecutionService.get(pending.executionId, waId);
         if (status.success) {
           const execution = status.execution;
           const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
@@ -2015,7 +2015,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
       if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
-        const result = await this.executionEngine.executeApproved(pending.executionId, {
+        const result = await this.coreExecutionService.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
         });
@@ -2028,7 +2028,7 @@ export class WhatsAppSessionEngine {
           const channel = getSubmissionChannel(pending.destinationId);
           const portalUrl = channel?.portalUrls?.[0];
           if (portalUrl) {
-            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+            const handoff = await this.coreExecutionService.beginPortalHandoff(pending.executionId, waId, portalUrl);
             if (handoff.success) {
               pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
@@ -2047,7 +2047,7 @@ export class WhatsAppSessionEngine {
       }
       const reportMatch = text.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i);
       if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
-        const report = await this.executionEngine.recordUserReportedSubmission(
+        const report = await this.coreExecutionService.recordUserReportedSubmission(
           pending.executionId, waId, reportMatch[1]
         );
         if (report.success) {
@@ -4137,7 +4137,7 @@ export class WhatsAppSessionEngine {
         const task = session.pendingOrchestration?.tasks?.find((item) => item.id === journey?.orchestrationTaskId);
         const answers = journey?.answers || task?.preparedAnswers || {};
         if (destinationId) {
-          const prepared = await this.executionEngine.prepare({
+          const prepared = await this.coreExecutionService.prepare({
             actorId: waId,
             destination: destinationId,
             action: 'SUBMIT_OR_LODGE',
