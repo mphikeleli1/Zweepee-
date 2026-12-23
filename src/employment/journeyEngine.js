@@ -1153,7 +1153,8 @@ export class EmploymentJourneyEngine {
       return { success: false, status: 'VACANCY_STALE' };
     }
     if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '') || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
-    const candidateProfileUpdatedAt = Number.isSafeInteger(approvedSnapshot.candidateProfile.profileUpdatedAt)
+    const candidateProfileUpdatedAt = approvedSnapshot.profileRevisionRequired === true &&
+      Number.isSafeInteger(approvedSnapshot.candidateProfile.profileUpdatedAt)
       ? approvedSnapshot.candidateProfile.profileUpdatedAt : null;
     if (candidateProfileUpdatedAt !== null &&
         Number(row.candidate_updated_at) !== candidateProfileUpdatedAt) {
