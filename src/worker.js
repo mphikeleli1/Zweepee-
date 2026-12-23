@@ -38,7 +38,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { CoreJobSeekerOnboardingCoordinator, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1859,7 +1859,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               }),{headers:{'Content-Type':'application/json'}});
             }
           }
-          const vaultCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const vaultCvEngine = new CoreJobSeekerOnboardingCoordinator(env.USERS_KV);
           const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = greenMessage.media.kind !== 'image' && vaultCvState.step === 'AWAITING_CV_UPLOAD';
           if (!awaitingExistingCv) {
@@ -1979,7 +1979,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const jobCvEngine = new CoreJobSeekerOnboardingCoordinator(env.USERS_KV);
           const jobCvState = await jobCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
           const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
@@ -2030,7 +2030,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
         const savedEmploymentEngine = env?.USERS_KV
-          ? new JobSeekerOnboardingEngine(env.USERS_KV)
+          ? new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)
           : null;
         const savedEmploymentState = savedEmploymentEngine && sender && employmentOwnerState.owner === 'LEGACY'
           ? await savedEmploymentEngine.getOnboardingState(sender)
@@ -2532,7 +2532,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
+              await new CoreJobSeekerOnboardingCoordinator(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
               console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
             }
           } catch (error) {
@@ -3713,7 +3713,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
           };
-          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const jobOnboarding = new CoreJobSeekerOnboardingCoordinator(env?.USERS_KV);
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
