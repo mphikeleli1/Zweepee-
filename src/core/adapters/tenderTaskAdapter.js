@@ -10,6 +10,7 @@ import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { TENDER_INTENT_STEPS, isTenderIntent } from '../procurement/tenderOperations.js';
 import { rankTenderMatches } from '../procurement/tenderMatching.js';
 import { assessTenderSupplierReadiness } from '../procurement/tenderReadiness.js';
+import { buildTenderBidPack } from '../procurement/tenderBidPack.js';
 
 const ADAPTER = 'core.public-tenders.v1';
 const MAX_ANSWER = 1800;
@@ -129,6 +130,8 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
           declarations: answers,
           sourceDocuments: sourceLookup?.tender?.documents || []
         }) : null;
+    const bidPack = task.intent === 'PUBLIC_TENDER_BID_PREPARATION' && sourceLookup?.found === true
+      ? buildTenderBidPack({ tender: sourceLookup.tender, answers, supplierReadiness }) : null;
     const preparedActionRef = {
       kind: 'PUBLIC_TENDER_INTAKE',
       version: 1,
@@ -147,6 +150,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       sourceSearch,
       sourceLookup,
       supplierReadiness,
+      bidPack,
       listingVerification: sourceFailure ? 'SOURCE_UNAVAILABLE'
         : sourceLookup?.found === false ? 'REFERENCE_NOT_FOUND_IN_TREASURY_FEED'
           : 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
