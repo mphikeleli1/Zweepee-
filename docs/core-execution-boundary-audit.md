@@ -292,3 +292,11 @@ Remaining cutover gates:
 - The clean-account LEGACY-to-CORE activation check previously blocked only a narrow set of pending application statuses. It could miss an already approved `QUEUED` application, a `SUBMITTING` handoff, an `SUBMISSION_UNCERTAIN` provider outcome, or a candidate-action-required application state. That could transfer routing ownership while legacy application work still needed recovery.
 - The activation query now treats every application row as blocking unless its status is one of the explicit terminal states `SUBMITTED`, `DECLINED`, `EXPIRED`, or `CANCELLED`. Unknown, null, queued, submitting, failed, and uncertain states therefore fail closed and retain LEGACY ownership for reconciliation.
 - The static architecture audit now checks for this terminal-state allowlist. The audit and tests have not been run; this is source-level protection only.
+
+
+### Application approval decision persistence moved into Core
+- The application-pack adapter no longer imports or constructs `EmploymentJourneyEngine` for the candidate's final APPROVE/DECLINE decision. Core now owns the exact application-record transition and its audit event.
+- Approval is bound to the actor-owned application, candidate, vacancy, exact approved snapshot, candidate profile revision, active/verified vacancy, current expiry/freshness, and live application mandate/consent. Decline is bound to the same candidate/application/vacancy tuple and only transitions a still-pending approval.
+- The status transition and corresponding audit event are issued in one D1 batch. If either statement does not report its expected single-row change, Core fails closed and does not advance the journey as approved/declined.
+- The approval decision no longer depends on a legacy engine instance. The scheduled provider submission/reconciliation dispatcher still uses the legacy engine and remains the next migration boundary.
+- The architecture audit now checks that the Core application-pack adapter has no legacy engine coupling and retains the batched decision/audit boundary. The test fixtures still need updating to exercise this new Core-owned database path; no tests, audit or build have been run. This change is saved source only and is not runtime-verified.
