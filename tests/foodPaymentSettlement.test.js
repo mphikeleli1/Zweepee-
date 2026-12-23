@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { settleVerifiedFoodOrder } from '../src/commerce/foodPaymentSettlement.js';
+import { settleVerifiedFoodOrder } from '../src/core/commerce/foodPaymentSettlement.js';
 import { isSameVerifiedRestaurantPayment } from '../src/worker.js';
 
 const baseOrder = () => ({
