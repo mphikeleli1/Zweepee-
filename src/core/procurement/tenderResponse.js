@@ -64,7 +64,7 @@ export function renderTenderCoreResponse(result) {
   const tender = lookup.tender || {};
   const isStatus = prepared.intent === 'PUBLIC_TENDER_STATUS';
   return [
-    isStatus ? 'Here is the latest record returned by the National Treasury feed:' :
+    isStatus ? 'Here is the tender record returned by the National Treasury feed:' :
       'I found the tender reference in the National Treasury feed. We can use this as the starting point for bid preparation.',
     '*' + text(tender.title, 220) + '*',
     tender.tenderReference ? 'Reference: ' + text(tender.tenderReference, 100) : null,
@@ -72,6 +72,12 @@ export function renderTenderCoreResponse(result) {
     tender.status ? 'Status shown in this source snapshot: ' + text(tender.status, 80) : 'The source did not state a status.',
     tender.closingAt ? 'Closing date shown: ' + text(tender.closingAt, 80) : 'The source did not state a closing date.',
     tender.officialUrl ? 'Official notice: ' + text(tender.officialUrl, 500) : 'Official portal: https://www.etenders.gov.za/',
+    tender.eligibilityCriteria ? 'Eligibility text published in the source (check the full notice): ' + text(tender.eligibilityCriteria, 700) : null,
+    tender.submissionMethodDetails ? 'Submission instructions published in the source: ' + text(tender.submissionMethodDetails, 500) : null,
+    Array.isArray(tender.documents) && tender.documents.length
+      ? 'Documents listed by the source:\\n' + tender.documents.slice(0, 5).map((item) =>
+          '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\\n')
+      : null,
     text(lookup.coverageWarning, 900),
     'Verify the current notice, amendments, requirements and deadline with the issuing authority. This is not a verified eligibility decision or official status confirmation.',
     'Nothing has been submitted.'
