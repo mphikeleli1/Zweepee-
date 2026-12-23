@@ -185,3 +185,19 @@ The Worker now sends every recognised `core:v1:` structured button callback thro
 This is not a generic approval shortcut. The opaque callback ID is resolved against the matching Core-owned pending record; ordinary text such as "yes" is not converted into a button event. The existing sender lock, Worker inbound claim, event identity and Core DB isolation checks remain in force. Meta button callbacks remain disabled on this path until the transport can provide a confirmed outbound receipt.
 
 The general Core feature flag can enable registered Core protocol buttons; the dedicated approval flag remains sufficient for the task-approval path. This source change does not enable Core in Cloudflare or bypass the separate-database attestation. No tests/builds/deployments/migrations were run.
+
+
+### Core ingress connection map after protocol-button integration — 23 December 2026
+
+The Worker-to-Core source paths now have these explicit boundaries:
+
+| Inbound type | Current source connection | Boundary |
+|---|---|---|
+| Free-form text | Existing Worker AI interpretation is validator-bound and handed to Core through `handleFrontDoor()` when the Core feature gate is enabled | One AI interpretation; Core validates and coordinates the result |
+| Voice note | Existing Worker transcription produces text, then uses the same AI interpretation and Core text handoff | Transcript only; no separate AUDIO adapter is registered |
+| Core protocol buttons | All `core:v1:` callbacks enter the Core typed BUTTON coordinator | Only registered deterministic IDs execute; unknown IDs fail closed |
+| Professional client documents/images | Existing relationship- and permission-checked route records the Vault item through the Core professional-work record API | Existing secure engagement workflow only; not a generic Core media adapter |
+| Other document/image workflows | Existing domain-specific Worker handlers remain in place | No generic Core adapter is registered |
+| Location shares | Parsed and validated by the Worker, but not connected to a Core workflow | No active Core task/location evidence contract exists; do not fabricate one |
+
+The source-level handoff is not a production cutover. Core remains disabled until the Worker and Core D1 IDs are verified as distinct and the operator isolation attestation is set in Cloudflare. The Worker feature flags must remain off until that gate is completed. Migration 0093 and the separate Core migration chain remain unapplied. No tests/builds/deployments were run.
