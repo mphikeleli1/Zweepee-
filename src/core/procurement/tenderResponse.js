@@ -98,6 +98,13 @@ export function renderTenderCoreResponse(result) {
     prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION'
       ? 'Supplier registration: Check the tender’s current CSD requirements. If your business is not registered, use the official CSD process at https://secure.csd.gov.za/Home/RegistrationProcess. Complete email activation and any OTP directly on CSD; never send credentials or OTPs to mrAI. mrAI has not verified your registration.'
       : null,
+    prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION' && prepared.supplierReadiness
+      ? 'Supplier preparation: ' + (prepared.supplierReadiness.state === 'USER_DECLARATION_CAPTURED_UNVERIFIED'
+          ? 'Your supplier information has been recorded as your declaration only; mrAI has not verified it.'
+          : 'A supplier readiness declaration is still required.')
+        + '\\nCSD, tax compliance, B-BBEE and industry certificates: not independently verified.'
+        + '\\nEligibility: not assessed. The full tender notice and amendments still need review.'
+      : null,
     Array.isArray(tender.documents) && tender.documents.length
       ? 'Documents listed by the source:\n' + tender.documents.slice(0, 5).map((item) =>
           '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\n')
