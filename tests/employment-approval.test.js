@@ -302,6 +302,33 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
 
+test('application approval rejects a CV snapshot without an exact file hash', async () => {
+  let writes = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({
+              application_id:'app_hash',vacancy_id:'vac_hash',status:'AWAITING_APPROVAL',
+              application_ref:'MR-HASH',candidate_id:'candidate_hash',vacancy_status:'ACTIVE',
+              source_verified:1,expires_at:Date.now()+86400000,title:'Driver',company_name:'Example'
+            }),
+            run: async () => { writes++; return {meta:{changes:1}}; }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const snapshot = {...approvedSnapshotFor('vac_hash','candidate_hash'),applicationRef:'MR-HASH'};
+  delete snapshot.cvSha256;
+  const result = await engine.approveApplication('27820000004','MR-HASH',snapshot);
+  assert.equal(result.success,false);
+  assert.equal(result.status,'APPROVED_SNAPSHOT_REQUIRED');
+  assert.equal(writes,0);
+});
+
 test('application approval is atomic and cannot be approved twice', async () => {
   let updateCount = 0;
   let eventCount = 0;
