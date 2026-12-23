@@ -66,7 +66,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
 
     async publishListing({ actorId, listingId, expectedVersion, approvalId, sellerContactConsent }, now = Date.now()) {
       if (!validId(actorId) || !validId(listingId) || !Number.isSafeInteger(expectedVersion) ||
-          !validId(approvalId) || sellerContactConsent !== true || !approvalStore ||
+          !validId(approvalId) || sellerContactConsent !== false || !approvalStore ||
           typeof approvalStore.get !== 'function') return fail('MARKETPLACE_PUBLICATION_APPROVAL_REQUIRED');
       const current = await db.prepare('SELECT * FROM core_v2_marketplace_listings WHERE seller_actor_id=? AND listing_id=? LIMIT 1')
         .bind(actorId,listingId).first();
@@ -81,7 +81,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
           approval.stateVersion !== current.version || !Number.isSafeInteger(approval.consumedAt) ||
           approval.consumedAt > now || approval.expiresAt <= now) return fail('MARKETPLACE_PUBLICATION_APPROVAL_MISMATCH');
       const saved = await db.prepare(`UPDATE core_v2_marketplace_listings
-        SET status='PUBLISHED',seller_contact_consent=1,publication_approval_id=?,
+        SET status='PUBLISHED',seller_contact_consent=0,publication_approval_id=?,
           publication_approval_action_id=?,version=version+1,published_at=?,updated_at=?,
           expires_at=?
         WHERE listing_id=? AND seller_actor_id=? AND status='DRAFT' AND version=?`)
