@@ -64,6 +64,7 @@ import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/pa
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
+import { dispatchCoreResponseOutbox } from './core/transport/scheduledResponseOutboxDispatcher.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -5745,6 +5746,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }
       });
       tasks.push(professionalReminderTask);
+
+      const coreResponseOutboxTask = await runScheduledTask({
+        db:env?.DB,runId,taskName:'core_response_outbox_dispatch',scheduledAt,
+        work:async()=>dispatchCoreResponseOutbox({env,now:scheduledAt,limit:100})
+      });
+      tasks.push(coreResponseOutboxTask);
 
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
