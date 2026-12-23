@@ -14,6 +14,7 @@ const release = (overrides = {}) => ({
     description: 'Supply of protective clothing to provincial facilities',
     status: 'active',
     mainProcurementCategory: 'goods',
+    items: [{ deliveryLocation: { address: { region: 'Gauteng', locality: 'Johannesburg' } } }],
     tenderPeriod: { endDate: '2027-01-20T10:00:00Z' },
     documents: [{ title: 'Tender notice', url: 'https://www.etenders.gov.za/notice/12345' }],
     ...overrides
@@ -36,6 +37,7 @@ test('queries the official read-only OCDS endpoint and maps source-backed tender
   const result = await client.search({
     workScope: 'protective clothing',
     industryCategory: 'workwear',
+    operatingLocation: 'Gauteng',
     limit: 10
   });
   assert.equal(requested.url.origin, 'https://ocds-api.etenders.gov.za');
@@ -45,6 +47,8 @@ test('queries the official read-only OCDS endpoint and maps source-backed tender
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].tenderReference, 'TND-12345');
   assert.equal(result.results[0].procuringEntity, 'Example Provincial Department');
+  assert.deepEqual(result.results[0].deliveryLocations, ['Gauteng', 'Johannesburg']);
+  assert.equal(result.results[0].matchEvidence.operatingLocation, 'SOURCE_LOCATION_MATCH');
   assert.equal(result.results[0].officialUrl, 'https://www.etenders.gov.za/notice/12345');
   assert.equal(result.sideEffects, false);
   assert.match(result.coverageWarning, /not a complete list/i);
@@ -75,4 +79,18 @@ test('fails closed on malformed source payload and empty search terms', async ()
   });
   assert.equal((await malformed.search({ workScope: 'construction' })).code, 'ETENDERS_INVALID_RELEASE_PACKAGE');
   assert.equal((await malformed.search({ workScope: '' })).code, 'TENDER_SEARCH_TERMS_REQUIRED');
+});
+
+test('does not discard a notice when source location granularity cannot confirm the user area', async () => {
+  const client = createEtendersOcdsClient({
+    now: () => NOW,
+    fetchImpl: async () => ({ ok: true, json: async () => ({
+      releases: [release({ items: [{ deliveryLocation: { address: { region: 'Gauteng' } } }] })],
+      links: { next: null }
+    }) })
+  });
+  const result = await client.search({ workScope: 'protective clothing', operatingLocation: 'Johannesburg' });
+  assert.equal(result.ok, true);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].matchEvidence.operatingLocation, 'SOURCE_LOCATION_MISMATCH');
 });
