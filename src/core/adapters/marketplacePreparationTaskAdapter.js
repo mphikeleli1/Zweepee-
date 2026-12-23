@@ -91,6 +91,13 @@ export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStor
           locality: answers.location
         }, now);
     if (!record?.ok) return fail('MARKETPLACE_DURABLE_RECORD_SAVE_FAILED', { reason: record?.code || 'UNKNOWN' });
+    const search = intent === 'BUY_USED_ITEM'
+      ? await marketplaceStore.searchPublished({
+          query: answers.item, locality: answers.location,
+          maxPrice: answers.budget, limit: 20
+        }, now)
+      : null;
+    if (search && !search.ok) return fail('MARKETPLACE_LISTING_SEARCH_UNAVAILABLE', { reason: search.code });
     const prepared = intent === 'SELL_ITEM'
       ? {
           kind: 'MARKETPLACE_SELLER_LISTING_DRAFT', intent, listingId: record.listing.listing_id,
@@ -99,7 +106,8 @@ export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStor
         }
       : {
           kind: 'MARKETPLACE_BUYER_SEARCH_REQUEST', intent, requestId: record.request.request_id,
-          answers, requestStatus: 'OPEN', liveListingSearchStatus: 'NOT_CONNECTED',
+          answers, requestStatus: 'OPEN', liveListingSearchStatus: 'SEARCHED',
+          matchingListings: search.results, nextCursor: search.nextCursor,
           transactionStatus: 'NOT_STARTED', paymentStatus: 'NOT_STARTED', fulfilmentStatus: 'NOT_ARRANGED'
         };
     const found = await getTask(taskStore, actorId, task.taskId);
