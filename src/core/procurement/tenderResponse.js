@@ -75,8 +75,8 @@ export function renderTenderCoreResponse(result) {
     tender.eligibilityCriteria ? 'Eligibility text published in the source (check the full notice): ' + text(tender.eligibilityCriteria, 700) : null,
     tender.submissionMethodDetails ? 'Submission instructions published in the source: ' + text(tender.submissionMethodDetails, 500) : null,
     Array.isArray(tender.documents) && tender.documents.length
-      ? 'Documents listed by the source:\\n' + tender.documents.slice(0, 5).map((item) =>
-          '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\\n')
+      ? 'Documents listed by the source:\n' + tender.documents.slice(0, 5).map((item) =>
+          '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\n')
       : null,
     text(lookup.coverageWarning, 900),
     'Verify the current notice, amendments, requirements and deadline with the issuing authority. This is not a verified eligibility decision or official status confirmation.',
