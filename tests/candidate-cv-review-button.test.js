@@ -58,6 +58,29 @@ test('candidate CV approval consumes the shared approval and binds approval to t
   assert.equal(h.approvals.get(h.approval.approvalId).status,'CONSUMED');
 });
 
+test('standalone CV approval does not grant an application mandate or approve an application',async()=>{
+  const h=harness();
+  const statements=[];
+  const adapter=createCandidateCvReviewButtonAdapter({
+    db:{prepare(sql){statements.push(sql);return {bind(){return this;},async first(){return {updated_at:1,phone_number:'27820000000'};}};}},
+    approvalStore:{
+      get:async(owner,id)=>structuredClone(h.approvals.get(id)),
+      compareAndSwap:async(owner,id,version,next)=>{h.approvals.set(id,structuredClone(next));return true;}
+    },
+    taskStore:{
+      get:async(owner,id)=>structuredClone(h.tasks.get(id)),
+      compareAndSwap:async(owner,id,version,status,next)=>{h.tasks.set(id,structuredClone(next));return true;}
+    },
+    assertWriteOwnership:async()=>{}
+  });
+  const result=await adapter.handle(h.input);
+  assert.equal(result.ok,true);
+  assert.equal(h.tasks.get(h.task.taskId).preparedActionRef.approvalStatus,'APPROVED');
+  assert.equal(statements.length,1);
+  assert.match(statements[0],/^SELECT /i);
+  assert.doesNotMatch(statements.join(' '),/UPDATE employment_candidates|application_mandate|employment_applications/i);
+});
+
 test('candidate CV approval rejects a task whose draft hash differs from the approval',async()=>{
   const h=harness({taskHash:'b'.repeat(64),approvalHash:'a'.repeat(64)});
   const result=await h.adapter.handle(h.input);
