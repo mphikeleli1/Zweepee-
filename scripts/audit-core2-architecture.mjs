@@ -235,6 +235,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('const noPendingApplicationPack =') &&
       worker.includes('const pendingApplicationRecord = candidateRecord ?') &&
       worker.includes('FROM employment_applications') &&
+      worker.includes("UPPER(COALESCE(status,'')) NOT IN") &&
+      worker.includes("'SUBMITTED','DECLINED','EXPIRED','CANCELLED'") &&
       worker.includes('const noPendingEmployerQuestions =') &&
       worker.includes('const noPendingCvDocuments =') &&
       worker.includes('activateCoreForCleanEmploymentState'),
