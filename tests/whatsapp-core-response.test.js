@@ -116,3 +116,26 @@ test('confirms dictated voice note capture without claiming human verification o
   assert.match(reply.text, /project-site-1/);
   assert.match(reply.text, /not a verified instruction or completed action/);
 });
+
+
+test('renders the exact current government-service intake question on WhatsApp', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: true,
+    outcome: 'SA_SERVICE_INFORMATION_REQUIRED',
+    startedTask: {
+      journey: { currentQuestion: { text: 'Which grant is this about: SRD, older persons, disability, child support or another grant?' } }
+    }
+  });
+  assert.equal(reply.text, 'Which grant is this about: SRD, older persons, disability, child support or another grant?');
+  assert.equal(reply.handled, true);
+  assert.equal(reply.retrySafe, false);
+});
+
+test('repeats the government-service destination choices when destination is unclear', () => {
+  const reply = renderWhatsAppCoreOutcome({
+    ok: false,
+    code: 'SA_SERVICE_DESTINATION_NOT_RECOGNISED'
+  });
+  assert.match(reply.text, /Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA/);
+  assert.equal(reply.handled, true);
+});
