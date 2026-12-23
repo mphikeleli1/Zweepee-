@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 
 test('candidate upsert returns the ID required by the application queue', async () => {
   const candidate = {
@@ -28,7 +28,7 @@ test('candidate upsert returns the ID required by the application queue', async 
     }
   };
 
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const saved = await engine.upsertCandidate({
     phone: '+27 73 000 0000',
     name: 'Test Candidate',
