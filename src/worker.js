@@ -2808,7 +2808,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               (pendingEmployerState?.success === true && pendingEmployerState.pending === null) ||
               pendingEmployerState?.status === 'CANDIDATE_NOT_FOUND';
             const noPendingCvDocuments = savedWhatsAppSession?.cvAwaiting !== true &&
-              !savedWhatsAppSession?.pendingDocumentIntake;
+              !savedWhatsAppSession?.pendingDocumentIntake &&
+              onboardingRecord?.data?.cvApproval !== 'PENDING_REVIEW' &&
+              onboardingRecord?.data?.pendingCvApproval !== 'PENDING_REVIEW' &&
+              !onboardingRecord?.data?.pendingCvObjectKey;
             if (phoneNumber && onboardingRecordValid && noActiveOnboarding &&
                 noPendingApplicationPack && noPendingEmployerQuestions && noPendingCvDocuments) {
               const activationBridge = createWorkerCoreBridge({
