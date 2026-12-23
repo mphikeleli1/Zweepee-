@@ -7,7 +7,7 @@ Status: audit only. No state migration, cutover, or production write is authoriz
 ### WhatsApp conversational state
 - `WhatsAppSessionEngine.getSession()` reads `session:<WhatsApp ID>` from the session KV binding, then falls back to its in-memory cache.
 - `WhatsAppSessionEngine.saveSession()` writes the session KV cache with a 24-hour TTL.
-- Before that cache write, resumable state is checkpointed to D1 through `EmploymentJourneyEngine.saveUniversalJourneyState()` in table `mrai_journey_state`.
+- Before that cache write, resumable state is checkpointed to D1 through `EmploymentCandidateJourneyCoordinator.saveUniversalJourneyState()` in table `mrai_journey_state`.
 - `mrai_journey_state` is keyed by `phone_number` and stores the session checkpoint as `state_json`, with `updated_at`. It is the durable source for the fields listed below; the KV copy is not the only copy.
 - The D1 checkpoint is written before the KV cache. A failed D1 checkpoint throws and must not be treated as a successful journey advance.
 
