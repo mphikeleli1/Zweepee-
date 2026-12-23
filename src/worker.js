@@ -1,7 +1,6 @@
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
-import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
@@ -1181,9 +1180,17 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           headers: { 'Content-Type': 'application/json' }
         });
         const body = parsed.value;
-        const engine = new AgentExecutionEngine(env?.DB);
-        const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
-        const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
+        const executionRuntime = createUniversalExecutionRuntime(env);
+        if (!executionRuntime.service) {
+          return new Response(JSON.stringify({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        const result = await executionRuntime.service.confirmLegacyProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
+        const status = result.success ? 200
+          : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401
+            : result.status === 'CALLBACK_SECRET_NOT_CONFIGURED' || result.status === 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' ? 503
+              : 409;
         return new Response(JSON.stringify(result), {
           status, headers: { 'Content-Type': 'application/json' }
         });
