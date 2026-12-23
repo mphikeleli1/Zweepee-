@@ -4528,17 +4528,42 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             let note;
             let foodNotificationClaimed = false;
             try {
-              if (o.foodOrderId && env?.DB?.prepare) {
-                const claim = await env.DB.prepare(`UPDATE restaurant_orders
-                  SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
-                  WHERE order_id=? AND restaurant_notification_state='PENDING'`)
-                  .bind(Date.now(), Date.now(), String(o.foodOrderId)).run();
-                foodNotificationClaimed = Number(claim?.meta?.changes || 0) === 1;
-                if (!foodNotificationClaimed) {
-                  note = 'The restaurant notification is already being processed or needs reconciliation. I will not send it twice.';
-                  try { await transportAdapter.sendMessage(sender, { text: note }); } catch (_) {}
-                  continue;
+              if (o.foodOrderId) {
+                if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+                  throw new Error('CORE_FOOD_NOTIFICATION_OUTBOX_NOT_CONFIGURED');
                 }
+                const foodRuntime = createCoreV2Runtime({env});
+                const foodActorLinks = createD1WhatsAppActorLinkStore(env.DB);
+                const identity = await foodActorLinks.resolveActorForVerifiedSender({
+                  provider:'GREEN_API',senderAddress:o.to,now:Date.now()
+                });
+                if (!identity?.ok || !foodRuntime.responseOutbox?.enqueue) {
+                  throw new Error('FOOD_NOTIFICATION_RECIPIENT_NOT_VERIFIED');
+                }
+                const recipient = await foodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
+                const phone = recipient?.address?.replace(/@c\\.us$/,'');
+                const expectedPhone = String(o.to || '').replace(/@c\\.us$/,'').replace(/^\\+/,'');
+                if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
+                    recipient.provider !== 'GREEN_API' || typeof phone !== 'string' ||
+                    !/^\\d{7,15}$/.test(phone) || phone !== expectedPhone) {
+                  throw new Error('FOOD_NOTIFICATION_RECIPIENT_IDENTITY_MISMATCH');
+                }
+                const orderId = String(o.foodOrderId);
+                const executionId = 'core-food-notice:'+orderId+':restaurant-order-request';
+                const queued = await foodRuntime.responseOutbox.enqueue({
+                  actorId:identity.actorId,provider:'GREEN_API',
+                  inboundEventId:executionId,taskId:'food-notice-task:'+orderId,
+                  executionId,recipient:phone,responseText:String(o.text || '').slice(0,4000)
+                },Date.now());
+                if (!queued?.ok) throw new Error(queued?.code || 'FOOD_NOTIFICATION_CORE_QUEUE_FAILED');
+                await env.DB.prepare(`UPDATE restaurant_orders
+                  SET core_notification_queued_at=COALESCE(core_notification_queued_at,?),
+                      core_notification_outbox_id=COALESCE(core_notification_outbox_id,?)
+                  WHERE order_id=?`)
+                  .bind(Date.now(),queued.outboxId,orderId).run();
+                note = 'The restaurant order notice has been safely queued through mrAI Core. Delivery status is tracked in the Core outbox.';
+                try { await transportAdapter.sendMessage(sender,{text:note}); } catch (_) {}
+                continue;
               }
               const exists = typeof transportAdapter.checkWhatsapp === 'function' ? await transportAdapter.checkWhatsapp(o.to) : null;
               if (exists === false) {
