@@ -2936,60 +2936,7 @@ export class WhatsAppSessionEngine {
       return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
     }
 
-    // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
-      String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
-      String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
-    if (approveMatch) {
-      const result = await this.employmentCoordinator.approveApplication(waId, approveMatch[1]);
-      if (result.status === 'APPROVED') {
-        const dispatch = await this.employmentCoordinator.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
-        if (dispatch?.applicationsSubmitted > 0) {
-          const journey = await this.employmentCoordinator.getCandidateJourney(waId);
-          const submitted = (journey.applications || []).find((item) => item.application_ref === result.applicationRef);
-          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
-        }
-        if (dispatch?.submissionUncertain > 0) {
-          return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the recruitment system's response was inconclusive. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
-        }
-        if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING' && dispatch?.missingQuestions?.length) {
-          const sensitiveQuestion = dispatch.missingQuestions.find((item) =>
-            /\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\b/i.test(item.label || '')
-          );
-          if (sensitiveQuestion) {
-            return { text: `Your approval is recorded, but the employer requires sensitive information (${sensitiveQuestion.label}) that I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}. Nothing has been submitted by mrAI.` };
-          }
-          const first = dispatch.missingQuestions[0];
-          session.pendingLeverQuestions = {
-            applicationId: result.applicationId, applicationRef: result.applicationRef,
-            title: result.title, companyName: result.companyName,
-            applicationUrl: result.applicationUrl || null,
-            questions: dispatch.missingQuestions, index: 0
-          };
-          const durablePending = await this.employmentCoordinator.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
-          if (!durablePending.success) {
-            return { text: `Approval is recorded for *${result.applicationRef}*, but I could not safely save the employer's required questions. Nothing has been submitted. Please send RESUME APPLICATION shortly to recover.` };
-          }
-          await this.saveSession(waId, session);
-          const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
-          return { text: `✅ Approval recorded for *${result.applicationRef}*. Before submitting, the employer requires: *${first.label}*.${choices}\n\nReply with your answer. I will ask only for required fields. Reply CANCEL to pause.` };
-        }
-        if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING') {
-          return { text: `Approval recorded for *${result.applicationRef}*, but the employer's form requires: ${(dispatch.missingFields || []).join(', ')}. I could not safely collect those fields here. Nothing has been submitted.` };
-        }
-        if (dispatch?.lastApplicationStatus === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL') {
-          return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
-        }
-        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
-      }
-      if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
-      return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
-    }
-    if (declineMatch) {
-      const result = await this.employmentCoordinator.declineApplication(waId, declineMatch[1]);
-      return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
-    }
+    // Individual application approval is owned by Core's exact application-review journey.
     if (!buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
         /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentCoordinator.getCandidateJourney(waId);
