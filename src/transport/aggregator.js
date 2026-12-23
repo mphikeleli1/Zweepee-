@@ -115,7 +115,7 @@ export class TransportAggregator {
           Number.isSafeInteger(q?.etaMinutes) && q.etaMinutes > 0 &&
           Number.isFinite(expiry) && expiry > now && expiry <= now + 2 * 60 * 60 * 1000;
       }).map(q => ({
-        providerId: q.providerId,
+        providerId: String(q.providerId).trim().toUpperCase(),
         providerName: q.providerName,
         providerQuoteId: q.quoteId,
         vehicleClass: requiredVehicleClass,
