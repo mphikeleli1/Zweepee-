@@ -63,6 +63,9 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreRuntime = get('src/core/runtime.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
+  const candidateIdentityAdapter = get('src/core/adapters/whatsappCandidateIdentity.js');
+  const intentLayer = get('src/intentLayer.js');
+  const entitySchemas = get('src/core/interpretation/entitySchemas.js');
   const typedInboundCoordinator = get('src/core/transport/typedInboundCoordinator.js');
   const workerInboundBinding = get('src/core/orchestration/workerInboundEventBinding.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
@@ -200,6 +203,23 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreEmploymentAdapter.includes('delivery.cvSha256 !== cvSha256') &&
       worker.includes('CANDIDATE_CV_CONTENT_VERSION_CONFLICT') &&
       worker.includes('state.cvSha256 !== cvSha256'),
+    candidateCvCorrectionUsesGuardedCandidateProfileWrites:
+      coreEmploymentAdapter.includes("operation === 'UPDATE_SECTION'") &&
+      coreEmploymentAdapter.includes('applyCandidateCvCorrection') &&
+      coreEmploymentAdapter.includes('db.batch([') &&
+      coreEmploymentAdapter.includes('employment_candidate_identities') &&
+      coreEmploymentAdapter.includes('mraiCvCorrectionEvents') &&
+      coreEmploymentAdapter.includes('CANDIDATE_CV_CORRECTION_DETAILS_REQUIRED') &&
+      coreEmploymentAdapter.includes('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING') &&
+      candidateIdentityAdapter.includes('profileUpdatedAt: Number(row.updated_at)') &&
+      candidateIdentityAdapter.includes("phone: profile.phone || ('+' + phone)"),
+    candidateCvCorrectionHasStructuredInterpretation:
+      entitySchemas.includes("CV_REQUEST: ['operation', 'section', 'field', 'change']") &&
+      intentLayer.includes('For CV_REQUEST UPDATE_SECTION') &&
+      intentLayer.includes('field as exactly NAME, EMAIL, PHONE, or LOCATION'),
+    candidateCvApprovalRejectsSupersededProfileRevision:
+      candidateCvReviewAdapter.includes('candidateProfileUpdatedAt') &&
+      candidateCvReviewAdapter.includes('CANDIDATE_CV_VERSION_SUPERSEDED'),
     candidateCvApprovalUsesSharedCoreApproval:
       coreEmploymentAdapter.includes("import { createApproval } from '../policy/approvalManager.js'") &&
       coreEmploymentAdapter.includes('approvalStore, deliverApplicationPack') &&
