@@ -2665,6 +2665,96 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           return { success:true, receiptId:state.receiptId };
         };
 
+        const deliverCoreCandidateCv = async ({ actorId, taskId, cv } = {}) => {
+          if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
+              typeof env.USERS_KV.put !== 'function' || typeof taskId !== 'string' ||
+              !taskId.trim() || typeof actorId !== 'string' || !actorId.trim() ||
+              typeof cv?.text !== 'string' || !cv.text.trim()) {
+            return { ok:false, code:'CANDIDATE_CV_DELIVERY_UNAVAILABLE' };
+          }
+          const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actorId+':'+taskId));
+          const deliveryKey = 'core_candidate_cv_delivery:' +
+            [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+          let state = null;
+          const priorRaw = await env.USERS_KV.get(deliveryKey);
+          if (priorRaw) {
+            try { state = JSON.parse(priorRaw); } catch { return { ok:false, code:'CANDIDATE_CV_DELIVERY_STATE_CORRUPT' }; }
+          }
+          if (state?.status === 'DELIVERED' && state.receiptId) {
+            return { ok:true, receiptId:state.receiptId, objectKey:state.objectKey, replay:true };
+          }
+          if (state?.status === 'SENDING' || state?.status === 'UNCERTAIN') {
+            return { ok:false, code:'CANDIDATE_CV_DELIVERY_UNCERTAIN', retrySafe:false };
+          }
+          const resumeStore = getCvStorage(env);
+          if (!resumeStore?.put) return { ok:false, code:'CANDIDATE_CV_STORAGE_UNAVAILABLE' };
+          let pdfBytes, docxBytes;
+          try {
+            pdfBytes = renderCvPdf(cv.text);
+            docxBytes = renderCvDocx(cv.text);
+          } catch (_) {
+            return { ok:false, code:'CANDIDATE_CV_RENDER_FAILED' };
+          }
+          const pdfToken = [...crypto.getRandomValues(new Uint8Array(32))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+          const docxToken = [...crypto.getRandomValues(new Uint8Array(32))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+          const pdfBinary = btoa(String.fromCharCode(...pdfBytes));
+          const docxBinary = btoa(String.fromCharCode(...docxBytes));
+          const pdfKey = 'generated-cv/' + pdfToken;
+          const docxKey = 'generated-cv-docx/' + docxToken;
+          const assertDeliveryOwnership = async () => {
+            if (!senderLock || senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+            const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({token:senderLock.token})
+            });
+            if (!verified.ok) throw new Error('SENDER_LOCK_OWNERSHIP_INVALID');
+            const proof = await verified.json();
+            if (proof?.fence !== senderLock.fence) {
+              senderLock.lost = true;
+              throw new Error('SENDER_LOCK_FENCE_MISMATCH');
+            }
+          };
+          await assertDeliveryOwnership();
+          await resumeStore.put(pdfKey,pdfBinary,{expirationTtl:15552000});
+          await resumeStore.put(docxKey,docxBinary,{expirationTtl:15552000});
+          state = {schemaVersion:1,actorId,taskId,status:'SENDING',pdfKey,docxKey,pdfToken,docxToken};
+          await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+          try {
+            await assertDeliveryOwnership();
+            const pdfReceipt = await transportAdapter.sendGreenApiFile(
+              sender,new URL('/employment/cv-download/'+pdfToken,request.url).toString(),
+              'mrAI-CV.pdf','Your CV draft is attached for review. It is not approved, shared or submitted.'
+            );
+            await assertDeliveryOwnership();
+            if (pdfReceipt?.success !== true || typeof pdfReceipt.messageId !== 'string' || !pdfReceipt.messageId) {
+              throw new Error('CANDIDATE_CV_PDF_RECEIPT_UNCONFIRMED');
+            }
+            state.pdfMessageId = pdfReceipt.messageId;
+            state.pdfSent = true;
+            await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+            const docxReceipt = await transportAdapter.sendGreenApiFile(
+              sender,new URL('/employment/cv-download-docx/'+docxToken,request.url).toString(),
+              'mrAI-CV.docx','Editable Word copy of the same CV draft. Review every detail before using it.'
+            );
+            await assertDeliveryOwnership();
+            if (docxReceipt?.success !== true || typeof docxReceipt.messageId !== 'string' || !docxReceipt.messageId) {
+              throw new Error('CANDIDATE_CV_DOCX_RECEIPT_UNCONFIRMED');
+            }
+            state.docxMessageId = docxReceipt.messageId;
+            state.status = 'DELIVERED';
+            state.receiptId = pdfReceipt.messageId+','+docxReceipt.messageId;
+            await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+            return {ok:true,receiptId:state.receiptId,objectKey:pdfKey};
+          } catch (_) {
+            try {
+              await assertDeliveryOwnership();
+              state.status = 'UNCERTAIN';
+              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:15552000});
+            } catch {}
+            return {ok:false,code:'CANDIDATE_CV_DELIVERY_UNCERTAIN',retrySafe:false};
+          }
+        };
+
         const coreHandoffEmploymentTask = frontDoorTasks.some(task =>
           ['JOB_SEEKING','CV_REQUEST','APPLICATION_PACK_ANSWER','APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         ) || ['employment','employer-screening-questions'].includes(
