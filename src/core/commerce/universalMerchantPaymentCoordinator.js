@@ -17,16 +17,24 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     throw new TypeError('Universal merchant payment order store is required');
   }
 
-  async function recordCanonicalPayment(provider, reference, canonical, now = Date.now()) {
+  async function recordCanonicalPayment(provider, reference, canonical, now = Date.now(), orderHint = null) {
     if (canonical?.success !== true || canonical.provider !== provider ||
         canonical.reference !== reference || canonical.status !== 'PAID' ||
         !Number.isSafeInteger(canonical.amountCents) || canonical.amountCents <= 0 ||
         canonical.currency !== 'ZAR') {
       return fail('PAYMENT_SETTLEMENT_PROVIDER_EVIDENCE_INVALID', { sideEffects: false });
     }
-    const found = await orderStore.getByPaymentReference(provider, reference);
+    const found = orderHint
+      ? await orderStore.getOwnedOrder(orderHint.actor_id, orderHint.order_id)
+      : await orderStore.getByPaymentReference(provider, reference);
     if (!found.ok) return found;
     const order = found.order;
+    if (order.payment_reference && order.payment_reference !== reference) {
+      return fail('PAYMENT_SETTLEMENT_REFERENCE_MISMATCH', { sideEffects: false });
+    }
+    if (order.payment_provider && order.payment_provider !== provider) {
+      return fail('PAYMENT_SETTLEMENT_PROVIDER_MISMATCH', { sideEffects: false });
+    }
     if (canonical.amountCents !== order.customer_total_cents || canonical.currency !== order.currency) {
       return fail('PAYMENT_SETTLEMENT_AMOUNT_OR_CURRENCY_MISMATCH', { sideEffects: false });
     }
@@ -34,7 +42,8 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
         ['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
       return { ok: true, outcome: 'MERCHANT_PAYMENT_ALREADY_CONFIRMED', orderId: order.order_id };
     }
-    if (order.lifecycle_status !== 'PAYMENT_PENDING' || order.payment_status !== 'PENDING') {
+    if (order.lifecycle_status !== 'PAYMENT_PENDING' ||
+        !['INITIALIZING','PENDING'].includes(order.payment_status)) {
       return fail('MERCHANT_ORDER_NOT_AWAITING_PAYMENT_SETTLEMENT');
     }
     try { await assertWriteOwnership?.(); }
@@ -42,7 +51,8 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     const settled = await orderStore.transition({
       actorId: order.actor_id, orderId: order.order_id, expectedVersion: order.version,
       fromStatus: 'PAYMENT_PENDING', toStatus: 'MERCHANT_PENDING',
-      patch: { payment_status: 'PAID', payment_transaction_id: canonical.transactionId || null,
+      patch: { payment_provider: provider, payment_reference: reference,
+        payment_status: 'PAID', payment_transaction_id: canonical.transactionId || null,
         payment_paid_at: now, merchant_status: 'SUBMISSION_PENDING' }
     }, now);
     if (!settled.ok) {
@@ -123,6 +133,15 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
       });
     } catch (_) {
       return fail('PAYMENT_SESSION_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' });
+    }
+    if (session?.found === true && session.paid === true) {
+      if (typeof paymentAdapter.lookupPayment !== 'function') {
+        return fail('PAID_TRANSACTION_RECOVERY_UNAVAILABLE', { retrySafe: true, sideEffects: 'UNKNOWN' });
+      }
+      let canonical;
+      try { canonical = await paymentAdapter.lookupPayment({ reference: session.reference }); }
+      catch { return fail('PAID_TRANSACTION_RECOVERY_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' }); }
+      return recordCanonicalPayment(paymentAdapter.providerId, session.reference, canonical, now, order);
     }
     if (!session || session.found !== true) {
       if (session?.definitive !== true) {
