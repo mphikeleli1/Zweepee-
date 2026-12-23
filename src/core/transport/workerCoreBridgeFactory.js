@@ -780,6 +780,64 @@ export function createWorkerCoreBridge({
         receivedAt: identity.receivedAt,
         workerClaimToken: input.workerClaimToken
       });
+      const saPreparation = result?.startedTask?.outcome === 'SA_SERVICE_PACK_PREPARED'
+        ? result.startedTask
+        : result?.outcome === 'SA_SERVICE_PACK_PREPARED' ? result : null;
+      if (result?.ok && saPreparation?.task?.status === 'PREPARED' &&
+          typeof saPreparation.task.taskId === 'string' &&
+          saPreparation.preparation?.kind === 'SA_PUBLIC_SERVICE_PREPARATION') {
+        const connectors = executionService?.registry?.list?.() || [];
+        const filingConnectorReady = connectors.some((item) =>
+          item.provider === 'sa-government-submissions' && item.domains.includes('applications'));
+        if (!filingConnectorReady) {
+          return { ...result, governmentSubmission: {
+            ok: false, code: 'GOVERNMENT_FILING_PARTNER_NOT_CONFIGURED',
+            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+          } };
+        }
+        const answers = saPreparation.preparation.answers || {};
+        const previewSummary = Object.entries(answers).map(([key, value]) =>
+          key + ': ' + String(value).slice(0, 1200)).join('\\n').slice(0, 6000);
+        const approval = await runtime.prepareTaskAction({
+          actorId: identity.actorId,
+          taskId: saPreparation.task.taskId,
+          approvalId: 'task-' + crypto.randomUUID(),
+          expiresAt: (typeof input.now === 'function' ? input.now() : Date.now()) + 15 * 60 * 1000,
+          provider: 'sa-government-submissions',
+          domain: 'applications',
+          action: 'SUBMIT_APPLICATION',
+          actionInput: {
+            destination: saPreparation.preparation.destination,
+            payload: answers,
+            previewSummary
+          },
+          now: typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!approval?.ok) {
+          return { ...result, governmentSubmission: {
+            ok: false, code: approval?.code || 'GOVERNMENT_SUBMISSION_PREPARATION_FAILED',
+            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+          } };
+        }
+        const approvalText = [
+          'Review this government application before submission.',
+          'Destination: ' + saPreparation.preparation.destination,
+          'Official route: ' + saPreparation.preparation.officialUrl,
+          'Application details:',
+          previewSummary,
+          'Nothing has been submitted. Press Approve only if every detail is correct.'
+        ].join('\\n\\n');
+        const delivered = await sendTaskApprovalButton({
+          actorId: identity.actorId, taskId: saPreparation.task.taskId,
+          recipient: senderPhoneNumber, approvalText, buttonText: 'Approve submission'
+        });
+        return { ...result, governmentSubmission: {
+          ok: delivered?.ok === true,
+          outcome: delivered?.ok ? 'GOVERNMENT_SUBMISSION_AWAITING_APPROVAL' : 'GOVERNMENT_SUBMISSION_APPROVAL_DELIVERY_UNCERTAIN',
+          taskId: saPreparation.task.taskId, executionId: approval.execution.id,
+          submissionStatus: 'NOT_SUBMITTED', approvalDelivery: delivered
+        } };
+      }
       const merchantEmailQuestion = result?.startedTask?.result?.outcome === 'MERCHANT_CUSTOMER_EMAIL_REQUIRED'
         ? result.startedTask.result : result?.outcome === 'MERCHANT_CUSTOMER_EMAIL_REQUIRED' ? result : null;
       if (merchantEmailQuestion) {
@@ -1038,7 +1096,7 @@ export function createWorkerCoreBridge({
       return result;
   }
 
-  async function sendTaskApprovalButton({ actorId, taskId, recipient } = {}) {
+  async function sendTaskApprovalButton({ actorId, taskId, recipient, approvalText, buttonText } = {}) {
     if (previewOnly || typeof sendInteractiveApproval !== 'function') {
       return { ok: false, code: 'INTERACTIVE_APPROVAL_DELIVERY_UNAVAILABLE' };
     }
