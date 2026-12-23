@@ -6,6 +6,25 @@
 const TABLE = 'core_v2_response_outbox';
 const PROVIDERS = new Set(['GREEN_API', 'META_WEBHOOK']);
 const LEASE_MS = 60_000;
+const ENCRYPTED_PREFIX = 'enc:v1:';
+async function encryptionKey(secret) {
+  if (typeof secret !== 'string' || secret.length < 32) throw new Error('CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY_REQUIRED');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+function encodeBytes(bytes) { let binary=''; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/g,''); }
+function decodeBytes(value) { return Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0)); }
+async function encryptText(value, secret, id) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('mrai-core-response-outbox:v1:'+id)},await encryptionKey(secret),new TextEncoder().encode(value));
+  return ENCRYPTED_PREFIX+encodeBytes(new Uint8Array([...iv,...new Uint8Array(data)]));
+}
+async function decryptText(value, secret, id) {
+  if(typeof value!=='string'||!value.startsWith(ENCRYPTED_PREFIX)) throw new Error('CORE_RESPONSE_OUTBOX_CIPHERTEXT_INVALID');
+  const bytes=decodeBytes(value.slice(ENCRYPTED_PREFIX.length)); if(bytes.length<29) throw new Error('CORE_RESPONSE_OUTBOX_CIPHERTEXT_INVALID');
+  const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:new TextEncoder().encode('mrai-core-response-outbox:v1:'+id)},await encryptionKey(secret),bytes.slice(12));
+  return new TextDecoder().decode(data);
+}
 const fail = (code) => ({ ok: false, code });
 
 async function sha256(value) {
@@ -24,7 +43,7 @@ function valid(input) {
     input.responseText.length <= 4000;
 }
 
-export function createD1ResponseOutbox(db) {
+export function createD1ResponseOutbox(db, { encryptionSecret = null } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Core response outbox requires a Core D1 binding');
   }
@@ -45,16 +64,19 @@ export function createD1ResponseOutbox(db) {
     async enqueue(input = {}, now = Date.now()) {
       if (!valid(input) || !Number.isSafeInteger(now) || now < 0) return fail('INVALID_RESPONSE_OUTBOX_ENTRY');
       const responseHash = await sha256(input.responseText);
+      if (input.sensitive === true && (!encryptionSecret || encryptionSecret.length < 32)) return fail('RESPONSE_OUTBOX_ENCRYPTION_NOT_CONFIGURED');
       const outboxId = 'response-' + await sha256([
         input.actorId, input.provider, input.inboundEventId, input.taskId
       ].join(':'));
+      const responseCiphertext = input.sensitive === true ? await encryptText(input.responseText,encryptionSecret,outboxId) : null;
+      const responseText = input.sensitive === true ? null : input.responseText;
       const inserted = await db.prepare(`
         INSERT OR IGNORE INTO ${TABLE}
           (outbox_id,actor_id,provider,inbound_event_id,task_id,execution_id,recipient,
-           response_text,response_hash,status,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,'PENDING',?,?)
+           response_text,response_ciphertext,response_hash,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)
       `).bind(outboxId,input.actorId,input.provider,input.inboundEventId,input.taskId,
-        input.executionId,input.recipient,input.responseText,responseHash,now,now).run();
+        input.executionId,input.recipient,responseText,responseCiphertext,responseHash,now,now).run();
       if (Number(inserted?.meta?.changes || 0) === 1) return { ok: true, outboxId, created: true };
       const existing = await db.prepare(`
         SELECT outbox_id,execution_id,recipient,response_hash,status
@@ -106,10 +128,16 @@ export function createD1ResponseOutbox(db) {
       `).bind(token,now+LEASE_MS,now,outboxId).run();
       if (Number(updated?.meta?.changes || 0) !== 1) return fail('RESPONSE_OUTBOX_CLAIM_CONFLICT');
       const entry = await db.prepare(`
-        SELECT outbox_id,provider,recipient,response_text,actor_id,task_id,execution_id
+        SELECT outbox_id,provider,recipient,response_text,response_ciphertext,actor_id,task_id,execution_id
         FROM ${TABLE} WHERE outbox_id=? AND status='SENDING' AND claim_token=? LIMIT 1
       `).bind(outboxId,token).first();
       if (!entry) return fail('RESPONSE_OUTBOX_CLAIM_LOOKUP_FAILED');
+      if (entry.response_ciphertext) {
+        try { if (!encryptionSecret) return fail('RESPONSE_OUTBOX_ENCRYPTION_NOT_CONFIGURED'); entry.response_text = await decryptText(entry.response_ciphertext,encryptionSecret,outboxId); }
+        catch { return fail('RESPONSE_OUTBOX_DECRYPTION_FAILED'); }
+      }
+      if (typeof entry.response_text !== 'string' || !entry.response_text) return fail('RESPONSE_OUTBOX_BODY_MISSING');
+      delete entry.response_ciphertext;
       return { ok: true, token, entry };
     },
 
