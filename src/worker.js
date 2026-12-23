@@ -4894,28 +4894,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
     }
 
-    if (path === '/api/v25/webhook/payfast' && method === 'POST') {
-      const rawPayFastBody = await readTextBodyLimited(request, 64 * 1024);
-      if (!rawPayFastBody.ok) return new Response(rawPayFastBody.code, { status: rawPayFastBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
-      const rawText = rawPayFastBody.value;
-      const params = Object.fromEntries(new URLSearchParams(rawText));
-      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID, env?.PAYFAST_MERCHANT_KEY, env?.PAYFAST_PASSPHRASE);
-
-      if (!payfast.verifyWebhookSignature(params)) {
-        return new Response('Invalid PayFast Signature', { status: 400 });
-      }
-
-      // PayFast notifications are not accepted as proof of a food-order payment
-      // until server-side ITN validation, order/reference matching, and amount
-      // verification are implemented. Never create a fallback reference or ledger
-      // entry from an untrusted notification.
-      return new Response(JSON.stringify({
-        status: 'not_processed',
-        paymentRecorded: false,
-        message: 'PayFast order notifications are not enabled for restaurant checkout.'
-      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
-    }
-
     if (path === '/api/v25/food/refunds/request' && method === 'POST') {
       const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
       if (approverId.length < 2) {
