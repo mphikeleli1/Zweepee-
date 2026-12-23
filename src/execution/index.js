@@ -1,3 +1,5 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
+
 export const EXECUTION_STATES = Object.freeze({
   PREPARED: 'PREPARED', APPROVED: 'APPROVED', SUBMITTED: 'SUBMITTED',
   SUCCEEDED: 'SUCCEEDED', FAILED: 'FAILED', UNKNOWN: 'UNKNOWN'
@@ -25,11 +27,13 @@ export class ConnectorRegistry {
   #connectors = new Map();
   register({ provider, domains, adapter }) {
     provider = requiredString(provider, 'provider');
+    if (!/^[A-Za-z0-9._:-]{2,100}$/.test(provider)) throw new TypeError('Valid connector provider identity required');
+    if (this.#connectors.has(provider)) throw new Error('CONNECTOR_PROVIDER_ALREADY_REGISTERED');
     if (!Array.isArray(domains) || !domains.length || domains.some(d => !EXECUTION_DOMAINS.includes(d))) {
       throw new TypeError('Valid connector domains required');
     }
-    for (const method of ['prepare', 'execute', 'verify']) {
-      if (typeof adapter?.[method] !== 'function') throw new TypeError('Adapter must implement ' + method);
+    if (!hasProviderAdapterContract(adapter, ['prepare', 'execute', 'verify'], { requireProviderId: false })) {
+      throw new TypeError('Adapter must implement the shared prepare/execute/verify provider contract');
     }
     this.#connectors.set(provider, { provider, domains: [...new Set(domains)], adapter });
     return this;
