@@ -311,7 +311,7 @@ export function createWorkerCoreBridge({
       'No payment, sale, collection or delivery is started.',
       '',
       'Press Publish listing only if these details are correct and you authorise publication.'
-    ].join('\\n');
+    ].join('\n');
     try {
       await assertWriteOwnership();
       const receipt = await sendInteractiveApproval(recipient,{
@@ -797,7 +797,7 @@ export function createWorkerCoreBridge({
         }
         const answers = saPreparation.preparation.answers || {};
         const previewSummary = Object.entries(answers).map(([key, value]) =>
-          key + ': ' + String(value).slice(0, 1200)).join('\\n').slice(0, 6000);
+          key + ': ' + String(value).slice(0, 1200)).join('\n').slice(0, 6000);
         const approval = await runtime.prepareTaskAction({
           actorId: identity.actorId,
           taskId: saPreparation.task.taskId,
@@ -826,7 +826,7 @@ export function createWorkerCoreBridge({
           'Application details:',
           previewSummary,
           'Nothing has been submitted. Press Approve only if every detail is correct.'
-        ].join('\\n\\n');
+        ].join('\n\n');
         const delivered = await sendTaskApprovalButton({
           actorId: identity.actorId, taskId: saPreparation.task.taskId,
           recipient: senderPhoneNumber, approvalText, buttonText: 'Approve submission'
@@ -1359,7 +1359,7 @@ export function createWorkerCoreBridge({
       try {
         await assertWriteOwnership();
         const delivery = await sendResponseMessage(recipient.phone, {
-          text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}\\n\\nThis private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
+          text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}\n\nThis private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
         });
         if (delivery?.success !== true) throw new Error('CLIENT_ROOM_PROVIDER_SEND_NOT_CONFIRMED');
         return { ok:true,outcome:'PROFESSIONAL_CLIENT_ROOM_INVITATION_DELIVERED',
