@@ -250,8 +250,11 @@ export function createEmploymentApplicationSubmissionCoordinator({
         continue;
       }
 
-      const permission = await db.prepare(`SELECT candidate_id FROM employment_candidates
-        WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL`).bind(row.candidate_id).first();
+      const permission = await db.prepare(`SELECT c.candidate_id,a.approved_snapshot_hash FROM employment_candidates c
+        JOIN employment_applications a ON a.candidate_id=c.candidate_id
+        WHERE c.candidate_id=? AND a.application_id=? AND a.status='SUBMITTING'
+          AND a.approval_status='APPROVED' AND c.application_mandate=1 AND c.consent_revoked_at IS NULL`)
+        .bind(row.candidate_id,row.application_id).first();
       if (!permission) {
         const at = Date.now();
         const stopped = await transition({
@@ -261,6 +264,36 @@ export function createEmploymentApplicationSubmissionCoordinator({
           evidenceReference:row.application_ref,now:at
         });
         if (stopped.ok) result.applicationsCancelledAfterClaim++;
+        continue;
+      }
+      if (permission.approved_snapshot_hash !== row.approved_snapshot_hash) {
+        const at = Date.now();
+        const invalidated = await transition({
+          applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'CANCELLED',approvalStatus:'INVALID',
+          eventType:'APPROVED_SNAPSHOT_CHANGED_AFTER_CLAIM',
+          detail:'The approved application snapshot changed after Core claimed the submission. No provider handoff was made.',
+          now:at
+        });
+        if (invalidated.ok) result.invalidApprovalsQuarantined++;
+        continue;
+      }
+      const vacancyAtHandoff = await db.prepare(`SELECT status,source_verified,expires_at,source_name,updated_at
+        FROM employment_vacancies WHERE vacancy_id=?`).bind(row.vacancy_id).first();
+      const handoffAt = Date.now();
+      const staleSourceAtHandoff = ['Lever public job board — ','Greenhouse public job board — ']
+        .some(prefix=>String(vacancyAtHandoff?.source_name||'').startsWith(prefix)) &&
+        Number(vacancyAtHandoff?.updated_at||0)<=handoffAt-LEVER_SOURCE_FRESHNESS_MS;
+      if (!vacancyAtHandoff || vacancyAtHandoff.status!=='ACTIVE' ||
+          Number(vacancyAtHandoff.source_verified)!==1 ||
+          (vacancyAtHandoff.expires_at!=null&&Number(vacancyAtHandoff.expires_at)<=handoffAt) ||
+          staleSourceAtHandoff) {
+        const expired = await transition({
+          applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'EXPIRED',approvalStatus:'EXPIRED',
+          eventType:'VACANCY_INVALIDATED_BEFORE_PROVIDER_HANDOFF',
+          detail:'The vacancy closed, expired, became unverified or its source became stale after the dispatch claim. No provider handoff was made.',
+          now:handoffAt
+        });
+        if (expired.ok) result.applicationsExpired++;
         continue;
       }
 
@@ -278,7 +311,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           },
           candidate:{
             fullName:snapshot.candidateProfile.fullName||snapshot.candidateProfile.name||row.full_name,
-            phone:row.phone_number,profile:snapshot.candidateProfile
+            phone:snapshot.candidateProfile.phone || row.phone_number,profile:snapshot.candidateProfile
           }
         });
       } catch {
