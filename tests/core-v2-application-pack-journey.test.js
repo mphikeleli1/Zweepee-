@@ -318,6 +318,43 @@ test('Core refuses application-specific CV approval if the stored PDF changed af
   assert.equal(saved.cvApproval,undefined);
 });
 
+test('Core rejects application approval if candidate profile changes after the tailored CV was approved', async () => {
+  const store = stores();
+  store.tasks.set('wa:27820000000:task-application-1',plannedTask());
+  const db = makeDb({questions:[]});
+  let currentProfile = {...profile};
+  let submitApprovalCalls = 0;
+  const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
+    db,...store,
+    applicationEngine:{
+      async approveApplication(){submitApprovalCalls++;return {success:true};},
+      async declineApplication(){return {success:true};}
+    },
+    async resolveCandidateProfile(){return currentProfile;}
+  });
+  const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
+  const delivered = await adapter.advance({actorId:'wa:27820000000',journey:started.journey,answer:'yes',now:200});
+  const cvApproved = await adapter.advance({
+    actorId:'wa:27820000000',journey:delivered.journey,
+    answer:'CV APPROVED '+delivered.journey.data.applicationRef,now:250
+  });
+  assert.equal(cvApproved.ok,true);
+  const reviewed = await adapter.advance({
+    actorId:'wa:27820000000',journey:cvApproved.journey,
+    answer:'PACK REVIEWED '+cvApproved.journey.data.applicationRef,now:300
+  });
+  assert.equal(reviewed.ok,true);
+  currentProfile = {...profile,profileUpdatedAt:2};
+  const approval = await adapter.advance({
+    actorId:'wa:27820000000',journey:reviewed.journey,
+    answer:'APPROVE '+reviewed.journey.data.applicationRef,now:350
+  });
+  assert.equal(approval.ok,false);
+  assert.equal(approval.code,'APPLICATION_APPROVAL_PROFILE_SUPERSEDED');
+  assert.equal(submitApprovalCalls,0);
+});
+
 test('application-pack start fails closed for unverified or stale vacancies', async () => {
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
