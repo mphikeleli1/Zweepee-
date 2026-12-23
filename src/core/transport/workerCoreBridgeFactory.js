@@ -312,6 +312,53 @@ export function createWorkerCoreBridge({
     }
   }
 
+  async function sendMarketplaceBuyerMatches({ preparation, recipient } = {}) {
+    if (previewOnly || typeof sendResponseMessage !== 'function' ||
+        recipient !== senderPhoneNumber || preparation?.kind !== 'MARKETPLACE_BUYER_SEARCH_REQUEST') {
+      return {ok:false,code:'MARKETPLACE_BUYER_RESULT_DELIVERY_UNAVAILABLE'};
+    }
+    const matches = Array.isArray(preparation.matchingListings)
+      ? preparation.matchingListings.slice(0,3) : [];
+    let text;
+    if (!matches.length) {
+      text = 'I saved your Marketplace search request, but there are no published listings matching those details in that area right now. I will not invent or show unverified listings. You can try a nearby area or adjust the item, condition or budget.';
+    } else {
+      const lines = matches.map((item,index) => {
+        const price = Number.isSafeInteger(item.asking_price_cents)
+          ? 'R' + (item.asking_price_cents/100).toFixed(2) : 'Price unavailable';
+        return [
+          (index+1)+'. '+String(item.item_name || 'Item').slice(0,120),
+          'Condition: '+String(item.condition_label || 'Not stated').slice(0,80),
+          'Price: '+price,
+          'Area: '+String(item.locality || 'Not stated').slice(0,100)
+        ].join('\\n');
+      });
+      text = 'I found '+matches.length+' published Marketplace match'+(matches.length===1?'':'es')+' for your search:\\n\\n'+
+        lines.join('\\n\\n')+
+        '\\n\\nChoose a listing below to send the seller an enquiry. Your phone number is not shared.';
+    }
+    try {
+      await assertWriteOwnership();
+      let receipt;
+      if (matches.length && typeof sendInteractiveApproval === 'function') {
+        receipt = await sendInteractiveApproval(recipient,{
+          text,
+          buttons:matches.map((item,index)=>({
+            buttonId:'core:v1:marketplace-enquire:'+item.listing_id,
+            buttonText:'Ask about '+(index+1)
+          }))
+        });
+      } else {
+        receipt = await sendResponseMessage(recipient,{text});
+      }
+      if (receipt?.success !== true) return {ok:false,code:'MARKETPLACE_BUYER_RESULT_DELIVERY_UNCERTAIN',retrySafe:false};
+      return {ok:true,outcome:'MARKETPLACE_BUYER_RESULTS_DELIVERED',
+        resultCount:matches.length,messageId:receipt.messageId || null};
+    } catch (_) {
+      return {ok:false,code:'MARKETPLACE_BUYER_RESULT_DELIVERY_UNCERTAIN',retrySafe:false};
+    }
+  }
+
   async function handleFrontDoor({
     frontDoorInterpretation,
     messageText,
@@ -804,6 +851,15 @@ export function createWorkerCoreBridge({
           recipient:senderPhoneNumber
         });
         return {...result,marketplacePublicationApproval:approval};
+      }
+      const buyerPreparation = marketplacePreparation?.preparation ||
+        marketplacePreparation?.task?.preparedActionRef || null;
+      if (result?.ok && ['MARKETPLACE_PREPARATION_SAVED','MARKETPLACE_PREPARATION_ALREADY_SAVED'].includes(marketplacePreparation?.outcome) &&
+          buyerPreparation?.kind === 'MARKETPLACE_BUYER_SEARCH_REQUEST') {
+        const delivery = await sendMarketplaceBuyerMatches({
+          preparation:buyerPreparation,recipient:senderPhoneNumber
+        });
+        return {...result,marketplaceBuyerResults:delivery};
       }
       if (result?.ok && result.outcome === 'UNIVERSAL_MERCHANT_BASKET_SELECTED') {
         const approval = await prepareAndSendUniversalMerchantOrderApproval({
