@@ -298,8 +298,8 @@ Remaining cutover gates:
 - The application-pack adapter no longer imports or constructs `EmploymentJourneyEngine` for the candidate's final APPROVE/DECLINE decision. Core now owns the exact application-record transition and its audit event.
 - Approval is bound to the actor-owned application, candidate, vacancy, exact approved snapshot, candidate profile revision, active/verified vacancy, current expiry/freshness, and live application mandate/consent. Decline is bound to the same candidate/application/vacancy tuple and only transitions a still-pending approval.
 - The status transition and corresponding audit event are issued in one D1 batch. If either statement does not report its expected single-row change, Core fails closed and does not advance the journey as approved/declined.
-- The approval decision no longer depends on a legacy engine instance. The scheduled provider submission/reconciliation dispatcher still uses the legacy engine and remains the next migration boundary.
-- The architecture audit now checks that the Core application-pack adapter has no legacy engine coupling and retains the batched decision/audit boundary. The test fixtures still need updating to exercise this new Core-owned database path; no tests, audit or build have been run. This change is saved source only and is not runtime-verified.
+- The approval decision no longer depends on a legacy engine instance. The remaining scheduled provider submission/recovery boundary was subsequently moved into Core; see the employment submission section below.
+- The architecture audit now checks that the Core application-pack adapter has no legacy engine coupling and retains the batched decision/audit boundary. The original test fixtures were updated later in this branch to exercise the direct Core-owned database path. Validation remains outstanding; this is saved source only and is not runtime-verified.
 
 
 ### Employment application submission and recovery moved into Core
