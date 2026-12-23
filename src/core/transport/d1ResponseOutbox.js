@@ -73,7 +73,7 @@ export function createD1ResponseOutbox(db) {
         return fail('INVALID_RESPONSE_OUTBOX_LIST');
       }
       const result = await db.prepare(`
-        SELECT outbox_id,provider,inbound_event_id,task_id,execution_id,created_at
+        SELECT outbox_id,provider,recipient,inbound_event_id,task_id,execution_id,created_at
         FROM ${TABLE} WHERE actor_id=? AND status='PENDING'
         ORDER BY created_at ASC LIMIT ?
       `).bind(actorId,limit).all();
