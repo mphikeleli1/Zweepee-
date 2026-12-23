@@ -34,7 +34,7 @@ export function createCandidateCvReviewButtonAdapter({
       return fail('CANDIDATE_CV_APPROVAL_BUTTON_INVALID');
     }
     const assertOwned = async () => {
-      if (!assertWriteOwnership) return true;
+      if (typeof assertWriteOwnership !== 'function') return false;
       try { await assertWriteOwnership(); return true; }
       catch (_) { return false; }
     };
@@ -81,6 +81,10 @@ export function createCandidateCvReviewButtonAdapter({
     }
 
     if (approval.status === 'PENDING') {
+      // Revalidate the sender fence after all lookups and immediately before
+      // consuming the single-use approval. The inbound lease may have expired
+      // while D1 reads were in flight.
+      if (!await assertOwned()) return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
       const consumed = await consumeApproval(approvalStore,{
         actorId,approvalId,taskId:task.taskId,actionId:'candidate.cv.approve',
         targetRef:task.preparedActionRef.cvObjectKey,
