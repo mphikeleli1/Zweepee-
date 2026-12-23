@@ -80,3 +80,29 @@ test('renders a source snapshot without presenting it as verified final status',
   assert.match(result, /latest record returned by the National Treasury feed/i);
   assert.match(result, /not a verified eligibility decision or official status confirmation/i);
 });
+
+test('bid preparation shows only source-published eligibility text and document links', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_CAPTURED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_BID_PREPARATION',
+      sourceLookup: {
+        ok: true,
+        found: true,
+        tender: {
+          title: 'Protective clothing supply',
+          tenderReference: 'TND-789',
+          eligibilityCriteria: 'Supplier must provide relevant certification.',
+          submissionMethodDetails: 'Submit through the official portal.',
+          documents: [{ title: 'Bid specification', url: 'https://www.etenders.gov.za/specification.pdf' }]
+        },
+        coverageWarning: 'Verify the official notice.'
+      }
+    }
+  });
+  assert.match(result, /Supplier must provide relevant certification/);
+  assert.match(result, /Bid specification/);
+  assert.match(result, /https:\/\/www\.etenders\.gov\.za\/specification\.pdf/);
+  assert.match(result, /Nothing has been submitted/);
+});
