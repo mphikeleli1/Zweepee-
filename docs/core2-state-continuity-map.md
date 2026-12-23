@@ -83,7 +83,7 @@ Source wiring and regression tests have been added, but they have not been run. 
 
 ## Employment onboarding KV continuity (read-only)
 
-`jobOnboardingActive` and `parkedJobOnboarding` in `mrai_journey_state` are only session flags. The actual interview step and candidate answers live in the separate `job_onboard:<WhatsApp actor>` KV record, read by `JobSeekerOnboardingEngine.getOnboardingState()`.
+`jobOnboardingActive` and `parkedJobOnboarding` in `mrai_journey_state` are only session flags. The actual interview step and candidate answers live in the separate `job_onboard:<WhatsApp actor>` KV record, read by `CoreJobSeekerOnboardingCoordinator.getOnboardingState()`.
 
 `src/core/compatibility/legacyEmploymentOnboarding.js` now validates that exact KV snapshot and prepares a typed `employment.candidate` Core journey input. It preserves the saved interview step and answers, binds the prepared input to the verified Core actor supplied by the caller, and fingerprints the exact KV payload. Paused, completed, upload-dependent, malformed and unsupported states are rejected for domain review.
 
