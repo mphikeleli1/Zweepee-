@@ -131,3 +131,31 @@ test('explains a temporary source outage without inventing tender results', () =
   assert.match(result, /could not reach the official National Treasury tender-data feed/i);
   assert.match(result, /no current tender result or status has been confirmed/i);
 });
+
+
+test('bid readiness response labels every supplier answer unverified', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_CAPTURED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_BID_PREPARATION',
+      supplierReadiness: {
+        checks: [
+          { key: 'csd_registration', status: 'USER_DECLARED_YES' },
+          { key: 'tax_compliance', status: 'USER_DECLARED_NOT_SURE' },
+          { key: 'bbbee_evidence', status: 'USER_DECLARED_NO' },
+          { key: 'industry_certifications', status: 'NOT_DECLARED' }
+        ]
+      },
+      sourceLookup: {
+        ok: true,
+        found: true,
+        tender: { title: 'Tender', documents: [] },
+        coverageWarning: 'Verify the full notice.'
+      }
+    }
+  });
+  assert.match(result, /your answers, not independent verification/i);
+  assert.match(result, /csd registration: user declared yes/i);
+  assert.match(result, /eligibility: not assessed/i);
+});
