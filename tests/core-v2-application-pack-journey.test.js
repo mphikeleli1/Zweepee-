@@ -160,8 +160,11 @@ test('application-pack journey persists screening answers, review and safe prepa
     deliverApplicationPack: async ({ idempotencyKey }) => ({ success: true, receiptId: 'receipt:' + idempotencyKey }),
     db, ...store,
     applicationEngine: {
-      async approveApplication(actorId, ref) {
-        approvalCalls.push({ decision: 'approve', actorId, ref });
+      async approveApplication(actorId, ref, approvedSnapshot) {
+        approvalCalls.push({
+          decision:'approve',actorId,ref,
+          cvObjectKey:approvedSnapshot?.cvObjectKey,cvSha256:approvedSnapshot?.cvSha256
+        });
         const row = [...db.applications.values()].find(item => item.application_ref === ref);
         row.status = 'QUEUED'; row.approval_status = 'APPROVED';
         return { success: true, applicationRef: ref };
@@ -231,6 +234,13 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(wrongCvApproval.ok,false);
   assert.equal(wrongCvApproval.code,'EXACT_APPLICATION_CV_APPROVAL_REQUIRED');
 
+  const packReviewTooEarly = await adapter.advance({
+    actorId:'wa:27820000000',journey:reviewed.journey,
+    answer:'PACK REVIEWED '+reviewed.journey.data.applicationRef,now:355
+  });
+  assert.equal(packReviewTooEarly.ok,false);
+  assert.equal(packReviewTooEarly.code,'EXACT_APPLICATION_CV_APPROVAL_REQUIRED');
+
   const cvApproved = await adapter.advance({
     actorId:'wa:27820000000',journey:reviewed.journey,
     answer:'CV APPROVED '+reviewed.journey.data.applicationRef,now:360
@@ -277,6 +287,8 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(approved.task.preparedActionRef.submissionStatus, 'QUEUED');
   assert.equal(approved.submitted, false);
   assert.deepEqual(approvalCalls.map(item => item.decision), ['approve']);
+  assert.equal(approvalCalls[0].cvObjectKey,cvSnapshot.cvApproval.objectKey);
+  assert.equal(approvalCalls[0].cvSha256,cvSnapshot.cvApproval.sha256);
 });
 
 test('application-pack start fails closed for unverified or stale vacancies', async () => {
