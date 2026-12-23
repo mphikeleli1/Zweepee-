@@ -1100,6 +1100,37 @@ export function createWorkerCoreBridge({
       if (!responseDispatcher) return Promise.resolve({ ok: false, code: 'RESPONSE_DELIVERY_TRANSPORT_NOT_CONFIGURED' });
       return responseDispatcher.deliverPending(actorId, options);
     },
+    async notifyMarketplaceSellerEnquiry({ sellerActorId, enquiryId, listingTitle, buyerMessage, provider, eventId, now = Date.now() } = {}) {
+      if (previewOnly || !responseDispatcher || provider !== 'GREEN_API' ||
+          typeof sellerActorId !== 'string' || !sellerActorId ||
+          typeof enquiryId !== 'string' || !enquiryId ||
+          typeof eventId !== 'string' || !eventId) {
+        return {ok:false,code:'MARKETPLACE_SELLER_NOTIFICATION_NOT_CONFIGURED'};
+      }
+      try { await assertWriteOwnership(); }
+      catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
+      const recipient = await actorLinkStore.resolveRecipient({actorId:sellerActorId,now});
+      if (!recipient?.ok || recipient.provider !== 'GREEN_API' ||
+          typeof recipient.address !== 'string') {
+        return {ok:false,code:'MARKETPLACE_SELLER_WHATSAPP_NOT_VERIFIED'};
+      }
+      const phone = recipient.address.replace(/@c\\.us$/,'');
+      if (!/^\\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_SELLER_RECIPIENT_INVALID'};
+      const responseText = [
+        'New enquiry on your mrAI Marketplace listing: '+String(listingTitle || 'your listing').slice(0,160),
+        'Buyer message: '+String(buyerMessage || 'I am interested in this listing. Is it still available?').slice(0,1000),
+        'Open mrAI and ask to view your Marketplace enquiries to continue. The buyer’s phone number has not been shared.'
+      ].join('\\n\\n');
+      const queued = await runtime.responseOutbox.enqueue({
+        actorId:sellerActorId,provider:'GREEN_API',inboundEventId:eventId,
+        taskId:enquiryId,executionId:'marketplace-enquiry:'+enquiryId,
+        recipient:phone,responseText
+      },now);
+      if (!queued?.ok) return queued;
+      const delivery = await responseDispatcher.deliverPending(sellerActorId,{now});
+      return {ok:true,outcome:delivery?.ok?'MARKETPLACE_SELLER_NOTIFIED':'MARKETPLACE_SELLER_NOTIFICATION_QUEUED',
+        delivery};
+    },
     prepareAndSendUniversalMerchantOrderApproval,
     async prepareAndSendTaskExecutionRequest(input = {}) {
       if (previewOnly || typeof sendInteractiveApproval !== 'function') {
