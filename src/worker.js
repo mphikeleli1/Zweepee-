@@ -4679,82 +4679,91 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
 
       try {
-      // Restaurant payments are matched to the persisted order and exact total.
-      // Paystack's signed charge.success event is the payment evidence; no
-      // generic ledger split or caller-supplied amount is trusted.
-      const restaurantOrders = new RestaurantMenuService(env?.DB);
-      const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
-      if (foodOrder) {
-        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
-        if (Number(foodOrder.customer_total_cents) !== amountCents ||
-            (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
-          const paymentClaimKey = `paystack_${eventId}`;
-          const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
-          const mismatchRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertPaymentClaimOwnership});
-          const recorded = await mismatchRuntime.recordLegacyFoodPaymentReconciliation({
-            eventId:String(eventId),paymentReference:String(txId),amountCents,
-            status:'NEEDS_RECONCILIATION',
-            resolutionNote:'Verified charge did not match the pending order amount, transaction or state',now:Date.now()
-          });
-          if (!recorded?.ok) return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:recorded?.code||'CORE_RECONCILIATION_STORE_UNAVAILABLE'}),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
-          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
-        const paymentClaimKey = `paystack_${eventId}`;
-        const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
-        const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertPaymentClaimOwnership);
-        const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
-        const coreFoodRuntime = createFoodCoreRuntime(env, { assertWriteOwnership: assertPaymentClaimOwnership });
-        const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
-          env, restaurantOrders:guardedRestaurantOrders, order: foodOrder,
-          paymentData: {
-            reference: txId, transactionId: providerTransactionId,
-            amountCents, currency: payload.data.currency,
-            split: payload.data.split, feeCents: payload.data.fees,
-            paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
-          },
-          source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
+      // The Worker authenticates the provider event and owns its durable
+      // delivery lease. Core owns order matching, payment-state decisions,
+      // reconciliation and the complete paid-order fulfilment lifecycle.
+      if (txId.includes('concierge')) {
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
+          reference: txId,
+          amountCents,
+          gateway: 'PAYSTACK',
+          isSuccess: true
         });
-        if (!settlement.ok) {
-          const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
-            eventId:String(eventId),paymentReference:String(txId),amountCents,status:'NEEDS_RECONCILIATION',
-            resolutionNote:`Shared settlement coordinator rejected payment: ${String(settlement.reason || 'unknown').slice(0,300)}`,now:Date.now()
-          });
-          if (!recorded?.ok) return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:recorded?.code||'CORE_RECONCILIATION_STORE_UNAVAILABLE'}),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
-          await idempotency.complete(`paystack_${eventId}`, {
-            processed: false, reconciliationRequired: true, reason: settlement.reason
-          });
-          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false,
-            fulfillmentStarted: false, reconciliationRequired: true, reason: settlement.reason }),
-            { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
-        if (settlement.retryRequired) {
-          await idempotency.release(`paystack_${eventId}`);
-          return new Response(JSON.stringify({
-            status: 'retry_required', orderId: foodOrder.order_id, paymentRecorded: true,
-            courierBooked: false, courierError: settlement.courierError
-          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
-        }
-        await idempotency.complete(`paystack_${eventId}`, {
-          processed: true, orderId: foodOrder.order_id,
-          paymentRecorded: settlement.paymentRecorded,
-          courierBooked: settlement.courierBooked,
-          reconciliationRequired: settlement.reconciliationRequired,
-          courierError: settlement.courierError || null
+        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
+        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), {
+          headers: { 'Content-Type': 'application/json' }
         });
-        const followUpRequired = !settlement.splitVerified ||
-          settlement.reconciliationRequired || !settlement.courierBooked;
-        return new Response(JSON.stringify({
-          status: followUpRequired ? 'accepted' : 'success',
-          orderId: foodOrder.order_id,
-          paymentRecorded: settlement.paymentRecorded,
-          courierBooked: settlement.courierBooked,
-          reconciliationRequired: followUpRequired,
-          courierError: settlement.courierError || null
-        }), { status: followUpRequired ? 202 : 200,
-          headers: { 'Content-Type': 'application/json' } });
       }
 
+      const paymentClaimKey = `paystack_${eventId}`;
+      const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
+      const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertPaymentClaimOwnership);
+      const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
+      const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertPaymentClaimOwnership});
+      const settlement = await coreFoodRuntime.processLegacyFoodPaymentWebhook({
+        restaurantOrders:guardedRestaurantOrders,
+        paymentData:{
+          reference:txId,transactionId:providerTransactionId,amountCents,
+          currency:payload.data.currency,split:payload.data.split,feeCents:payload.data.fees,
+          paidAt:payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+        },
+        eventId:String(eventId)
+      });
+      if (!settlement?.ok) {
+        return new Response(JSON.stringify({
+          status:'reconciliation_unavailable',
+          reason:settlement?.reason || 'CORE_FOOD_PAYMENT_PROCESSING_UNAVAILABLE'
+        }),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
+      }
+      if (settlement.outcome === 'UNMATCHED_PAYMENT') {
+        const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
+          eventId:String(eventId),paymentReference:String(txId),amountCents,
+          status:'NEEDS_RECONCILIATION',now:Date.now()
+        });
+        if (!recorded?.ok) return new Response(JSON.stringify({
+          status:'reconciliation_unavailable',reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE'
+        }),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
+        await idempotency.complete(`paystack_${eventId}`,{
+          processed:true,paymentRecorded:false,reconciliationRequired:true
+        });
+        return new Response(JSON.stringify({
+          status:'accepted',eventProcessed:eventType,paymentRecorded:false,reconciliationRequired:true,
+          message:'Verified Paystack payment received but no matching internal order was found. It has been recorded for reconciliation.'
+        }),{status:202,headers:{'Content-Type':'application/json'}});
+      }
+      if (settlement.outcome === 'RECONCILIATION_REQUIRED') {
+        await idempotency.complete(`paystack_${eventId}`,{
+          processed:false,reconciliationRequired:true,reason:settlement.reason
+        });
+        return new Response(JSON.stringify({
+          status:'accepted',paymentRecorded:false,fulfillmentStarted:false,
+          reconciliationRequired:true,reason:settlement.reason
+        }),{status:202,headers:{'Content-Type':'application/json'}});
+      }
+      if (settlement.retryRequired) {
+        await idempotency.release(`paystack_${eventId}`);
+        return new Response(JSON.stringify({
+          status:'retry_required',orderId:settlement.orderId || null,paymentRecorded:true,
+          courierBooked:false,courierError:settlement.courierError
+        }),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
+      }
+      await idempotency.complete(`paystack_${eventId}`,{
+        processed:true,paymentRecorded:settlement.paymentRecorded,
+        courierBooked:settlement.courierBooked,
+        reconciliationRequired:settlement.reconciliationRequired,
+        courierError:settlement.courierError || null
+      });
+      const followUpRequired = !settlement.splitVerified ||
+        settlement.reconciliationRequired || !settlement.courierBooked;
+      return new Response(JSON.stringify({
+        status:followUpRequired?'accepted':'success',
+        orderId:settlement.orderId || null,
+        paymentRecorded:settlement.paymentRecorded,
+        courierBooked:settlement.courierBooked,
+        reconciliationRequired:followUpRequired,
+        courierError:settlement.courierError || null
+      }),{status:followUpRequired?202:200,headers:{'Content-Type':'application/json'}});
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
       if (txId.includes('concierge')) {
