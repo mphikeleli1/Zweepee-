@@ -4541,11 +4541,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   throw new Error('FOOD_NOTIFICATION_RECIPIENT_NOT_VERIFIED');
                 }
                 const recipient = await foodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
-                const phone = recipient?.address?.replace(/@c\\.us$/,'');
-                const expectedPhone = String(o.to || '').replace(/@c\\.us$/,'').replace(/^\\+/,'');
+                const phone = recipient?.address?.replace(/@c\.us$/,'');
+                const expectedPhone = String(o.to || '').replace(/@c\.us$/,'').replace(/^\\+/,'');
                 if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
                     recipient.provider !== 'GREEN_API' || typeof phone !== 'string' ||
-                    !/^\\d{7,15}$/.test(phone) || phone !== expectedPhone) {
+                    !/^\d{7,15}$/.test(phone) || phone !== expectedPhone) {
                   throw new Error('FOOD_NOTIFICATION_RECIPIENT_IDENTITY_MISMATCH');
                 }
                 const orderId = String(o.foodOrderId);
@@ -6111,6 +6111,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           inboundEventId:executionId,taskId:'food-notice-task:'+String(orderId),
           executionId,recipient:actualPhone,responseText:text
         },Date.now());
+        if (queued?.ok === true && kind === 'restaurant-order-request') {
+          await env.DB.prepare(`UPDATE restaurant_orders
+            SET core_notification_queued_at=COALESCE(core_notification_queued_at,?),
+                core_notification_outbox_id=COALESCE(core_notification_outbox_id,?)
+            WHERE order_id=?`).bind(Date.now(),queued.outboxId,String(orderId)).run();
+        }
         return queued?.ok === true;
       };
 
@@ -6156,7 +6162,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         o.item_name,o.delivery_address,o.customer_total_cents,o.quote_expires_at,m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
-          AND o.quote_expires_at>?
+          AND o.core_notification_queued_at IS NULL AND o.quote_expires_at>?
         ORDER BY o.created_at ASC LIMIT 20`).bind(now).all();
       for (const notice of pendingRestaurantNotices.results || []) {
         const message = 'New mrAI restaurant order request. Order: '+notice.order_id+
