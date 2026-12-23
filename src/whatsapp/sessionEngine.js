@@ -2131,7 +2131,7 @@ export class WhatsAppSessionEngine {
       }
       delete session.pendingLeverQuestions;
       await this.saveSession(waId, session);
-      const dispatch = await this.employmentCoordinator.dispatchQueuedWork({ limit: 1, applicationId: pending.applicationId });
+      const dispatch = await this.employmentCoordinator.dispatchEmploymentApplications({ limit: 1, applicationId: pending.applicationId });
       if (dispatch?.applicationsSubmitted > 0) {
         await this.employmentCoordinator.clearPendingLeverQuestions(waId, pending.applicationId);
         const journey = await this.employmentCoordinator.getCandidateJourney(waId);
