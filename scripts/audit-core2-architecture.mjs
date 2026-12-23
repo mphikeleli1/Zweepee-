@@ -52,6 +52,7 @@ export async function collectCore2ArchitectureAudit() {
     }
   }
   const worker = get('src/worker.js');
+const personalAgent = get('src/agents/personalAgent.js');
   const session = get('src/whatsapp/sessionEngine.js');
   const round2 = get('src/whatsapp/round2Handlers.js');
   const regression = get('src/whatsapp/regressionHandlers.js');
@@ -160,6 +161,20 @@ export async function collectCore2ArchitectureAudit() {
     ['src/whatsapp/sessionEngine.js', /export class WhatsAppSessionEngine/]
   ].filter(([file, pattern]) => pattern.test(get(file))).map(([file]) => file);
 
+  const employmentHandoverChecks = {
+    bridgeOwnsCombinedHandover: coreBridgeFactory.includes('async function handoverEmploymentJourney') &&
+      coreBridgeFactory.includes('async function recoverEmploymentOwnerState') &&
+      coreBridgeFactory.includes('async function recoverEmploymentHandover'),
+    durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
+      personalAgent.includes("replay: true"),
+    coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
+      worker.includes("env?.CORE_V2_WHATSAPP_ENABLED === 'true'") &&
+      worker.includes("env?.CORE_DB?.prepare"),
+    legacyEmploymentWritesRequireLegacyOwner:
+      worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
+      worker.includes("const employment = new EmploymentJourneyEngine")
+  };
+
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
@@ -189,6 +204,7 @@ export async function collectCore2ArchitectureAudit() {
     legacyPhraseCounts,
     intentGateChecks,
     intentGateStatus,
+    employmentHandoverChecks,
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
