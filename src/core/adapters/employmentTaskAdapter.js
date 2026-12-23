@@ -29,16 +29,11 @@ function taskEntity(task, type, max = 160) {
 }
 
 
-const CV_CORRECTION_FIELDS = Object.freeze({
-  NAME:'fullName', SUMMARY:'professionalSummary', PROFESSIONAL_SUMMARY:'professionalSummary',
-  HEADLINE:'headline', SKILLS:'skills', EXPERIENCE:'experienceAndSkills',
-  EDUCATION:'highestEducation', QUALIFICATION:'highestEducation',
-  CERTIFICATIONS:'certifications', LANGUAGES:'languages',
-  EMAIL:'email', PHONE:'phone', LOCATION:'location'
-});
+const CV_CONTACT_FIELDS = Object.freeze({NAME:'fullName',EMAIL:'email',PHONE:'phone',LOCATION:'location'});
 
-async function applyCandidateCvCorrection({ db, profile, actorId, section, change, now }) {
-  const field = CV_CORRECTION_FIELDS[String(section || '').trim().toUpperCase()];
+async function applyCandidateCvCorrection({ db, profile, actorId, section, fieldName, change, now }) {
+  const sectionKey = String(section || '').trim().toUpperCase();
+  const contactField = CV_CONTACT_FIELDS[String(fieldName || '').trim().toUpperCase()];
   const value = text(change, 2000);
   const phone = String(actorId || '').replace(/[^0-9]/g,'');
   if (!field || !value || !Number.isSafeInteger(now) || !profile?.candidateId || !profile?.identityId || ! /^\d{7,15}$/.test(phone)) {
