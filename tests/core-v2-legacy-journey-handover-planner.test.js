@@ -30,18 +30,34 @@ test('handover planner permits only fully classified automatic continuity action
   assert.equal(result.actions.length, 1);
 });
 
-test('manual-review domain state cannot be automatically transferred', () => {
+test('employment state is transferable only after its dedicated onboarding converter revalidates it', () => {
   const input = base();
   input.groups[0] = {
     owner: 'employment.candidate',
-    fields: ['jobOnboardingActive'],
-    fieldCount: 1,
-    continuity: [{ field: 'jobOnboardingActive', action: 'manual_review' }]
+    fields: ['jobOnboardingActive','pendingApplicationPack'],
+    fieldCount: 2,
+    continuity: [
+      { field: 'jobOnboardingActive', action: 'revalidate' },
+      { field: 'pendingApplicationPack', action: 'revalidate' }
+    ]
   };
   const result = planLegacyJourneyHandover(input);
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
-  assert.deepEqual(result.fields, ['jobOnboardingActive']);
+  assert.equal(result.ok,true);
+  assert.equal(result.automaticTransferAllowed,true);
+  assert.equal(result.actions.length,2);
+});
+
+test('manual-review state in another domain still blocks employment transfer', () => {
+  const input = base();
+  input.groups.push({
+    owner:'journey.continuity',
+    fields:['parkedFlow'],
+    fieldCount:1,
+    continuity:[{field:'parkedFlow',action:'manual_review'}]
+  });
+  const result=planLegacyJourneyHandover(input);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'LEGACY_HANDOVER_REQUIRES_DOMAIN_REVIEW');
 });
 
 test('unknown fields and duplicate field classifications block handover', () => {
