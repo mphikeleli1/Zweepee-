@@ -86,7 +86,12 @@ export function createUniversalMerchantOrderStore(db) {
           saved.courier_subaccount_code !== courierCode ||
           Number(saved.expected_restaurant_share_cents) !== expectedRestaurant ||
           Number(saved.expected_courier_share_cents) !== expectedCourier ||
-          Number(saved.expected_platform_share_cents) !== expectedPlatform) {
+          Number(saved.expected_platform_share_cents) !== expectedPlatform ||
+          (saved.actual_restaurant_share_cents == null ? null : Number(saved.actual_restaurant_share_cents)) !== actual.restaurant ||
+          (saved.actual_courier_share_cents == null ? null : Number(saved.actual_courier_share_cents)) !== actual.courier ||
+          (saved.actual_integration_share_cents == null ? null : Number(saved.actual_integration_share_cents)) !== actual.integration ||
+          (saved.actual_paystack_share_cents == null ? null : Number(saved.actual_paystack_share_cents)) !== actual.paystack ||
+          (saved.paystack_fee_cents == null ? null : Number(saved.paystack_fee_cents)) !== fee) {
         return fail('FOOD_PAYMENT_SPLIT_EVIDENCE_CONFLICT');
       }
       return {ok:true,evidence:saved,replay:true};
