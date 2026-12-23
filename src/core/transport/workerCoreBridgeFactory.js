@@ -861,7 +861,10 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         const servicePolicy = getSaPublicServiceExecutionPolicy(destination);
         const directProvider = servicePolicy?.directProvider || null;
         const directConnectorReady = connectors.some((item) =>
-          item.provider === directProvider && item.domains.includes('applications'));
+          item.provider === directProvider && Array.isArray(item.domains) && item.domains.includes('applications'));
+        const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
+          connectors.some((item) => item.provider === 'sa-government-submissions' &&
+            Array.isArray(item.domains) && item.domains.includes('applications'));
         // When no authorised direct filing connector exists, prefer a verified
         // applicant-operated official portal route before considering a partner.
         // This is navigation only: the applicant authenticates, completes,
@@ -880,7 +883,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
             }
           }
         } catch {}
-        if (!directConnectorReady && officialGuideUrl) {
+        if (!directConnectorReady && officialGuideUrl && (officialPortalUrl || !partnerConnectorReady)) {
           if (previewOnly || !responseDispatcher || !runtime.responseOutbox ||
               typeof input.eventId !== 'string' || !input.eventId) {
             return { ...result, governmentPortalHandoff: {
@@ -1007,9 +1010,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
             revokeControl
           } };
         }
-        const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
-          connectors.some((item) => item.provider === 'sa-government-submissions' &&
-            item.domains.includes('applications'));
+
         // A partner is last resort: only consider it when no direct connector
         // and no verified applicant-operated official portal route is available.
         const filingProvider = directConnectorReady ? directProvider
