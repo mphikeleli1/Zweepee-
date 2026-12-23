@@ -267,3 +267,7 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - Added participant-bound quick replies in both directions for an enquiry thread. Sellers can confirm availability, ask for an offer, or offer more details; buyers can confirm interest, ask about price, or acknowledge. Each button is checked against the authenticated actor's buyer/seller role and the open enquiry record before the message is persisted.
 - Replies are delivered to the other participant through the existing durable response outbox. After a confirmed notification, mrAI sends that participant their own role-specific quick-reply buttons. Neither party's phone number is exposed.
 - These are structured quick replies, not yet unrestricted free-form chat. The AI-gated natural-language reply experience remains a follow-up item.
+
+
+- Added seller-only listing controls after publication: **Mark as sold** or **Withdraw listing**. Both are structured, authenticated WhatsApp buttons; Core checks listing ownership and only transitions a currently published listing. Sold/withdrawn listings disappear from published search. This records the seller's status declaration only; it does not verify payment or settle a sale.
+- Buyer and seller can now exchange a limited set of role-bound quick replies through the enquiry thread, with durable outbox delivery and private phone numbers. Unrestricted natural-language replies and search pagination remain outstanding.
