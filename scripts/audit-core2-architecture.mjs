@@ -60,6 +60,7 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreBridgeFactory = get('src/core/transport/workerCoreBridgeFactory.js');
   const coreWhatsAppBridge = get('src/core/transport/whatsappCoreBridge.js');
   const coreRuntime = get('src/core/runtime.js');
+const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const typedInboundCoordinator = get('src/core/transport/typedInboundCoordinator.js');
   const workerInboundBinding = get('src/core/orchestration/workerInboundEventBinding.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
@@ -183,6 +184,12 @@ const personalAgent = get('src/agents/personalAgent.js');
       worker.includes('core-application-pack-download:') &&
       worker.includes('const assertDeliveryOwnership = async') &&
       worker.includes('await assertDeliveryOwnership();'),
+    coreCandidateCvHasPrivateWhatsAppDelivery:
+      worker.includes('const deliverCoreCandidateCv = async') &&
+      worker.includes('deliverCandidateCv:deliverCoreCandidateCv') &&
+      coreRuntime.includes('deliverCandidateCv') &&
+      coreEmploymentAdapter.includes('deliverCandidateCv({') &&
+      coreEmploymentAdapter.includes('CANDIDATE_CV_DELIVERY_UNAVAILABLE'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
