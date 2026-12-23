@@ -605,9 +605,9 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       const recipient = await actorLinks.resolveRecipient({actorId:targetActorId,now:Date.now()});
       if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
           recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') return false;
-      const actualPhone = recipient.address.replace(/@c\\.us$/,'');
-      if (!/^\\d{7,15}$/.test(actualPhone) ||
-          actualPhone !== String(targetPhone).replace(/@c\\.us$/,'')) return false;
+      const actualPhone = recipient.address.replace(/@c\.us$/,'');
+      if (!/^\d{7,15}$/.test(actualPhone) ||
+          actualPhone !== String(targetPhone).replace(/@c\.us$/,'')) return false;
       const queued = await runtime.responseOutbox.enqueue({
         actorId:targetActorId,provider:'GREEN_API',
         inboundEventId:'core-food-notice:'+String(order.order_id)+':'+kind,
@@ -617,13 +617,13 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       },Date.now());
       return queued?.ok === true;
     };
-    const customerPhone = String(order.customer_phone || '').replace(/@c\\.us$/,'');
+    const customerPhone = String(order.customer_phone || '').replace(/@c\.us$/,'');
     const ownerRow = await env.DB.prepare(
       'SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1'
     ).bind(String(order.restaurant_id)).first();
-    const ownerPhone = String(ownerRow?.owner_phone || '').replace(/@c\\.us$/,'');
+    const ownerPhone = String(ownerRow?.owner_phone || '').replace(/@c\.us$/,'');
     let ownerActorId = null;
-    if (ownerPhone && /^\\d{7,15}$/.test(ownerPhone)) {
+    if (ownerPhone && /^\d{7,15}$/.test(ownerPhone)) {
       const ownerIdentity = await actorLinks.resolveActorForVerifiedSender({
         provider:'GREEN_API',senderAddress:ownerRow.owner_phone,now:Date.now()
       });
