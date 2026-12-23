@@ -8,7 +8,7 @@ const base = () => ({
   source: 'mrai_journey_state',
   sourceVersion: 1234,
   sourceHash: 'a'.repeat(64),
-  continuityPolicyVersion: 1,
+  continuityPolicyVersion: 2,
   migrationReady: false,
   unknownFields: [],
   groups: [{
