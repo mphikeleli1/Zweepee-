@@ -1143,6 +1143,11 @@ export function createWorkerCoreBridge({
       if (!reviewerList?.ok || !reviewerList.reviewers?.length) {
         return { ...requested, reviewerNotifications: [], reviewStatus: 'NO_ACTIVE_REVIEWERS_CONFIGURED' };
       }
+      const hasApprover = reviewerList.reviewers.some(item => item.role === 'MERCHANT_REFUND_APPROVER');
+      const hasIndependentReviewer = reviewerList.reviewers.some(item => item.role === 'INDEPENDENT_REFUND_REVIEWER');
+      if (!hasApprover || !hasIndependentReviewer) {
+        return { ...requested, reviewerNotifications: [], reviewStatus: 'TWO_PERSON_REVIEWER_ROSTER_INCOMPLETE' };
+      }
       const refundResult = await runtime.getUniversalMerchantRefund(requested.refundId);
       if (!refundResult?.ok) return { ...requested, reviewerNotifications: [], reviewStatus: 'REFUND_LOOKUP_FAILED' };
       const notifications = [];
