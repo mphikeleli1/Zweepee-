@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectLegacyEmploymentOnboardingState } from '../src/core/compatibility/legacyEmploymentOnboarding.js';
 import { legacyWhatsAppJourneyIdentity } from '../src/core/compatibility/legacyWhatsAppJourneyIdentity.js';
-import { getActiveEmploymentQuestion } from '../src/employment/jobOnboarding.js';
+import { getActiveEmploymentQuestion } from '../src/core/adapters/jobSeekerOnboardingCoordinator.js';
 
 function snapshot(state) {
   return {
