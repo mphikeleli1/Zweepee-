@@ -46,6 +46,7 @@ import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonA
 import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
 import { createMarketplaceEnquiryButtonAdapter } from './transport/marketplaceEnquiryButtonAdapter.js';
 import { createMarketplaceEnquiryReplyButtonAdapter } from './transport/marketplaceEnquiryReplyButtonAdapter.js';
+import { createMarketplaceListingStatusButtonAdapter } from './transport/marketplaceListingStatusButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
@@ -1772,6 +1773,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     const marketplaceEnquiryReplyButtonAdapter = createMarketplaceEnquiryReplyButtonAdapter({
       sendMarketplaceEnquiryMessage: (input) => runtime.sendMarketplaceEnquiryMessage(input)
     });
+    const marketplaceListingStatusButtonAdapter = createMarketplaceListingStatusButtonAdapter({
+      setMarketplaceListingStatus: (input) => runtime.setMarketplaceListingStatus(input)
+    });
     const existingButtonAdapter = modalityAdapters.BUTTON || null;
     const routeButton = async (input, method) => {
       const buttonId = input?.envelope?.content?.buttonId;
@@ -1780,6 +1784,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-enquire:')) {
         return marketplaceEnquiryButtonAdapter[method](input);
+      }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-listing:')) {
+        return marketplaceListingStatusButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' &&
           (buttonId.startsWith('core:v1:marketplace-reply:') ||
