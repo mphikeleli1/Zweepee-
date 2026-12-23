@@ -69,6 +69,10 @@ export function createUniversalMerchantRefundCoordinator({
     const claim = await orderStore.claimRefundSubmission({ refundId, actorId }, now);
     if (!claim.ok) return claim;
     const refund = claim.refund;
+    if (refund.provider !== paymentAdapter.providerId) {
+      await orderStore.markRefundUncertain(refundId, 'REFUND_PROVIDER_BINDING_MISMATCH', now);
+      return fail('MERCHANT_REFUND_PROVIDER_BINDING_MISMATCH', { reconciliationRequired: true });
+    }
 
     let existing;
     try { existing = await paymentAdapter.lookupRefund({ refundReference: refund.refund_reference }); }
@@ -130,7 +134,9 @@ export function createUniversalMerchantRefundCoordinator({
 
   async function reconcileRefund({ provider = 'PAYSTACK', refundReference } = {}, now = Date.now()) {
     if (!paymentAdapter || typeof paymentAdapter.lookupRefund !== 'function' ||
-        !validRefundReference(refundReference)) return fail('MERCHANT_REFUND_RECONCILIATION_INPUT_INVALID');
+        provider !== paymentAdapter.providerId || !validRefundReference(refundReference)) {
+      return fail('MERCHANT_REFUND_RECONCILIATION_INPUT_INVALID');
+    }
     const found = await orderStore.getRefundByReference(provider, refundReference);
     if (!found.ok) return found;
     let providerRecord;
@@ -154,7 +160,8 @@ export function createUniversalMerchantRefundCoordinator({
 
   async function settleVerifiedRefund({ provider = 'PAYSTACK', rawPayload, signature, refundReference } = {}, now = Date.now()) {
     if (!paymentAdapter || typeof paymentAdapter.verifyNotification !== 'function' ||
-        typeof paymentAdapter.lookupRefund !== 'function' || !validRefundReference(refundReference)) {
+        typeof paymentAdapter.lookupRefund !== 'function' || provider !== paymentAdapter.providerId ||
+        !validRefundReference(refundReference)) {
       return fail('UNIVERSAL_REFUND_SETTLEMENT_NOT_CONFIGURED', { sideEffects: false });
     }
     let signatureValid = false;
