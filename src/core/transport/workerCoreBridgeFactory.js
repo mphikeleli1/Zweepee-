@@ -18,6 +18,7 @@ import { createProfessionalClientIntakeTokenStore } from '../profession/professi
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from '../commerce/paystackUniversalMerchantPaymentAdapter.js';
+import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -113,14 +114,17 @@ export function createWorkerCoreBridge({
       deliveryResult: delivery
     };
   };
-  const resolvedMerchantPaymentAdapter = !previewOnly && merchantPaymentAdapter
-    ? merchantPaymentAdapter
-    : (!previewOnly && env?.PAYSTACK_SECRET_KEY && env?.PAYSTACK_CALLBACK_URL
-      ? createPaystackUniversalMerchantPaymentAdapter({
-          secretKey: env.PAYSTACK_SECRET_KEY,
-          callbackUrl: env.PAYSTACK_CALLBACK_URL
-        })
-      : null);
+  const configuredPaymentProvider = String(env?.CORE_MERCHANT_PAYMENT_PROVIDER || 'PAYSTACK').toUpperCase();
+  const resolvedMerchantPaymentAdapter = previewOnly ? null : (merchantPaymentAdapter ||
+    (configuredPaymentProvider === 'PAYFAST' &&
+      env?.PAYFAST_MERCHANT_ID && env?.PAYFAST_MERCHANT_KEY && env?.PAYFAST_PASSPHRASE
+      ? createPayFastUniversalMerchantPaymentAdapter({ env })
+      : configuredPaymentProvider === 'PAYSTACK' && env?.PAYSTACK_SECRET_KEY && env?.PAYSTACK_CALLBACK_URL
+        ? createPaystackUniversalMerchantPaymentAdapter({
+            secretKey: env.PAYSTACK_SECRET_KEY,
+            callbackUrl: env.PAYSTACK_CALLBACK_URL
+          })
+        : null));
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
