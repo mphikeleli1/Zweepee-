@@ -69,8 +69,8 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
     const found = await getTask(taskStore, actorId, task.taskId);
     if (!found.ok) return found;
     if (found.task.status === 'PREPARED' &&
-        found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_PREPARATION') {
-      return { ok: true, outcome: 'TENDER_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
+        found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_INTAKE') {
+      return { ok: true, outcome: 'TENDER_INTAKE_ALREADY_CAPTURED', task: found.task, replay: true };
     }
     let sourceSearch = null;
     if (task.intent === 'PUBLIC_TENDER_DISCOVERY') {
@@ -85,13 +85,13 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       });
     }
     const preparedActionRef = {
-      kind: 'PUBLIC_TENDER_PREPARATION',
+      kind: 'PUBLIC_TENDER_INTAKE',
       version: 1,
       intent: task.intent,
       capabilityId: 'procurement.public_tenders',
       sourceTaskId: task.taskId,
       answers,
-      preparationStatus: 'PREPARED',
+      preparationStatus: 'INTAKE_CAPTURED_ONLY',
       sourceState: sourceSearch ? 'PUBLIC_SOURCE_QUERIED' : 'NOT_ASSESSED',
       sourceSearch,
       listingVerification: 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
@@ -107,7 +107,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       }
     }, now);
     return saved.ok
-      ? { ok: true, outcome: 'TENDER_REQUEST_PREPARED', task: saved.task, preparedActionRef }
+      ? { ok: true, outcome: 'TENDER_INTAKE_CAPTURED', task: saved.task, preparedActionRef }
       : fail('TENDER_PREPARATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
   }
 
@@ -124,8 +124,8 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
       if (found.task.status === 'PREPARED' &&
-          found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_PREPARATION') {
-        return { ok: true, outcome: 'TENDER_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
+          found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_INTAKE') {
+        return { ok: true, outcome: 'TENDER_INTAKE_ALREADY_CAPTURED', task: found.task, replay: true };
       }
       const journeyId = 'tender-' + task.taskId;
       const existing = await getJourney(journeyStore, actorId, journeyId);
