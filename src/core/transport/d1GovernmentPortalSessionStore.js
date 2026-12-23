@@ -93,7 +93,7 @@ export function createD1GovernmentPortalSessionStore({
       if (!actor || !task || !id) return { ok: false, code: 'GOV_PORTAL_SESSION_REVOKE_INVALID' };
       const updated = await db.prepare(`
         UPDATE core_v2_government_portal_sessions
-        SET status='REVOKED', revoked_at=?, revoke_reason=?, updated_at=?
+        SET status='REVOKED', secret_ciphertext=NULL, revoked_at=?, revoke_reason=?, updated_at=?
         WHERE session_record_id=? AND actor_id=? AND task_id=? AND status='ACTIVE'
       `).bind(now(), clean(reason, 80), now(), id, actor, task).run();
       return Number(updated?.meta?.changes || 0) === 1
