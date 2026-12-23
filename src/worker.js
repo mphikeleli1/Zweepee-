@@ -56,7 +56,7 @@ import { logInterpretation, readInterpretations, formatInterpretations, isAiDebu
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createCoreV2Runtime } from './core/runtime.js';
-import { fulfillVerifiedFoodOrder } from './core/commerce/legacyFoodOrderFulfilment.js';
+import { createFoodCoreRuntime, fulfillVerifiedFoodOrder } from './core/commerce/legacyFoodOrderFulfilment.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/payfastUniversalMerchantPaymentAdapter.js';
 import { createUniversalMerchantCourierAdapter } from './core/commerce/universalMerchantCourierAdapter.js';
@@ -4744,7 +4744,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const settlement = await createFoodCoreRuntime(env).settleLegacyFoodPayment({
+        const coreFoodRuntime = createFoodCoreRuntime(env);
+        const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
           env, restaurantOrders, order: foodOrder,
           paymentData: {
             reference: txId, transactionId: providerTransactionId,
@@ -4755,7 +4756,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
           getSettlementEvidence: getFoodPaymentSettlementEvidence,
           fulfillOrder: (order, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }),
+            fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
         if (!settlement.ok) {
@@ -5202,7 +5203,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
           getSettlementEvidence: getFoodPaymentSettlementEvidence,
           fulfillOrder: (verifiedOrder, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference }),
+            fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
         if (!settlement.ok) return new Response(JSON.stringify({
