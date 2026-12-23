@@ -1554,6 +1554,28 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       return proposeProfessionalAdaptation(profile, proposal);
     },
 
+    marketplaceSearch(input = {}) {
+      return marketplaceStore.searchPublished(input, input.now ?? Date.now());
+    },
+    publishMarketplaceListing(input = {}) {
+      return marketplaceStore.publishListing(input, input.now ?? Date.now());
+    },
+    withdrawMarketplaceListing(input = {}) {
+      return marketplaceStore.withdrawListing(input, input.now ?? Date.now());
+    },
+    createMarketplaceEnquiry(input = {}) {
+      return marketplaceStore.createEnquiry(input, input.now ?? Date.now());
+    },
+    sendMarketplaceEnquiryMessage(input = {}) {
+      return marketplaceStore.sendEnquiryMessage(input, input.now ?? Date.now());
+    },
+    setMarketplaceEnquiryStatus(input = {}) {
+      return marketplaceStore.setEnquiryStatus(input, input.now ?? Date.now());
+    },
+    listMarketplaceEnquiries(actorId, limit = 50) {
+      return marketplaceStore.listEnquiries(actorId, limit);
+    },
+
     coordinateInbound({
       message,
       payload = null,
