@@ -194,7 +194,10 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreBridgeFactory.includes('    deliverCandidateCv,') &&
       coreRuntime.includes('deliverCandidateCv') &&
       coreEmploymentAdapter.includes('deliverCandidateCv({') &&
-      coreEmploymentAdapter.includes('CANDIDATE_CV_DELIVERY_UNAVAILABLE'),
+      coreEmploymentAdapter.includes('CANDIDATE_CV_DELIVERY_UNAVAILABLE') &&
+      coreEmploymentAdapter.includes('cvSha256') &&
+      worker.includes('CANDIDATE_CV_CONTENT_VERSION_CONFLICT') &&
+      worker.includes('state.cvSha256 !== cvSha256'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     pendingEmploymentReviewStateRequiresDomainReview:
