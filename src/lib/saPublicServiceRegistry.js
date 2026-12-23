@@ -67,6 +67,11 @@ export function getSaPublicServiceExecutionPolicy(destination) {
   });
 }
 
+export function isSupportedSaPublicServiceAction(destination, action) {
+  const policy = getSaPublicServiceExecutionPolicy(destination);
+  return Boolean(policy?.submissionAction && policy.submissionAction === String(action || '').trim());
+}
+
 export function getSaPublicServiceGuide(destination) {
   const canonical = resolveSaPublicServiceDestination(destination);
   return canonical ? getHeavyweightGuide(canonical) : null;
