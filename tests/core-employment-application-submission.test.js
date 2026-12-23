@@ -378,3 +378,18 @@ test('Core expires a vacancy that becomes invalid before the atomic claim',async
   assert.equal(db.row.status,'EXPIRED');
   assert.equal(providerCalls,0);
 });
+
+test('provider success without a verifiable receipt is uncertain, never confirmed or retried',async()=>{
+  const db=makeDb();
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){providerCalls++;return {success:true,submitted:true,channel:'LEVER'};}}
+  });
+  const first=await coordinator.dispatch();
+  const second=await coordinator.dispatch();
+  assert.equal(first.submissionUncertain,1);
+  assert.equal(second.applicationsSubmitted,0);
+  assert.equal(db.row.status,'SUBMISSION_UNCERTAIN');
+  assert.equal(db.row.provider_reference,undefined);
+  assert.equal(providerCalls,1);
+});
