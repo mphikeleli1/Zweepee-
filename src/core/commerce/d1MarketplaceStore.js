@@ -111,6 +111,17 @@ export function createD1MarketplaceStore(db, approvalStore) {
         : fail('MARKETPLACE_APPROVAL_BINDING_CONFLICT');
     },
 
+    async setPublishedListingStatus({ actorId, listingId, status }, now = Date.now()) {
+      if (!validId(actorId) || !validId(listingId) || !['WITHDRAWN','SOLD'].includes(status) ||
+          !Number.isSafeInteger(now)) return fail('MARKETPLACE_LISTING_STATUS_INVALID');
+      const result = await db.prepare(`UPDATE core_v2_marketplace_listings
+        SET status=?,version=version+1,updated_at=?
+        WHERE seller_actor_id=? AND listing_id=? AND status='PUBLISHED'`)
+        .bind(status,now,actorId,listingId).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return fail('MARKETPLACE_LISTING_STATUS_CONFLICT');
+      return this.getOwnedListing(actorId,listingId);
+    },
+
     async withdrawListing({ actorId, listingId, expectedVersion }, now = Date.now()) {
       if (!validId(actorId) || !validId(listingId) || !Number.isSafeInteger(expectedVersion)) return fail('MARKETPLACE_LISTING_WITHDRAWAL_INVALID');
       const result = await db.prepare(`UPDATE core_v2_marketplace_listings
