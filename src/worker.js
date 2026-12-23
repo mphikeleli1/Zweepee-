@@ -880,12 +880,17 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const rate = await consumeApiRateLimit(env.DB, request, 'execution-operations-review', { limit: method === 'GET' ? 6 : 10, windowMs: 60000, identity: supplied });
       if (!rate.allowed) return new Response(JSON.stringify({ error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60 }), { status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       if (method === 'GET') {
-        const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        const [universal, legacy] = await Promise.all([
-          env.DB.prepare("SELECT id AS execution_id, user_id AS actor_id, provider, domain AS destination, action, state AS status, error_code, created_at, updated_at FROM mrai_executions WHERE state='UNKNOWN' ORDER BY updated_at ASC LIMIT 100").all(),
-          env.DB.prepare("SELECT execution_id, actor_id, destination, action, status, provider_reference, created_at, updated_at FROM agent_executions WHERE status='EXECUTION_UNCERTAIN' OR (status='EXECUTING' AND updated_at<=?) ORDER BY updated_at ASC LIMIT 100").bind(staleBefore).all()
-        ]);
-        return new Response(JSON.stringify({ universal: universal.results || [], legacy: legacy.results || [], note: 'Encrypted payloads are never exposed. No item in this queue is automatically replayed.' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        const executionRuntime = createUniversalExecutionRuntime(env);
+        if (!executionRuntime.service) {
+          return new Response(JSON.stringify({ error: 'Core execution store unavailable' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        const queue = await executionRuntime.service.listOperationalReviewQueue();
+        return new Response(JSON.stringify({
+          universal: queue.universal, legacy: queue.legacy,
+          note: 'Encrypted payloads are never exposed. No item in this queue is automatically replayed.'
+        }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
       const parsed = await readJsonBodyLimited(request, 8 * 1024);
       if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
