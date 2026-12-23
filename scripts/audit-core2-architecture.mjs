@@ -52,7 +52,7 @@ export async function collectCore2ArchitectureAudit() {
     }
   }
   const worker = get('src/worker.js');
-  const employmentDispatchTask = worker.match(/const employment_dispatchTask = await runScheduledTask\([\s\S]*?\n    tasks\.push\(employment_dispatchTask\);/)?.[0] || '';
+  const employmentDispatchTask = worker.match(/const employment_dispatchTask = await runScheduledTask\([\s\S]*?\n    tasks\.push\(employment_dispatchTask\);/)?.[0] || '';\n  const employmentMatchRefreshTask = worker.match(/const employment_match_refreshTask = await runScheduledTask\([\s\S]*?\n    tasks\.push\(employment_match_refreshTask\);/)?.[0] || '';
 const personalAgent = get('src/agents/personalAgent.js');
   const continuityPolicy = get('src/core/compatibility/legacyStateContinuityPolicy.js');
   const session = get('src/whatsapp/sessionEngine.js');
@@ -394,7 +394,20 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       leverApplicationAdapter.includes('async submitApplication(') &&
       !leverApplicationAdapter.includes('employment_applications') &&
       !leverApplicationAdapter.includes('UPDATE employment_') &&
-      !leverApplicationAdapter.includes('db.prepare(')
+      !leverApplicationAdapter.includes('db.prepare('),
+    legacyEngineSubmissionDispatcherRetired:
+      !employmentJourney.includes('dispatchQueuedWork(') &&
+      !employmentJourney.includes('reconcileStaleSubmissions(') &&
+      !employmentJourney.includes('this.applicationAdapter') &&
+      !employmentJourney.includes('this.selfAwareness'),
+    candidateMatchingRemainsSeparateAndFenced:
+      employmentMatchRefreshTask.includes('refreshAuthorisedCampaigns()') &&
+      employmentMatchRefreshTask.includes('createOwnershipGuardedD1(env.DB, assertLeaseOwnership)') &&
+      !employmentMatchRefreshTask.includes('dispatchQueuedWork(') &&
+      !employmentMatchRefreshTask.includes('submitApplication('),
+    coreCoordinatorDoesNotWrapLegacyEngine:
+      !employmentSubmissionCoordinator.includes('EmploymentJourneyEngine') &&
+      !employmentSubmissionCoordinator.includes('dispatchQueuedWork(')
   };
 
   const report = {
