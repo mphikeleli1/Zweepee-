@@ -1112,8 +1112,11 @@ export function createWorkerCoreBridge({
     try {
       await assertWriteOwnership();
       const receipt = await sendInteractiveApproval(recipient, {
-        text: 'Please review and approve this action. Nothing will be executed unless you press Approve.',
-        buttons: [{ buttonId: prompt.buttonId, buttonText: 'Approve' }]
+        text: typeof approvalText === 'string' && approvalText.trim()
+          ? approvalText.slice(0, 7000)
+          : 'Please review and approve this action. Nothing will be executed unless you press Approve.',
+        buttons: [{ buttonId: prompt.buttonId,
+          buttonText: typeof buttonText === 'string' && buttonText.trim() ? buttonText.slice(0, 20) : 'Approve' }]
       });
       if (receipt?.success !== true || receipt?.provider !== 'GREEN_API') {
         return { ok: false, code: 'APPROVAL_BUTTON_DELIVERY_NOT_CONFIRMED', retrySafe: false };
