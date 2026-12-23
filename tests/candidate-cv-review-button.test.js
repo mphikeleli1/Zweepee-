@@ -38,7 +38,7 @@ function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'
     }
   };
   const db={prepare(){return {bind(){return this;},async first(){return {updated_at:currentProfileUpdatedAt,phone_number:currentProfilePhone};}};}};
-  const adapter=createCandidateCvReviewButtonAdapter({db,approvalStore,taskStore});
+  const adapter=createCandidateCvReviewButtonAdapter({db,approvalStore,taskStore,assertWriteOwnership:async()=>{}});
   const input={actorId,envelope:{
     provider:'GREEN_API',eventId:'wamid-cv-review-1',actorId,
     authenticatedRecipientPhone:actorId,
@@ -97,5 +97,39 @@ test('candidate CV approval rejects a candidate profile not linked to the authen
   const result=await h.adapter.handle(h.input);
   assert.equal(result.ok,false);
   assert.equal(result.code,'CANDIDATE_CV_CANDIDATE_BINDING_MISMATCH');
+  assert.equal(h.approvals.get(h.approval.approvalId).status,'PENDING');
+});
+
+
+test('candidate CV approval refuses to consume approval without a live sender fence',async()=>{
+  const h=harness();
+  const adapter=createCandidateCvReviewButtonAdapter({
+    db:{prepare(){return {bind(){return this;},async first(){return {updated_at:1,phone_number:'27820000000'};}};}},
+    approvalStore:{get:async()=>structuredClone(h.approval),compareAndSwap:async()=>{throw new Error('must not write');}},
+    taskStore:{get:async()=>structuredClone(h.task),compareAndSwap:async()=>{throw new Error('must not write');}}
+  });
+  const result=await adapter.handle(h.input);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'WHATSAPP_SENDER_OWNERSHIP_LOST');
+});
+
+test('candidate CV approval rechecks sender fence after lookups before consuming approval',async()=>{
+  const h=harness();
+  let checks=0;
+  const adapter=createCandidateCvReviewButtonAdapter({
+    db:{prepare(){return {bind(){return this;},async first(){return {updated_at:1,phone_number:'27820000000'};}};}},
+    approvalStore:h.adapter ? undefined : {
+      get:async(owner,id)=>structuredClone(h.approvals.get(id)),
+      compareAndSwap:async(owner,id,version,next)=>{h.approvals.set(id,structuredClone(next));return true;}
+    },
+    taskStore:{
+      get:async(owner,id)=>structuredClone(h.tasks.get(id)),
+      compareAndSwap:async()=>true
+    },
+    assertWriteOwnership:async()=>{checks++;if(checks>=2)throw new Error('sender lease lost');}
+  });
+  const result=await adapter.handle(h.input);
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'WHATSAPP_SENDER_OWNERSHIP_LOST');
   assert.equal(h.approvals.get(h.approval.approvalId).status,'PENDING');
 });
