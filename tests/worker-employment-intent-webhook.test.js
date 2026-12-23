@@ -7,7 +7,7 @@ import { ExecutionService } from '../src/execution/index.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 import { buildOrchestrationTasks, normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
-import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/employment/jobOnboarding.js';
+import { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../src/core/adapters/jobSeekerOnboardingCoordinator.js';
 
 
 test('authenticated inbound claims persist a normalized sender identity proof', async () => {
