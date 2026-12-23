@@ -77,3 +77,33 @@ test('Core fails closed when unmatched-payment reconciliation cannot be persiste
   assert.equal(result.ok,false);
   assert.equal(result.reason,'CORE_STORE_UNAVAILABLE');
 });
+
+
+test('same webhook event ID cannot replay a different Paystack transaction against an already-paid order', async () => {
+  const h = harness({
+    order_id:'order-123', customer_total_cents:1000,
+    payment_status:'PAID', status:'PAID', payment_split_state:'VERIFIED',
+    paystack_transaction_id:'999999', payment_event_id:'event-123'
+  });
+  const result = await processLegacyFoodPaymentWebhook({
+    ...h, env:{}, paymentData, eventId:'event-123'
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.outcome,'RECONCILIATION_REQUIRED');
+  assert.equal(result.reason,'ORDER_AMOUNT_OR_STATE_MISMATCH');
+  assert.equal(h.calls.settlement.length,0);
+  assert.equal(h.calls.reconciliation.length,1);
+});
+
+test('exact provider transaction replay on an already-paid order is delegated idempotently', async () => {
+  const h = harness({
+    order_id:'order-123', customer_total_cents:1000,
+    payment_status:'PAID', status:'PAID', payment_split_state:'VERIFIED',
+    paystack_transaction_id:'123456', payment_event_id:'earlier-event'
+  });
+  const result = await processLegacyFoodPaymentWebhook({
+    ...h, env:{}, paymentData, eventId:'new-delivery-event'
+  });
+  assert.equal(result.ok,true);
+  assert.equal(h.calls.settlement.length,1);
+});
