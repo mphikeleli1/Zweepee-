@@ -200,3 +200,9 @@ Remaining cutover gates:
 - Delivery is idempotent by actor/task. Provider message IDs are required; ambiguous sends are marked `UNCERTAIN` and are not blindly resent. The task records the CV object key, delivery receipt and `PENDING_CANDIDATE_REVIEW` status. This is a draft only; it is not approved, shared or submitted.
 - If the candidate profile is incomplete, Core continues its onboarding journey; the user can request the CV again after the profile is completed.
 - Source integration is saved, but no tests or live Green-API delivery have been run. A dedicated WhatsApp CV correction/approval interaction remains to be verified against the Core task lifecycle.
+
+
+### Replay-safety corrections — employment ownership and food payments
+- The Durable Object employment-owner `commit` action now accepts an exact already-committed Core reservation as a replay before applying the pending-only transition guard. This closes the lost-response recovery gap after Core ownership was committed. The exact actor, source hash and reservation ID must all match; `abort` remains restricted to the pending reservation and cannot roll a committed Core owner back to legacy.
+- Food webhook replay for an already-paid order now requires the exact Paystack provider transaction ID already stored on that order. A matching webhook event ID by itself is not transaction identity and cannot legitimise a different provider transaction.
+- Regression cases were added for committed-owner replay and rollback rejection, plus same-event/different-transaction rejection and exact-transaction replay. Source and test files are saved; tests/builds have not been run.
