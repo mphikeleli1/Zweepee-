@@ -36,6 +36,20 @@ The execution connector registers as `sa-government-submissions` for the
 operation is bound to the actor, destination, action and exact payload hash by
 Core's execution approval gateway; preparation itself makes no network call.
 
+The current South African service adapter maps destinations to explicit actions:
+
+| Destination | Action |
+| --- | --- |
+| `HOME_AFFAIRS`, `SASSA`, `NSFAS` | `SUBMIT_APPLICATION` |
+| `SARS` | `SUBMIT_TAX_FILING` |
+| `CIPC` | `SUBMIT_CIPC_FILING` |
+| `MUNICIPAL` | `SUBMIT_MUNICIPAL_REQUEST` |
+| `CCMA` | `SUBMIT_CCMA_REFERRAL` |
+
+A partner must explicitly contract and implement each destination/action pair.
+An allowlisted destination without a legally authorised, tested filing route
+must remain disabled; preparation and approval do not create portal access.
+
 ## Submission response
 
 A successful HTTP response must contain a JSON body with:
