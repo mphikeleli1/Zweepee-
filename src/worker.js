@@ -3005,13 +3005,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     pendingEmployerState?.status === 'CANDIDATE_NOT_FOUND';
                   let onboardingRecord;
                   try { onboardingRecord = JSON.parse(rawOnboarding); } catch (_) { onboardingRecord = null; }
-                  const noPendingCvDocuments = onboardingRecord?.data?.cvApproval !== 'PENDING_REVIEW' &&
+                  const noPendingCvDocuments = savedWhatsAppSession?.cvAwaiting !== true &&
+                    !savedWhatsAppSession?.pendingDocumentIntake &&
+                    onboardingRecord?.data?.cvApproval !== 'PENDING_REVIEW' &&
                     onboardingRecord?.data?.pendingCvApproval !== 'PENDING_REVIEW' &&
                     !onboardingRecord?.data?.pendingCvObjectKey &&
                     onboardingRecord?.step !== 'AWAITING_CV_UPLOAD' &&
                     onboardingRecord?.step !== 'AWAITING_CV_CONFIRMATION';
-                  if (!activePackRef && !pendingApplicationRecord &&
-                      noPendingEmployerQuestions && noPendingCvDocuments) {
+                  if (!activePackRef && !pendingApplicationPackQuestionContext &&
+                      !pendingApplicationRecord && noPendingEmployerQuestions && noPendingCvDocuments) {
                     const now = Date.now();
                     const coreJourney = {
                       ...imported.journeyInput,schemaVersion:1,status:'ACTIVE',version:1,
