@@ -64,6 +64,7 @@ const personalAgent = get('src/agents/personalAgent.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
   const employmentJourney = get('src/employment/journeyEngine.js');
+  const applicationPackJourney = get('src/core/adapters/applicationPackJourney.js');
   const leverApplicationAdapter = get('src/employment/leverApplicationAdapter.js');
   const legacyEmploymentOnboarding = get('src/core/compatibility/legacyEmploymentOnboarding.js');
   const employmentOnboardingJourney = get('src/core/adapters/employmentOnboardingJourney.js');
@@ -287,6 +288,14 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       candidateCvReviewAdapter.includes('consumeApproval(approvalStore') &&
       candidateCvReviewAdapter.includes("approvalStatus:'APPROVED'") &&
       candidateCvReviewAdapter.includes('candidateApprovedCvSha256:approval.payloadHash'),
+    coreApplicationPackRequiresSeparateApplicationCvApproval:
+      applicationPackJourney.includes("stage === 'AWAITING_CANDIDATE_CV_APPROVAL'") &&
+      applicationPackJourney.includes("match = clean(answer,100).match(/^CV APPROVED") &&
+      applicationPackJourney.includes('approveApplicationPackCv({') &&
+      applicationPackJourney.includes('APPLICATION_CV_APPROVAL_REQUIRED') &&
+      applicationPackJourney.includes('APPLICATION_APPROVAL_CV_BINDING_INVALID') &&
+      applicationPackJourney.includes('row.application_pack_sha256') &&
+      applicationPackJourney.includes('applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256'),
     employerApplicationApprovalBindsExactCvFileHash:
       worker.includes('approvedCvSha256 =') &&
       worker.includes('sha256: approvedCvSha256') &&
