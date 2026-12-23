@@ -401,6 +401,28 @@ export function createWorkerCoreBridge({
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
       }
+      // Refund reviewer approvals are structured WhatsApp protocol events.
+      // Resolve the sender through the verified actor link, then let Core
+      // enforce active reviewer role, independent approval and one-time claim.
+      if (typeof input.buttonPayload === 'string' &&
+          input.buttonPayload.startsWith('core:v1:merchant-refund-review:')) {
+        const parts = input.buttonPayload.split(':');
+        if (parts.length !== 5 || parts[0] !== 'core' || parts[1] !== 'v1' ||
+            parts[2] !== 'merchant-refund-review' || !parts[3] ||
+            !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(parts[4])) {
+          return { ok: false, code: 'MERCHANT_REFUND_REVIEW_BUTTON_INVALID' };
+        }
+        const now = typeof input.now === 'function' ? input.now() : Date.now();
+        const identity = await resolveActor({
+          provider: input.provider, eventId: input.eventId,
+          workerClaimToken: input.workerClaimToken,
+          senderAddress: input.senderAddress, now
+        });
+        if (!identity?.ok) return identity;
+        return runtime.approveAndSubmitUniversalMerchantRefund({
+          refundId: parts[3], reviewerId: identity.actorId, role: parts[4]
+        }, now);
+      }
       const clientMessageTasks = input.validatedInterpretation?.tasks || [];
       if (clientMessageTasks.length === 1 &&
           ['CLIENT_ENGAGEMENT_MESSAGE','CLIENT_APPOINTMENT_REQUEST'].includes(clientMessageTasks[0]?.intent)) {
