@@ -33,6 +33,22 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     const found = await orderStore.getOwnedOrder(actorId, orderId);
     if (!found.ok) return found;
     let order = found.order;
+    if (order.lifecycle_status === 'PAYMENT_PENDING' && order.payment_status === 'PENDING' &&
+        order.payment_provider === paymentAdapter.providerId && order.payment_reference) {
+      if (typeof order.payment_checkout_url === 'string' && validHttps(order.payment_checkout_url) &&
+          Number.isSafeInteger(Number(order.payment_expires_at)) && Number(order.payment_expires_at) > now) {
+        return {
+          ok: true, outcome: 'MERCHANT_PAYMENT_SESSION_READY',
+          orderId, provider: paymentAdapter.providerId,
+          checkoutUrl: order.payment_checkout_url, expiresAt: Number(order.payment_expires_at),
+          amountCents: order.customer_total_cents, currency: order.currency,
+          paymentStatus: 'PENDING', recovered: true
+        };
+      }
+      return fail('PAYMENT_SESSION_EXPIRED_OR_UNRECOVERABLE', {
+        retrySafe: false, sideEffects: false, reconciliationRequired: true
+      });
+    }
     if (order.lifecycle_status === 'APPROVED') {
       const moved = await orderStore.transition({
         actorId, orderId, expectedVersion: order.version,
