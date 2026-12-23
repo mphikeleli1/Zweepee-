@@ -599,6 +599,46 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
     }
 
+    // Short-lived, opaque bearer URL for Core-generated application-pack PDFs.
+    const applicationPackDownloadMatch = path.match(/^\/employment\/application-pack-download\/([a-f0-9]{64})$/);
+    if (applicationPackDownloadMatch && method === 'GET') {
+      const token = applicationPackDownloadMatch[1];
+      let record = null;
+      try {
+        const raw = await env?.USERS_KV?.get?.('core-application-pack-download:' + token);
+        record = raw ? JSON.parse(raw) : null;
+      } catch {}
+      if (!record || !/^employment\/application-packs\/[A-Za-z0-9._/-]{1,220}$/.test(record.objectKey || '') ||
+          !/^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(record.fileName || '') ||
+          record.contentType !== 'application/pdf' || !Number.isSafeInteger(record.expiresAt) ||
+          record.expiresAt <= Date.now()) {
+        return new Response('This application document link has expired.', {
+          status:404,headers:{'Cache-Control':'no-store'}
+        });
+      }
+      try {
+        const encoded = await (env?.RESUMES_KV || env?.USERS_KV)?.get?.(record.objectKey);
+        if (typeof encoded !== 'string' || !encoded) {
+          return new Response('Application document unavailable.', {
+            status:404,headers:{'Cache-Control':'no-store'}
+          });
+        }
+        const raw = atob(encoded);
+        const bytes = new Uint8Array(raw.length);
+        for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+        return new Response(bytes,{headers:{
+          'Content-Type':'application/pdf',
+          'Content-Disposition':'attachment; filename="' + record.fileName + '"',
+          'Cache-Control':'private, no-store, max-age=0',
+          'X-Content-Type-Options':'nosniff'
+        }});
+      } catch {
+        return new Response('Application document unavailable.', {
+          status:500,headers:{'Cache-Control':'no-store'}
+        });
+      }
+    }
+
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
