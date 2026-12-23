@@ -1646,10 +1646,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } catch (_) {
             delivery = { ok: false, code: 'CORE_RESPONSE_DELIVERY_PENDING', retrySafe: true };
           }
+          const safeCoreResult = coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED'
+            ? (({notificationRecipientActorId:_sellerActorId,...safe})=>safe)(coreResult)
+            : coreResult;
           return await inboundResponse(JSON.stringify({
             success: true,
             handled: 'core-typed-button',
-            coreResult,
+            coreResult:safeCoreResult,
             ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
             ...(marketplaceEnquiryDelivery ? {marketplaceEnquiryDelivery} : {}),
             responseDelivery: delivery
