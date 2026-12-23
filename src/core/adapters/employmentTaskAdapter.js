@@ -78,7 +78,7 @@ async function applyCandidateCvCorrection({ db, profile, actorId, taskId, sectio
     taskId,section:sectionKey,field:fieldName || null,changeHash,updatedAt:now
   }];
   const nextJson = JSON.stringify(nextProfile);
-  const guard = () => db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json','
+  const guard = () => db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('not-json', '$') END");
   try {
     const results = await db.batch([
       db.prepare("UPDATE employment_candidates SET profile_json=?,full_name=?,target_role=?,location=?,updated_at=? WHERE candidate_id=? AND phone_number=? AND updated_at=? AND profile_json=? AND status='ACTIVE'")
