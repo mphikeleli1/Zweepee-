@@ -108,3 +108,12 @@ test('bid preparation shows only source-published eligibility text and document 
   assert.match(result, /official CSD process/i);
   assert.match(result, /never send credentials or OTPs to mrAI/i);
 });
+
+test('repeats the persisted question when a tender journey resumes', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_RESUMED',
+    journey: { currentQuestion: { text: 'Which industry category describes your business?' } },
+    task: { pendingQuestion: { text: 'Which industry category describes your business?' } }
+  });
+  assert.match(result, /Which industry category/);
+});
