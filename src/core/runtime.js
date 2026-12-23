@@ -1773,7 +1773,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-enquire:')) {
         return marketplaceEnquiryButtonAdapter[method](input);
       }
-      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-reply:')) {
+      if (typeof buttonId === 'string' &&
+          (buttonId.startsWith('core:v1:marketplace-reply:') ||
+           buttonId.startsWith('core:v1:marketplace-buyer-reply:'))) {
         return marketplaceEnquiryReplyButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
