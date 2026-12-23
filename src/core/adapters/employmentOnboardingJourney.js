@@ -253,6 +253,7 @@ export async function advanceEmploymentOnboardingJourney({
   evidence = null,
   inboundEventId = null,
   db,
+  verifiedPhone = null,
   now = Date.now()
 } = {}) {
   if (typeof inboundEventId === 'string' && inboundEventId.trim() &&
@@ -381,6 +382,7 @@ export async function reconcileEmploymentCandidateProfileSave({
   actorId,
   journeyId,
   db,
+  verifiedPhone = null,
   now = Date.now()
 } = {}) {
   const found = await getJourney(journeyStore, actorId, journeyId);
@@ -391,7 +393,7 @@ export async function reconcileEmploymentCandidateProfileSave({
     return fail('CANDIDATE_PROFILE_SAVE_NOT_PENDING');
   }
   if (!db || typeof db.prepare !== 'function') return fail('CANDIDATE_PROFILE_STORE_UNAVAILABLE');
-  const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
+  const candidatePhone = journey.data?.legacySource?.verifiedPhone || verifiedPhone || actorId;
   let saved;
   try {
     saved = await new EmploymentJourneyEngine(db).upsertCandidate({
