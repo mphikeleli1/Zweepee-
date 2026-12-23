@@ -1212,10 +1212,16 @@ export function createWorkerCoreBridge({
         refundId, reviewerId: identity.actorId, role
       }, now);
     },
-    async reconcileUniversalMerchantRefund({ refundReference, provider = 'PAYSTACK', eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
-      const identity = await resolveActor({ provider: provider === 'PAYSTACK' ? 'GREEN_API' : provider, eventId, workerClaimToken, senderAddress, now });
+    async reconcileUniversalMerchantRefund({ refundReference, paymentProvider = 'PAYSTACK', provider = 'GREEN_API', eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+      const normalizedPaymentProvider = String(paymentProvider || '').toUpperCase();
+      if (!['PAYSTACK', 'PAYFAST'].includes(normalizedPaymentProvider)) {
+        return { ok: false, code: 'MERCHANT_REFUND_PROVIDER_UNSUPPORTED' };
+      }
+      const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
       if (!identity?.ok) return identity;
-      return runtime.reconcileUniversalMerchantRefund({ provider: 'PAYSTACK', refundReference }, now);
+      return runtime.reconcileUniversalMerchantRefund({
+        provider: normalizedPaymentProvider, refundReference
+      }, now);
     },
     async listMarketplaceEnquiries({ provider, eventId, workerClaimToken, senderAddress, limit = 30, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
