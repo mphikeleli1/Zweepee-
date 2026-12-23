@@ -57,7 +57,7 @@ import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBr
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createCoreV2Runtime } from './core/runtime.js';
 import { createOwnershipGuardedD1 } from './core/transport/ownershipGuardedDatabase.js';
-import { createFoodCoreRuntime, fulfillVerifiedFoodOrder } from './core/commerce/legacyFoodOrderFulfilment.js';
+import { createFoodCoreRuntime } from './core/commerce/legacyFoodOrderFulfilment.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/payfastUniversalMerchantPaymentAdapter.js';
 import { createUniversalMerchantCourierAdapter } from './core/commerce/universalMerchantCourierAdapter.js';
@@ -4778,8 +4778,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           },
           source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
           getSettlementEvidence: getFoodPaymentSettlementEvidence,
-          fulfillOrder: (order, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders:guardedRestaurantOrders, order, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
         if (!settlement.ok) {
