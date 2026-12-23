@@ -419,7 +419,17 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       !employmentMatchRefreshTask.includes('submitApplication('),
     coreCoordinatorDoesNotWrapLegacyEngine:
       !employmentSubmissionCoordinator.includes('EmploymentJourneyEngine') &&
-      !employmentSubmissionCoordinator.includes('dispatchQueuedWork(')
+      !employmentSubmissionCoordinator.includes('dispatchQueuedWork('),
+    sessionEmploymentLifecycleUsesCoreOnly:
+      session.includes('this.employmentCoordinator.dispatchEmploymentApplications(') &&
+      !session.includes('this.employmentCoordinator.dispatchQueuedWork(') &&
+      !session.includes('this.employmentCoordinator.approveApplication(') &&
+      !session.includes('this.employmentCoordinator.declineApplication('),
+    sessionHasNoLegacyEmploymentEngineDependency:
+      !session.includes('EmploymentJourneyEngine') &&
+      !session.includes('JobSeekerOnboardingEngine') &&
+      !session.includes("employment/journeyEngine.js") &&
+      !session.includes("employment/jobOnboarding.js")
   };
 
   const report = {
