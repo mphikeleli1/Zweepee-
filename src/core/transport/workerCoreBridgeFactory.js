@@ -1141,8 +1141,11 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
         ? result.startedTask
         : typeof result?.outcome === 'string' && result.outcome.startsWith('TENDER_') ? result : null;
       const tenderResponseText = result?.ok && tenderResult ? renderTenderCoreResponse(tenderResult) : null;
-      if (tenderResponseText && tenderResult?.task?.taskId && !previewOnly &&
-          responseDispatcher && runtime.responseOutbox && typeof input.eventId === 'string' && input.eventId) {
+      if (tenderResponseText && !previewOnly) {
+        if (!tenderResult?.task?.taskId || !responseDispatcher || !runtime.responseOutbox ||
+            typeof input.eventId !== 'string' || !input.eventId) {
+          return { ...result, ok: false, code: 'TENDER_RESPONSE_DELIVERY_NOT_CONFIGURED', retrySafe: true };
+        }
         try {
           await assertWriteOwnership();
           const queued = await runtime.responseOutbox.enqueue({
@@ -1152,7 +1155,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
             recipient: identity.address.replace(/@c\.us$/, ''), responseText: tenderResponseText
           }, typeof input.now === 'function' ? input.now() : Date.now());
           if (!queued?.ok) {
-            return { ...result, tenderResponseDelivery: { ok: false, code: queued.code || 'TENDER_RESPONSE_QUEUE_FAILED' } };
+            return { ...result, ok: false, code: queued.code || 'TENDER_RESPONSE_QUEUE_FAILED', retrySafe: true };
           }
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
             now: typeof input.now === 'function' ? input.now() : Date.now()
@@ -1163,7 +1166,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
             result: delivery
           } };
         } catch (_) {
-          return { ...result, tenderResponseDelivery: { ok: false, code: 'TENDER_RESPONSE_DELIVERY_PENDING', retrySafe: true } };
+          return { ...result, ok: false, code: 'TENDER_RESPONSE_DELIVERY_PENDING', retrySafe: true };
         }
       }
       const saPreparation = result?.startedTask?.outcome === 'SA_SERVICE_PACK_PREPARED'
