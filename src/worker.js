@@ -908,7 +908,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           !evidenceReference || evidenceReference.length > 500 || /[\\|\r\n<>]/.test(evidenceReference)) {
         return new Response(JSON.stringify({ error: 'Valid system, executionId, resolution, reviewer and evidenceReference are required.' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      const now = new Date().toISOString();
       if (system === 'LEGACY') {
         const executionRuntime = createUniversalExecutionRuntime(env);
         if (!executionRuntime.service) {
