@@ -1119,7 +1119,7 @@ export function createWorkerCoreBridge({
       const responseText = [
         'New enquiry on your mrAI Marketplace listing: '+String(listingTitle || 'your listing').slice(0,160),
         'Buyer message: '+String(buyerMessage || 'I am interested in this listing. Is it still available?').slice(0,1000),
-        'Open mrAI and ask to view your Marketplace enquiries to continue. The buyer’s phone number has not been shared.'
+        'Use the quick-reply buttons that follow to respond. The buyer’s phone number has not been shared.'
       ].join('\n\n');
       const queued = await runtime.responseOutbox.enqueue({
         actorId:sellerActorId,provider:'GREEN_API',inboundEventId:eventId,
@@ -1167,7 +1167,7 @@ export function createWorkerCoreBridge({
         taskId:enquiryId,executionId:'marketplace-message:'+enquiryId+':'+eventId,
         recipient:phone,
         responseText:'New message in your mrAI Marketplace enquiry: '+String(message || '').slice(0,1500)+
-          '\n\nReply using the Marketplace enquiry options in WhatsApp. Phone numbers remain private.'
+          '\n\nIf quick-reply buttons appear below, use one to respond. Phone numbers remain private.'
       },now);
       if (!queued?.ok) return queued;
       const delivery = await responseDispatcher.deliverPending(recipientActorId,{now});
