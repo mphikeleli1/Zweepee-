@@ -18,6 +18,7 @@ import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/tas
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createWorkLifeTaskAdapter, resolveWorkLifeAnswerSchema } from './adapters/workLifeTaskAdapter.js';
 import { createTenderTaskAdapter, resolveTenderAnswerSchema } from './adapters/tenderTaskAdapter.js';
+import { createEtendersOcdsClient } from './procurement/etendersOcdsClient.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
@@ -324,7 +325,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
   const workLife = createWorkLifeTaskAdapter({ taskStore, journeyStore });
-  const publicTenders = createTenderTaskAdapter({ taskStore, journeyStore });
+  const tenderSearchClient = createEtendersOcdsClient();
+  const publicTenders = createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchClient });
   const marketplaceStore = createD1MarketplaceStore(db, approvalStore);
   const marketplacePreparation = createMarketplacePreparationTaskAdapter({ taskStore, journeyStore, marketplaceStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
