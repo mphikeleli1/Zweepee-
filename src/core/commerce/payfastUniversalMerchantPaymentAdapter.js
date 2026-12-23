@@ -13,11 +13,6 @@ const hmac = async (secret, value) => {
   return new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(value)));
 };
 const escapeHtml = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeJson = async response => {
-  const raw=await response.text();
-  if(raw.length>32768) throw new Error('PAYFAST_RESPONSE_TOO_LARGE');
-  try{return JSON.parse(raw);}catch{throw new Error('PAYFAST_RESPONSE_INVALID');}
-};
 
 export function createPayFastUniversalMerchantPaymentAdapter({
   env, fetchImpl=globalThis.fetch, now=()=>Date.now()
@@ -108,7 +103,7 @@ export function createPayFastUniversalMerchantPaymentAdapter({
          !validEmail(order.customer_email)||!Number.isSafeInteger(Number(order.customer_total_cents))) {
         return new Response('This payment link is invalid or expired.',{status:410,headers:{'Content-Type':'text/plain','Cache-Control':'no-store'}});
       }
-      const fields={merchant_id:gateway.merchantId,merchant_key:gateway.merchantKey,
+      const fields={merchant_id:gateway.merchantId,
         return_url:gateway.returnUrl,cancel_url:gateway.cancelUrl,notify_url:gateway.notifyUrl,
         email_address:order.customer_email,m_payment_id:verified.r,
         amount:(Number(order.customer_total_cents)/100).toFixed(2),
