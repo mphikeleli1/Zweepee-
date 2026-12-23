@@ -195,12 +195,15 @@ export function createD1MarketplaceStore(db, approvalStore) {
       } catch (_) { return fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED'); }
     },
 
-    async sendEnquiryMessage({ actorId, enquiryId, message, idempotencyKey }, now = Date.now()) {
+    async sendEnquiryMessage({ actorId, enquiryId, message, idempotencyKey, requiredRole = null }, now = Date.now()) {
       const body = clean(message,2000);
-      if (!validId(actorId) || !validId(enquiryId) || body.length < 1 || !validId(idempotencyKey)) return fail('MARKETPLACE_MESSAGE_INPUT_INVALID');
+      if (!validId(actorId) || !validId(enquiryId) || body.length < 1 || !validId(idempotencyKey) ||
+          (requiredRole !== null && !['BUYER','SELLER'].includes(requiredRole))) return fail('MARKETPLACE_MESSAGE_INPUT_INVALID');
       const enquiry = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE enquiry_id=? LIMIT 1')
         .bind(enquiryId).first();
-      if (!enquiry || ![enquiry.buyer_actor_id,enquiry.seller_actor_id].includes(actorId) || enquiry.status !== 'OPEN') {
+      if (!enquiry || ![enquiry.buyer_actor_id,enquiry.seller_actor_id].includes(actorId) || enquiry.status !== 'OPEN' ||
+          (requiredRole === 'SELLER' && enquiry.seller_actor_id !== actorId) ||
+          (requiredRole === 'BUYER' && enquiry.buyer_actor_id !== actorId)) {
         return fail('MARKETPLACE_ENQUIRY_ACCESS_DENIED');
       }
       const messageId = 'mem-' + crypto.randomUUID();
@@ -210,7 +213,11 @@ export function createD1MarketplaceStore(db, approvalStore) {
           VALUES (?,?,?,?,?,?)`).bind(messageId,enquiryId,actorId,body,idempotencyKey,now).run();
         const saved = await db.prepare('SELECT * FROM core_v2_marketplace_messages WHERE sender_actor_id=? AND idempotency_key=? LIMIT 1')
           .bind(actorId,idempotencyKey).first();
-        return saved ? {ok:true,message:{messageId:saved.message_id,enquiryId:saved.enquiry_id,senderRole:saved.sender_actor_id===enquiry.buyer_actor_id?'BUYER':'SELLER',body:saved.body,createdAt:saved.created_at},replay:saved.message_id !== messageId} : fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED');
+        return saved ? {
+          ok:true,message:{messageId:saved.message_id,enquiryId:saved.enquiry_id,senderRole:saved.sender_actor_id===enquiry.buyer_actor_id?'BUYER':'SELLER',body:saved.body,createdAt:saved.created_at},
+          replay:saved.message_id !== messageId,
+          notificationRecipientActorId:saved.sender_actor_id===enquiry.buyer_actor_id?enquiry.seller_actor_id:enquiry.buyer_actor_id
+        } : fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED');
       } catch (_) { return fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED'); }
     },
 
