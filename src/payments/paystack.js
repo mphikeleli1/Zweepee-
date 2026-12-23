@@ -259,6 +259,33 @@ export class PaystackPaymentGateway {
     return this.verifyWebhookSignature(rawBody, signature);
   }
 
+  async lookupTransactionByReference(reference) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to look up a transaction.');
+    }
+    if (!reference || !/^[A-Za-z0-9.=-]{8,100}$/.test(String(reference))) {
+      throw new TypeError('A valid Paystack transaction reference is required.');
+    }
+    const response = await fetch('https://api.paystack.co/transaction/verify/' + encodeURIComponent(reference), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+      headers: { Authorization: 'Bearer ' + this.secretKey }
+    });
+    const result = await readPaystackJsonLimited(response);
+    const data = result?.data || {};
+    const transactionId = normalizePaystackTransactionId(data.id);
+    if (!response.ok || result.status !== true || String(data.reference || '') !== String(reference) ||
+        !transactionId || !Number.isSafeInteger(Number(data.amount)) || Number(data.amount) <= 0 ||
+        String(data.currency || '').toUpperCase() !== 'ZAR') {
+      throw new Error('Paystack transaction lookup did not return matching ZAR transaction evidence.');
+    }
+    return {
+      reference: String(data.reference), transactionId,
+      amountCents: Number(data.amount), currency: 'ZAR',
+      status: String(data.status || '').toLowerCase()
+    };
+  }
+
   async createPaymentSession() {
     throw new Error('Payment session creation is not implemented. Use initializeFoodSplitPayment with a real Paystack account.');
   }
@@ -353,6 +380,7 @@ export class PaystackPaymentGateway {
     }
     return {
       found: true, refundId: Number(refund.id), refundReference: reference,
+      transactionId: normalizePaystackTransactionId(refund.transaction),
       transactionReference: String(refund?.transaction?.reference || refund?.transaction_reference || ''),
       amountCents: Number(refund.amount), currency: 'ZAR', status
     };
