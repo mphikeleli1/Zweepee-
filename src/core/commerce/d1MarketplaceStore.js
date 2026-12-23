@@ -83,6 +83,33 @@ export function createD1MarketplaceStore(db, approvalStore) {
       return listing ? {ok:true,listing} : fail('MARKETPLACE_LISTING_NOT_FOUND');
     },
 
+    async withdrawListing({ actorId, listingId, expectedVersion }, now = Date.now()) {
+      if (!validId(actorId) || !validId(listingId) || !Number.isSafeInteger(expectedVersion)) return fail('MARKETPLACE_LISTING_WITHDRAWAL_INVALID');
+      const result = await db.prepare(`UPDATE core_v2_marketplace_listings
+        SET status='WITHDRAWN',version=version+1,updated_at=?
+        WHERE seller_actor_id=? AND listing_id=? AND status='PUBLISHED' AND version=?`)
+        .bind(now,actorId,listingId,expectedVersion).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return fail('MARKETPLACE_LISTING_WITHDRAWAL_CONFLICT');
+      return this.getOwnedListing(actorId,listingId);
+    },
+
+    async setEnquiryStatus({ actorId, enquiryId, expectedVersion, status }, now = Date.now()) {
+      if (!validId(actorId) || !validId(enquiryId) || !Number.isSafeInteger(expectedVersion) ||
+          !['ACCEPTED','DECLINED','CLOSED'].includes(status)) return fail('MARKETPLACE_ENQUIRY_TRANSITION_INVALID');
+      const current = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE enquiry_id=? LIMIT 1')
+        .bind(enquiryId).first();
+      if (!current || ![current.buyer_actor_id,current.seller_actor_id].includes(actorId)) return fail('MARKETPLACE_ENQUIRY_ACCESS_DENIED');
+      if (current.version !== expectedVersion || current.status !== 'OPEN' ||
+          (['ACCEPTED','DECLINED'].includes(status) && actorId !== current.seller_actor_id)) return fail('MARKETPLACE_ENQUIRY_TRANSITION_REJECTED');
+      const result = await db.prepare(`UPDATE core_v2_marketplace_enquiries
+        SET status=?,version=version+1,updated_at=?
+        WHERE enquiry_id=? AND version=? AND status='OPEN'`)
+        .bind(status,now,enquiryId,expectedVersion).run();
+      if (Number(result?.meta?.changes || 0) !== 1) return fail('MARKETPLACE_ENQUIRY_VERSION_CONFLICT');
+      const saved = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE enquiry_id=? LIMIT 1').bind(enquiryId).first();
+      return saved ? {ok:true,enquiry:saved} : fail('MARKETPLACE_ENQUIRY_LOOKUP_FAILED');
+    },
+
     async searchPublished({ query, locality, category = null, maxPrice = null, limit = 20, cursor = null } = {}, now = Date.now()) {
       const words = tokens(query);
       const place = normaliseLocality(locality);
@@ -103,7 +130,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
       }
       values.push(Math.min(250,limit*10));
       try {
-        const rows = await db.prepare(`SELECT listing_id,seller_actor_id,item_name,description,condition_label,
+        const rows = await db.prepare(`SELECT listing_id,item_name,description,condition_label,
           asking_price_cents,currency,locality,category,updated_at,expires_at
           FROM core_v2_marketplace_listings WHERE ${clauses.join(' AND ')}
           ORDER BY updated_at DESC,listing_id ASC LIMIT ?`).bind(...values).all();
