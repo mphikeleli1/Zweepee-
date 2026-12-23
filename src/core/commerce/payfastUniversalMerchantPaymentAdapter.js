@@ -58,7 +58,7 @@ export function createPayFastUniversalMerchantPaymentAdapter({
     async createSession({idempotencyKey,orderId,actorId,amountCents,currency,customerEmail,merchantName,description}={}) {
       if(!validReference(orderId)||!validReference(actorId)||!validEmail(customerEmail)||
          !Number.isSafeInteger(amountCents)||amountCents<500||currency!=='ZAR'||
-         !String(idempotencyKey||'').trim()) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
+         !String(idempotencyKey||'').trim()||!/^https:\\/\\//.test(gateway.notifyUrl)) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(idempotencyKey)));
       const reference='MRAI'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').slice(0,56);
       const expiresAt=now()+30*60*1000;
@@ -100,7 +100,7 @@ export function createPayFastUniversalMerchantPaymentAdapter({
       }
       throw new Error('PAYFAST_REFUND_PAYMENT_ID_LOOKUP_REQUIRED');
     },
-    async lookupRefund() { return {found:false,definitive:false}; },
+    async lookupRefund() { throw new Error('PAYFAST_REFUND_LOOKUP_NOT_IMPLEMENTED'); },
     async verifyHandoffToken(token){return verifyHandoffToken(token);},
     async renderHostedCheckout({token,order}={}) {
       const verified=await verifyHandoffToken(token);
