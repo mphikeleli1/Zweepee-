@@ -233,6 +233,69 @@ export class TransportAggregator {
   }
 
   /**
+   * Authoritative booking lookup used before any booking retry and during
+   * scheduled tracking reconciliation. Only explicit definitive absence
+   * permits a new booking.
+   */
+  async lookupLiveBooking({ idempotencyKey, orderId, quoteId, providerId, bookingId = null }) {
+    const endpoint = String(this.env?.COURIER_BOOKING_LOOKUP_URL || '').trim();
+    const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
+    if (!endpoint || !token ||
+        typeof idempotencyKey !== 'string' || !idempotencyKey.trim() ||
+        typeof orderId !== 'string' || !orderId.trim() ||
+        typeof quoteId !== 'string' || !quoteId.trim() ||
+        typeof providerId !== 'string' || !/^[A-Z0-9_-]{2,32}$/.test(providerId)) {
+      return { found:false, definitive:false };
+    }
+    let url;
+    try { url = new URL(endpoint); } catch { return { found:false, definitive:false }; }
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      return { found:false, definitive:false };
+    }
+    if (typeof this.fetchImpl !== 'function') return { found:false, definitive:false };
+    url.searchParams.set('idempotencyKey',idempotencyKey);
+    url.searchParams.set('orderId',orderId);
+    url.searchParams.set('quoteId',quoteId);
+    url.searchParams.set('providerId',providerId);
+    if (typeof bookingId === 'string' && bookingId.trim()) url.searchParams.set('bookingId',bookingId);
+    try {
+      const response = await this.fetchImpl(url.toString(),{
+        method:'GET',redirect:'error',signal:AbortSignal.timeout(15_000),
+        headers:{Authorization:'Bearer '+token,Accept:'application/json'}
+      });
+      if (!response.ok) return {found:false,definitive:false};
+      const payload = await readCourierJsonLimited(response);
+      if (payload?.status !== true) return {found:false,definitive:false};
+      if (payload.found === false && payload.definitive === true) {
+        return {found:false,definitive:true};
+      }
+      if (payload.found !== true) return {found:false,definitive:false};
+      const booking = payload.booking;
+      const status = String(booking?.status || '').toUpperCase();
+      const allowed = new Set(['BOOKED','CONFIRMED','PICKED_UP','IN_TRANSIT','DELIVERED','FAILED']);
+      let trackingUrl;
+      try { trackingUrl = new URL(booking?.trackingUrl); } catch { return {found:false,definitive:false}; }
+      if (String(booking?.providerId || '').toUpperCase() !== providerId ||
+          typeof booking?.bookingId !== 'string' || !/^[A-Za-z0-9._:-]{6,160}$/.test(booking.bookingId) ||
+          !allowed.has(status) || trackingUrl.protocol !== 'https:' ||
+          trackingUrl.username || trackingUrl.password ||
+          (bookingId && booking.bookingId !== bookingId)) {
+        return {found:false,definitive:false};
+      }
+      return {
+        found:true,definitive:true,
+        booking:{
+          providerId,bookingId:booking.bookingId,
+          status:status === 'CONFIRMED' ? 'BOOKED' : status,
+          trackingUrl:trackingUrl.toString()
+        }
+      };
+    } catch (_) {
+      return {found:false,definitive:false};
+    }
+  }
+
+  /**
    * Return only authenticated, unexpired quotes from a configured courier
    * endpoint. No local fleet, sample rate card, or synthetic failover quote
    * may be presented as a bookable delivery option.
