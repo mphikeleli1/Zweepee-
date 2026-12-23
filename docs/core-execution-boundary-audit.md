@@ -172,3 +172,11 @@ Remaining cutover gates:
 
 
 - Core employment task/journey state remains in `CORE_DB`, while existing candidate profiles, consent records, CV/application records and their domain tables remain in the existing Worker employment database during the controlled migration. The employment adapter now receives the same sender-fenced legacy D1 boundary already used by Core compatibility services; it does not get a second independent database wrapper. This lets Core-owned employment journeys reuse existing candidate records without copying or resetting them, while all domain reads/writes remain fenced.
+
+
+### Clean employment first activation
+- New employment requests can now move a sender from `LEGACY` to `CORE` without a data-transfer operation only when the production Core ingress is enabled and the Worker has positively checked the legacy onboarding KV record, saved WhatsApp employment flags, active application-pack reference, pending Lever screening questions, CV/document intake state and existing candidate profile lookup.
+- Any active/paused onboarding, application-pack reference, pending employer question, pending CV/document intake, corrupt/unreadable legacy state, or failed database/KV lookup prevents activation. The sender remains `LEGACY` and the old workflow remains the sole writer.
+- The Durable Object records a hash-bound `CLEAN_EMPLOYMENT_STATE` activation, permits exact replay, and refuses activation over `TRANSFER_PENDING` or any non-LEGACY owner.
+- Core employment task/journey records are created in `CORE_DB`; existing candidate/profile/consent/application domain data is read and written through the shared sender-fenced Worker D1 compatibility boundary. This avoids copying completed profiles or creating a second candidate database.
+- This is a source implementation. It has not been tested or enabled in Cloudflare. Existing active legacy journeys still require a separately verified handover; this activation path deliberately does not migrate them.
