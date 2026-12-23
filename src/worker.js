@@ -2521,6 +2521,38 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '')
         ) || String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('cv-') ||
           String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('application-pack-');
+
+        // A later inbound employment message is the recovery trigger for an
+        // interrupted cross-database handover. Recovery is fenced by this
+        // sender's current Durable Object lock and never guesses the owner.
+        if (coreHandoffEmploymentTask && employmentOwnerState.owner === 'TRANSFER_PENDING' &&
+            env?.CORE_DB?.prepare && senderLock && inboundEventClaim?.token && inboundMessageId) {
+          try {
+            const recoveryBridge = createWorkerCoreBridge({
+              env, senderLock,
+              senderPhoneNumber:normalizeVerifiedWhatsAppSender(sender),
+              executionService:null, capabilityAdapters:{}, modalityAdapters:{},
+              previewOnly:false
+            });
+            const recovered = await recoveryBridge.recoverEmploymentOwnerState(Date.now());
+            if (recovered?.ok) {
+              const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
+              });
+              const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+              if (ownerResult?.ok === true &&
+                  ['LEGACY','TRANSFER_PENDING','CORE'].includes(ownerResult.owner) &&
+                  Number.isSafeInteger(ownerResult.version) && ownerResult.version >= 0) {
+                employmentOwnerState = ownerResult;
+              }
+            }
+          } catch (recoveryError) {
+            console.warn('[employment-owner] interrupted handover recovery remains pending:',
+              recoveryError?.message || 'unknown');
+          }
+        }
         // Production Core handoff is opt-in and requires its separately provisioned
         // database. The existing AI front door remains the sole interpreter.
         if (env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
