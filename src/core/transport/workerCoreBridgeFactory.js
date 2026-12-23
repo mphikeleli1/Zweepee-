@@ -422,7 +422,7 @@ export function createWorkerCoreBridge({
         const decision = await runtime.approveAndSubmitUniversalMerchantRefund({
           refundId: parts[3], reviewerId: identity.actorId, role: parts[4]
         }, now);
-        if (decision?.ok === true && decision.replay !== true) {
+        if ((decision?.ok === true || decision?.reconciliationRequired === true) && decision.replay !== true) {
           const refundResult = await runtime.getUniversalMerchantRefund(parts[3]);
           const refund = refundResult?.ok ? refundResult.refund : null;
           if (refund && typeof refund.actor_id === 'string') {
