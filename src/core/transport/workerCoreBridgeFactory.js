@@ -1895,14 +1895,22 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId, taskId: input.taskId,
         sessionRecordId: input.sessionRecordId
       });
-      if (owned?.ok) {
-        try { await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId); } catch {}
+      if (!owned?.ok) return owned;
+      if (typeof governmentPortalBrowser.browser?.closeSession !== 'function') {
+        return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNAVAILABLE', retrySafe:false };
       }
-      const revoked = await governmentPortalSessionStore.revoke({
+      try {
+        const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
+        if (closed?.success === false || closed?.ok === false) {
+          return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
+        }
+      } catch {
+        return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
+      }
+      return governmentPortalSessionStore.revoke({
         actorId: identity.actorId, taskId: input.taskId,
         sessionRecordId: input.sessionRecordId, reason: 'ACTOR_REQUESTED'
       });
-      return revoked;
     },
     sendTaskApprovalButton,
     resolveActor,
