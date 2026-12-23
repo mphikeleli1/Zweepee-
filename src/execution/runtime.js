@@ -1,7 +1,7 @@
 import { ConnectorRegistry, ExecutionService } from './index.js';
 import { D1ExecutionStore } from './d1Store.js';
 import { GoogleWorkspaceOAuth, GoogleWorkspaceAdapter } from '../integrations/googleWorkspace.js';
-import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
+import { createSubmissionPartnerAdapters, SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER } from '../commerce/submissionPartnerAdapter.js';
 
 /**
  * Build the per-request universal execution runtime from Cloudflare bindings.
@@ -12,7 +12,7 @@ export function createUniversalExecutionRuntime(env) {
   const registry = new ConnectorRegistry();
   let googleOAuth = null;
   for (const [provider, adapter] of Object.entries(createSubmissionPartnerAdapters(env))) {
-    registry.register({ provider, domains: ['applications', 'forms'], adapter });
+    registry.register({ provider: provider || SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER, domains: ['applications', 'forms'], adapter });
   }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY && env.EXECUTION_DATA_ENCRYPTION_KEY) {
