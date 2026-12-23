@@ -100,7 +100,11 @@ test('bid preparation records an unlisted reference as unverified, never as a ve
   const stores = makeStores(plannedTask('PUBLIC_TENDER_BID_PREPARATION', [
     entity('tender_reference', 'TND-UNKNOWN'),
     entity('business_name', 'Example Supplies'),
-    entity('bid_scope', 'Protective clothing')
+    entity('bid_scope', 'Protective clothing'),
+    entity('supplier_csd_status', 'NOT_SURE'),
+    entity('supplier_tax_status', 'NOT_SURE'),
+    entity('supplier_bbbee_status', 'NOT_SURE'),
+    entity('supplier_industry_certification_status', 'NOT_SURE')
   ]));
   const adapter = createTenderTaskAdapter({
     ...stores,
