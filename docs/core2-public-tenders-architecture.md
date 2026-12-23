@@ -27,7 +27,7 @@ The Core read-only source client calls the National Treasury eTenders OCDS API d
 - Public notice portal: `https://www.etenders.gov.za/`
 - Transparency and publication policy: `https://data.etenders.gov.za/Home/LearnMore`
 
-The client uses the documented `PageNumber`, `PageSize`, `dateFrom` and `dateTo` query parameters. It validates the release package, maps only source-provided fields, retains the OCID/release identifiers, source timestamps and official document links, bounds page size/page count, deduplicates by OCID, and excludes records with an explicitly expired closing date. It does not invent missing dates, eligibility, values, location or supplier status.
+The client uses the documented `PageNumber`, `PageSize`, `dateFrom` and `dateTo` query parameters. It validates the release package, maps only source-provided fields, retains the OCID/release identifiers, source timestamps and official document links, bounds page size/page count, deduplicates by OCID, and excludes records with an explicitly expired closing date. It also extracts source-stated delivery regions/localities and labels whether the requested operating area matches, is not stated, or cannot be confirmed at the source's location granularity. An uncertain location is shown as uncertain rather than silently treated as a mismatch. It does not invent missing dates, eligibility, values, location or supplier status.
 
 The National Treasury publication policy says the data is only the procurement information shared with Treasury; it is not a complete record of every South African procurement process. The portal also labels the data beta and warns that completeness, accuracy and timeliness are not guaranteed. Therefore:
 - absence from this feed never means no tender exists;
@@ -59,7 +59,7 @@ No tender submission is enabled. Do not add a generic browser submission route. 
 
 ## Release gates
 
-1. Run the focused tender routing, OCDS client and task-adapter tests plus the full Core test suite.
+1. Run the focused tender routing, OCDS client and task-adapter tests plus the full Core test suite. The focused tests cover Core task/journey ownership, replay, no-submission invariants, source failures, location uncertainty, and absence of the legacy TENDERS destination/guide.
 2. Verify the live API response shape and pagination against real pages; record rate/timeout behaviour and malformed-page handling.
 3. Add durable source cursor/cache and scheduled refresh using the existing shared Core scheduling/outbox infrastructure, not a tender-specific scheduler.
 4. Add official source connectors only where their access terms and interfaces are verified.
