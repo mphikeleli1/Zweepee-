@@ -25,7 +25,7 @@ import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCand
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createD1ConsentEvidenceStore } from './policy/d1ConsentEvidenceStore.js';
-import { recordConsent, getConsent, verifyConsent, revokeConsent } from './policy/consentEvidence.js';
+import { recordConsent, verifyConsent, revokeConsent } from './policy/consentEvidence.js';
 import { createApproval, getApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
