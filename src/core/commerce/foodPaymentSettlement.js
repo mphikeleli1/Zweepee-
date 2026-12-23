@@ -6,7 +6,7 @@ import { createUniversalMerchantOrderStore } from './universalMerchantOrderStore
  * webhook event IDs. The order CAS and courier claim remain the final race guards.
  */
 export async function settleVerifiedFoodOrder({
-  env, restaurantOrders, order, paymentData, source, eventId,
+  env, restaurantOrders, legacyFoodOrderStore, order, paymentData, source, eventId,
   getSettlementEvidence, fulfillOrder, isRetryableCourierBookingFailure,
   reviewer = null, evidenceReference = null
 }) {
@@ -15,7 +15,7 @@ export async function settleVerifiedFoodOrder({
   const amountCents = Number(paymentData?.amountCents);
   const currency = String(paymentData?.currency || '').toUpperCase();
   const sourceName = String(source || '').toUpperCase();
-  if (!env?.DB?.prepare || !restaurantOrders || !order ||
+  if (!legacyFoodOrderStore || !restaurantOrders || !order ||
       typeof getSettlementEvidence !== 'function' || typeof fulfillOrder !== 'function' ||
       typeof isRetryableCourierBookingFailure !== 'function' ||
       !['PAYSTACK_WEBHOOK', 'OPERATOR_RECOVERY'].includes(sourceName) ||
@@ -84,14 +84,8 @@ export async function settleVerifiedFoodOrder({
       });
     }
     if (!paid.updated && !paid.duplicate) return { ok: false, reason: paid.reason || 'SPLIT_MISMATCH_RECORD_FAILED', fulfillmentStarted: false };
-    await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-      (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-      VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-      ON CONFLICT(provider, provider_event_id) DO UPDATE SET
-        status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note`)
-      .bind(String(eventId), reference, amountCents, Date.now(),
-        'Verified Paystack charge has a missing or mismatched saved split; fulfillment remains quarantined.').run();
-    if (sourceName === 'OPERATOR_RECOVERY') await writeOperatorAudit(env, {
+    await legacyFoodOrderStore.recordPaymentReconciliationEvent({eventId:String(eventId),paymentReference:reference,amountCents,status:'NEEDS_RECONCILIATION',resolutionNote:'Verified Paystack charge has a missing or mismatched saved split; fulfillment remains quarantined.',now:Date.now()});
+    if (sourceName === 'OPERATOR_RECOVERY') await writeOperatorAudit(legacyFoodOrderStore, {
       transactionId, order, reviewer, evidenceReference,
       previousState: persisted.payment_status, resolvedState: 'PAYMENT_VERIFIED_SPLIT_MISMATCH_QUARANTINED'
     });
@@ -136,14 +130,8 @@ export async function settleVerifiedFoodOrder({
       const attempts = await restaurantOrders.getCourierBookingAttemptCount(settledOrder.order_id);
       if (attempts === 3) {
         await restaurantOrders.markCourierBookingRetryExhausted(settledOrder.order_id);
-        await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-          (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-          VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-          ON CONFLICT(provider, provider_event_id) DO UPDATE SET
-            status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note`)
-          .bind(String(eventId), reference, amountCents, Date.now(),
-            'Payment is verified but courier retry limit is exhausted; human reconciliation is required.').run();
-        if (sourceName === 'OPERATOR_RECOVERY') await writeOperatorAudit(env, {
+        await legacyFoodOrderStore.recordPaymentReconciliationEvent({eventId:String(eventId),paymentReference:reference,amountCents,status:'NEEDS_RECONCILIATION',resolutionNote:'Payment is verified but courier retry limit is exhausted; human reconciliation is required.',now:Date.now()});
+        if (sourceName === 'OPERATOR_RECOVERY') await writeOperatorAudit(legacyFoodOrderStore, {
           transactionId, order: settledOrder, reviewer, evidenceReference,
           previousState: persisted.payment_status, resolvedState: 'PAYMENT_VERIFIED_COURIER_RETRY_EXHAUSTED'
         });
@@ -153,14 +141,8 @@ export async function settleVerifiedFoodOrder({
       throw new Error('COURIER_SAFE_RETRY_STATE_RESET_FAILED');
     }
     if (sourceName === 'OPERATOR_RECOVERY') {
-      await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-        VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-        ON CONFLICT(provider, provider_event_id) DO UPDATE SET
-          status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note`)
-        .bind(String(eventId), reference, amountCents, Date.now(),
-          'Payment verified; courier provider explicitly confirmed no booking was created; safe retry is available.').run();
-      await writeOperatorAudit(env, { transactionId, order: settledOrder, reviewer, evidenceReference,
+      await legacyFoodOrderStore.recordPaymentReconciliationEvent({eventId:String(eventId),paymentReference:reference,amountCents,status:'NEEDS_RECONCILIATION',resolutionNote:'Payment verified; courier provider explicitly confirmed no booking was created; safe retry is available.',now:Date.now()});
+      await writeOperatorAudit(legacyFoodOrderStore, { transactionId, order: settledOrder, reviewer, evidenceReference,
         previousState: persisted.payment_status, resolvedState: 'PAYMENT_VERIFIED_COURIER_SAFE_RETRY' });
     }
     return { ok: true, paymentRecorded: true, courierBooked: false,
@@ -178,15 +160,8 @@ export async function settleVerifiedFoodOrder({
       finalOrder.courier_booking_state === 'REJECTED' ? 'PAYMENT_VERIFIED_COURIER_REJECTED' :
       finalOrder.courier_booking_state === 'RETRY_EXHAUSTED' ? 'PAYMENT_VERIFIED_COURIER_RETRY_EXHAUSTED' :
       reconciliationRequired ? 'PAYMENT_VERIFIED_COURIER_QUARANTINED' : 'PAYMENT_VERIFIED_FULFILLMENT_PENDING';
-    await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-      (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-      VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', ?, ?, ?)
-      ON CONFLICT(provider, provider_event_id) DO UPDATE SET
-        status=excluded.status, resolution_note=excluded.resolution_note`)
-      .bind(String(eventId), reference, amountCents,
-        courierBooked ? 'RECONCILED' : 'NEEDS_RECONCILIATION', Date.now(),
-        `Operator ${String(reviewer).slice(0,120)}; evidence ${String(evidenceReference).slice(0,500)}; transaction ${transactionId}; ${state}.`).run();
-    await writeOperatorAudit(env, { transactionId, order: finalOrder, reviewer, evidenceReference,
+    await legacyFoodOrderStore.recordPaymentReconciliationEvent({eventId:String(eventId),paymentReference:reference,amountCents,status:courierBooked?'RECONCILED':'NEEDS_RECONCILIATION',resolutionNote:`Operator ${String(reviewer).slice(0,120)}; evidence ${String(evidenceReference).slice(0,500)}; transaction ${transactionId}; ${state}.`,now:Date.now()});
+    await writeOperatorAudit(legacyFoodOrderStore, { transactionId, order: finalOrder, reviewer, evidenceReference,
       previousState: persisted.payment_status, resolvedState: state });
   }
   return { ok: true, paymentRecorded: true, splitVerified: true,
@@ -194,11 +169,7 @@ export async function settleVerifiedFoodOrder({
     courierBooked, courierError: booking?.errorCode || null, reconciliationRequired };
 }
 
-async function writeOperatorAudit(env, { transactionId, order, reviewer, evidenceReference, previousState, resolvedState }) {
-  await env.DB.prepare(`INSERT OR IGNORE INTO operations_reconciliation_audit
-    (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
-    VALUES (?, 'FOOD_ORDER', ?, ?, ?, ?, ?, ?)`)
-    .bind(`food-paystack-${transactionId}-${String(resolvedState).slice(0,80)}`, String(order.order_id),
-      String(previousState || 'PENDING'), String(resolvedState),
-      String(reviewer), String(evidenceReference), Date.now()).run();
+async function writeOperatorAudit(legacyFoodOrderStore, {transactionId,order,reviewer,evidenceReference,previousState,resolvedState}) {
+ const saved=await legacyFoodOrderStore.writeOperatorAudit({transactionId,orderId:String(order.order_id),reviewer:String(reviewer),evidenceReference:String(evidenceReference),previousState:String(previousState||'PENDING'),resolvedState:String(resolvedState),now:Date.now()});
+ if(!saved?.ok)throw new Error(saved?.code||'LEGACY_FOOD_OPERATOR_AUDIT_WRITE_FAILED');
 }
