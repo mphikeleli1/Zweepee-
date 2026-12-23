@@ -1,0 +1,130 @@
+import { CoreError } from "./index.js";
+const encode = (value) => JSON.stringify(value ?? {});
+const decode = (value) => value == null ? null : JSON.parse(value);
+
+function checkDb(db) {
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
+    throw new CoreError("CORE_DATABASE_UNAVAILABLE");
+  }
+}
+
+export class D1TaskStore {
+  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID() } = {}) {
+    checkDb(db);
+    this.db = db;
+    this.clock = clock;
+    this.id = id;
+  }
+
+  async ensureActor(actorId) {
+    if (!actorId) throw new CoreError("ACTOR_REQUIRED");
+    await this.db.prepare("INSERT OR IGNORE INTO mrai_actors(actor_id,created_at) VALUES(?,?)")
+      .bind(actorId, this.clock()).run();
+  }
+
+  async create({ actorId, capability }) {
+    if (!actorId || !capability) throw new CoreError("INVALID_TASK_INPUT");
+    await this.ensureActor(actorId);
+    const now = this.clock(), taskId = this.id();
+    await this.db.prepare(`INSERT INTO mrai_tasks
+      (task_id,actor_id,capability,status,state_version,created_at,updated_at)
+      VALUES(?,?,?,'NEEDS_INPUT',1,?,?)`).bind(taskId,actorId,capability,now,now).run();
+    return this.get(taskId,actorId);
+  }
+
+  async get(taskId, actorId) {
+    const row = await this.db.prepare("SELECT * FROM mrai_tasks WHERE task_id=? AND actor_id=?")
+      .bind(taskId,actorId).first();
+    if (!row) return null;
+    return {
+      id: row.task_id, actorId: row.actor_id, capability: row.capability,
+      status: row.status, stateVersion: row.state_version,
+      pendingQuestion: row.pending_question, lastInterpretation: decode(row.interpretation_json),
+      createdAt: row.created_at, updatedAt: row.updated_at
+    };
+  }
+
+  async claimInbound({ actorId, source, sourceEventId, taskId = null }) {
+    if (![actorId,source,sourceEventId].every(Boolean)) throw new CoreError("INBOUND_IDENTITY_REQUIRED");
+    await this.ensureActor(actorId);
+    const result = await this.db.prepare(`INSERT OR IGNORE INTO mrai_inbound_events
+      (actor_id,source,source_event_id,received_at,task_id,outcome) VALUES(?,?,?,?,?,'CLAIMED')`)
+      .bind(actorId,source,sourceEventId,this.clock(),taskId).run();
+    return { claimed: result.meta?.changes === 1 };
+  }
+
+  async applyInterpretation({ taskId, actorId, expectedVersion, proposal }) {
+    if (!taskId || !actorId || !Number.isInteger(expectedVersion) || !proposal?.intent) {
+      throw new CoreError("INVALID_INTERPRETATION_INPUT");
+    }
+    const current = await this.get(taskId,actorId);
+    if (!current) throw new CoreError("TASK_NOT_FOUND");
+    if (current.stateVersion !== expectedVersion) throw new CoreError("STALE_TASK_VERSION");
+    if (["COMPLETED","CANCELLED","FAILED"].includes(current.status)) throw new CoreError("TASK_TERMINAL");
+
+    const missing = Array.isArray(proposal.missingInformation) ? proposal.missingInformation : [];
+    const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
+    const now = this.clock(), eventId = this.id();
+    const interpretation = { intent: proposal.intent, entities: proposal.entities ?? {}, missingInformation: missing };
+    const update = this.db.prepare(`UPDATE mrai_tasks SET status=?,state_version=state_version+1,
+      pending_question=?,interpretation_json=?,updated_at=?
+      WHERE task_id=? AND actor_id=? AND state_version=?
+      AND status NOT IN ('COMPLETED','CANCELLED','FAILED')`)
+      .bind(status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
+        encode(interpretation),now,taskId,actorId,expectedVersion);
+    const audit = this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'INTERPRETATION_APPLIED',?,?,?,?
+      WHERE EXISTS (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=?)
+        AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
+      .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
+        encode({intent:proposal.intent,missingInformation:missing}),now,
+        taskId,actorId,expectedVersion+1,eventId);
+    const results = await this.db.batch([update,audit]);
+    if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
+      throw new CoreError("TASK_STATE_CONFLICT");
+    }
+    return this.get(taskId,actorId);
+  }
+
+  async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {
+    if (![actorId,taskId,action,target,payloadHash,purpose,confirmationSource].every(Boolean)) {
+      throw new CoreError("CONSENT_EVIDENCE_INCOMPLETE");
+    }
+    if (!(await this.get(taskId,actorId))) throw new CoreError("TASK_NOT_FOUND");
+    const now=this.clock(), consentId=this.id();
+    await this.db.prepare(`INSERT INTO mrai_consent_evidence
+      (consent_id,actor_id,task_id,action,target,payload_hash,purpose,confirmation_source,granted_at,expires_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(consentId,actorId,taskId,action,target,payloadHash,purpose,
+        confirmationSource,now,now+ttlMs).run();
+    return { consentId, expiresAt: now+ttlMs };
+  }
+
+  async createApproval({ actorId,taskId,action,target,payloadHash,stateVersion,ttlMs=300000 }) {
+    if (![actorId,taskId,action,target,payloadHash].every(Boolean) || !Number.isInteger(stateVersion)) {
+      throw new CoreError("APPROVAL_EVIDENCE_INCOMPLETE");
+    }
+    const task=await this.get(taskId,actorId);
+    if (!task || task.stateVersion!==stateVersion) throw new CoreError("APPROVAL_TASK_VERSION_MISMATCH");
+    const now=this.clock(), approvalId=this.id();
+    await this.db.prepare(`INSERT INTO mrai_action_approvals
+      (approval_id,actor_id,task_id,action,target,payload_hash,state_version,expires_at,status,created_at)
+      VALUES(?,?,?,?,?,?,?,?, 'PENDING',?)`).bind(approvalId,actorId,taskId,action,target,payloadHash,
+        stateVersion,now+ttlMs,now).run();
+    return { approvalId,expiresAt:now+ttlMs,stateVersion };
+  }
+
+  async consumeApproval({ approvalId,actorId,taskId,action,target,payloadHash,stateVersion }) {
+    if (![approvalId,actorId,taskId,action,target,payloadHash].every(Boolean) || !Number.isInteger(stateVersion)) {
+      throw new CoreError("APPROVAL_EVIDENCE_INCOMPLETE");
+    }
+    const now=this.clock();
+    const result=await this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?
+      WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
+      AND state_version=? AND status='PENDING' AND expires_at>?
+      AND EXISTS(SELECT 1 FROM mrai_tasks t WHERE t.task_id=? AND t.actor_id=? AND t.state_version=?)`)
+      .bind(now,approvalId,actorId,taskId,action,target,payloadHash,stateVersion,now,taskId,actorId,stateVersion).run();
+    if (result.meta?.changes!==1) throw new CoreError("APPROVAL_INVALID_STALE_OR_ALREADY_USED");
+    return { consumed:true,approvalId,consumedAt:now };
+  }
+}
