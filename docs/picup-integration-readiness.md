@@ -16,6 +16,7 @@ The operating strategy is one credible primary provider first. Price is a tie-br
 - Its public material describes on-demand delivery, retail, grocery, pharmacy and QSR use cases, plus multi-courier management.
 - Its on-demand operational guide requires collection and delivery details, collection time, fleet/vehicle selection, parcel size/dimensions, a customer reference, a quote, then explicit confirmation/dispatch.
 - Picup's help material describes searching orders by customer reference or waybill and viewing trip status and proof of delivery.
+- Picup's public help article, "Searching for an order" (18 June 2024), documents a **manual dashboard** search by reference or waybill, followed by trip status and POD review: https://picuptechnologies.freshdesk.com/support/solutions/articles/153000178400-searching-for-an-order. It does not publish an API lookup path, authentication contract, or machine-readable definitive-absence response.
 
 Sources:
 - https://picuptechnologies.freshdesk.com/support/solutions/articles/153000142211-integrating-your-system-with-picup-a-step-by-step-guide
@@ -78,6 +79,6 @@ The adapter must feed the existing universal Core order lifecycle. Do not create
 - No provider requiring mrAI to pre-fund a wallet, deposit or shipment may be enabled under the no-working-capital model.
 - Keep production checkout disabled until sandbox tests pass and a controlled production pilot confirms quote, booking, reconciliation, tracking, cancellation and proof of delivery.
 
-## Current status (reviewed 2026-12-22)
+## Current status (reviewed 2026-12-23)
 
-SELECTED AS FIRST PROVIDER — public capabilities verified — universal Core order/approval/booking lifecycle prepared — legacy restaurant-only Picup webhook route identified — private API specification, sandbox credentials and commercial terms not yet available to this repository — no live Picup connection or booking claimed.
+SELECTED AS FIRST PROVIDER — public capabilities and manual order search by reference/waybill verified — universal Core order/approval/booking lifecycle prepared — generic lookup gateway now requires exact provider/order/quote/idempotency correlation for found bookings — Core will not treat dashboard search or a local cache as authoritative absence — Picup private API specification, machine lookup endpoint, sandbox credentials and commercial terms are still not available to this repository — no live Picup connection or booking claimed.
