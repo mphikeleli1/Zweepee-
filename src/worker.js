@@ -61,10 +61,12 @@ import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory
 import { createCoreV2Runtime } from './core/runtime.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/payfastUniversalMerchantPaymentAdapter.js';
+import { createUniversalMerchantCourierAdapter } from './core/commerce/universalMerchantCourierAdapter.js';
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { dispatchCoreResponseOutbox } from './core/transport/scheduledResponseOutboxDispatcher.js';
+import { reconcileCoreCourierDeliveries } from './core/transport/scheduledCourierDeliveryReconciler.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
@@ -4609,7 +4611,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             merchantPaymentAdapter: createPaystackUniversalMerchantPaymentAdapter({
               secretKey: env.PAYSTACK_SECRET_KEY,
               callbackUrl: env.PAYSTACK_CALLBACK_URL
-            })
+            }),
+            merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
           });
           const paymentReference = String(payload?.data?.reference || '');
           const settled = await paymentRuntime.settleUniversalMerchantPayment({
@@ -4831,7 +4834,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
       try {
         const adapter = createPayFastUniversalMerchantPaymentAdapter({ env });
-        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter });
+        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter, merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env }) });
         const token = new URL(request.url).searchParams.get('token') || '';
         const verified = await adapter.verifyHandoffToken(token);
         if (!verified) return new Response('This payment link is invalid or expired.', { status: 410, headers: { 'Cache-Control': 'no-store' } });
@@ -5752,6 +5755,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         work:async()=>dispatchCoreResponseOutbox({env,now:scheduledAt,limit:100})
       });
       tasks.push(coreResponseOutboxTask);
+
+      const coreCourierReconciliationTask = await runScheduledTask({
+        db:env?.DB,runId,taskName:'core_courier_delivery_reconciliation',scheduledAt,
+        work:async()=>reconcileCoreCourierDeliveries({env,now:scheduledAt,limit:50})
+      });
+      tasks.push(coreCourierReconciliationTask);
 
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
