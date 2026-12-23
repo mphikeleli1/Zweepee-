@@ -75,3 +75,39 @@ or
 A timeout, non-2xx response, malformed response, or `definitive: false` is uncertain and prevents a new booking. The booking POST carries the same deterministic Core idempotency key in its `Idempotency-Key` header. The lookup endpoint must be strongly consistent with the booking endpoint; do not configure a lookup endpoint that can return a false negative immediately after a successful booking.
 
 **Important:** This is an adapter contract and validation layer, not a live connection to a courier. Do not configure it with a quote-only endpoint. Call booking only after the customer payment has been verified against the stored order amount and reference. Use the same order ID for retries so the provider can deduplicate requests.
+
+## Authoritative lookup response contract
+
+The lookup endpoint is a trusted provider-specific gateway, not a local cache or a fabricated "not found" response. It must query the courier provider's authoritative booking records using the exact mrAI order reference (and the provider's stable customer reference where supported).
+
+A definitive absence is allowed only when the provider has completed that lookup and confirms no booking exists for that exact request:
+
+```json
+{
+  "status": true,
+  "found": false,
+  "definitive": true
+}
+```
+
+A found booking must echo all request correlation fields. The adapter rejects a result that omits or mismatches any of them:
+
+```json
+{
+  "status": true,
+  "found": true,
+  "booking": {
+    "providerId": "PICUP",
+    "orderId": "food-order-123",
+    "quoteId": "provider-quote-123",
+    "idempotencyKey": "MRAI_COURIER_...",
+    "bookingId": "provider-booking-123",
+    "status": "CONFIRMED",
+    "trackingUrl": "https://provider.example/track/provider-booking-123"
+  }
+}
+```
+
+Any timeout, authentication failure, malformed response, eventual-consistency delay, missing correlation field or ambiguous result is non-definitive. mrAI must keep the booking UNCERTAIN and must not submit another booking.
+
+The generic endpoint contract is now strict about matching provider, order, quote, idempotency key, booking ID, status and HTTPS tracking URL. This does **not** mean a Picup-specific endpoint exists. Picup's private API specification and sandbox access are still required before implementing its actual wire protocol.
