@@ -155,15 +155,8 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
     if (booked) {
       const bookingId = imported.order.courier_booking_id || courier.bookingId;
       const trackingUrl = imported.order.courier_tracking_url || courier.trackingUrl;
-      const projection = await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_id=?,courier_tracking_url=?,delivery_status=?,
-            courier_booking_state='BOOKED',status=CASE WHEN ?='DELIVERED' THEN 'DELIVERED' WHEN status='PAID' THEN 'COURIER_BOOKED' ELSE status END,
-            updated_at=?
-        WHERE order_id=? AND payment_status='PAID' AND payment_split_state='VERIFIED'
-          AND (courier_booking_id IS NULL OR courier_booking_id=?)`)
-        .bind(bookingId,trackingUrl,imported.order.delivery_status || 'BOOKED',
-          imported.order.delivery_status || 'BOOKED',Date.now(),String(order.order_id),bookingId).run();
-      if (Number(projection?.meta?.changes || 0) !== 1) {
+      const projection = await coreRuntime.recordLegacyFoodCourierProjection({orderId:String(order.order_id),bookingId,trackingUrl,deliveryStatus:imported.order.delivery_status||'BOOKED',now:Date.now()});
+      if (!projection?.ok || projection.changes !== 1) {
         const latest = await restaurantOrders.getOrderByPaymentReference(paymentReference);
         if (latest?.courier_booking_id !== bookingId) {
           return { booking:{success:false,errorCode:'CORE_FOOD_BOOKING_PROJECTION_CONFLICT'} };
