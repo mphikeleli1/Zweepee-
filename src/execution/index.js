@@ -109,11 +109,11 @@ export class ExecutionService {
       await this.store.setLegacyExecutionStatus(executionId, 'AWAITING_APPROVAL', 'REJECTED', this.clock());
       return { success: false, status: 'APPROVAL_PAYLOAD_MISMATCH' };
     }
-    const claimed = await this.store.claimLegacyExecution(executionId, actorId, approval.approvedAt, this.clock());
-    if (!claimed) return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
     let connector;
     try { connector = this.registry.resolve('sa-government-submissions', 'applications').adapter; }
     catch { return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId }; }
+    const claimed = await this.store.claimLegacyExecution(executionId, actorId, approval.approvedAt, this.clock());
+    if (!claimed) return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
     try {
       const operation = { destination: row.destination, action: row.action, payload, actorId };
       const context = { userId: actorId, executionId, idempotencyKey: executionId, action: row.action };
