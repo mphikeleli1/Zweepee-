@@ -28,7 +28,7 @@ export class HttpSubmissionPartnerAdapter {
   }
 
   isConfigured() {
-    if (!this.endpoint || !this.token || !this.secret || !this.destinations.size ||
+    if (!this.endpoint || typeof this.token !== 'string' || this.token.length < 16 ||\n        typeof this.secret !== 'string' || this.secret.length < 32 || !this.destinations.size ||
         typeof this.fetch !== 'function') return false;
     try {
       const url = new URL(this.endpoint);
