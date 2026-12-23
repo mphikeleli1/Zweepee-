@@ -66,3 +66,31 @@ export function createOwnershipGuardedD1(db, assertWriteOwnership) {
     }
   });
 }
+
+
+/**
+ * Guard Core compatibility access to an existing Worker KV namespace with the
+ * same sender/scheduler fence used for D1. Reads are guarded too, so a request
+ * that lost ownership cannot continue from stale onboarding state.
+ */
+export function createOwnershipGuardedKV(namespace, assertWriteOwnership) {
+  if (!namespace || typeof namespace.get !== 'function' ||
+      typeof namespace.put !== 'function' || typeof namespace.delete !== 'function') {
+    throw new TypeError('A KV namespace with get(), put() and delete() is required');
+  }
+  if (typeof assertWriteOwnership !== 'function') {
+    throw new TypeError('A KV ownership assertion is required');
+  }
+  return new Proxy(namespace, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target);
+      if (['get','put','delete','list'].includes(property) && typeof value === 'function') {
+        return async (...args) => {
+          await assertWriteOwnership();
+          return Reflect.apply(value, target, args);
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+}
