@@ -100,13 +100,36 @@ export function createD1GovernmentPortalSessionStore({
         ? { ok: true, revoked: true }
         : { ok: false, code: 'GOV_PORTAL_SESSION_NOT_ACTIVE' };
     },
-    async expire(nowMs = now()) {
+    async expire(nowMs = now(), closeSession = null) {
+      const expiredRows = await db.prepare(`
+        SELECT session_record_id, actor_id, task_id, secret_ciphertext
+        FROM core_v2_government_portal_sessions
+        WHERE status='ACTIVE' AND (expires_at<=? OR live_view_expires_at<=?)
+      `).bind(nowMs, nowMs).all();
+      let sessionsClosed = 0;
+      let closeFailures = 0;
+      if (typeof closeSession === 'function') {
+        for (const row of expiredRows?.results || []) {
+          try {
+            const secret = await decrypt(row.secret_ciphertext, encryptionSecret,
+              row.actor_id, row.task_id, row.session_record_id);
+            if (secret?.sessionId) {
+              const closed = await closeSession(secret.sessionId);
+              if (closed?.success === false || closed?.ok === false) closeFailures += 1;
+              else sessionsClosed += 1;
+            }
+          } catch { closeFailures += 1; }
+        }
+      }
       const result = await db.prepare(`
         UPDATE core_v2_government_portal_sessions
         SET status='EXPIRED', secret_ciphertext=NULL, updated_at=?
         WHERE status='ACTIVE' AND (expires_at<=? OR live_view_expires_at<=?)
       `).bind(nowMs, nowMs, nowMs).run();
-      return { ok: true, expired: Number(result?.meta?.changes || 0) };
+      return {
+        ok: true, expired: Number(result?.meta?.changes || 0),
+        sessionsClosed, closeFailures
+      };
     }
   });
 }
