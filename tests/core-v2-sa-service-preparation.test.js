@@ -304,3 +304,27 @@ test('routes additional public-service destinations through the same Core prepar
   assert.match(result.journey.currentQuestion.text, /farming activity/i);
   assert.equal(tasks.current().status, 'WAITING_FOR_USER_INPUT');
 });
+
+test('routes rental housing and legal support through the shared public-service preparation adapter', async () => {
+  const actorId = 'wa:27820000000';
+  for (const [destination, expectedQuestion] of [
+    ['rental dispute', /province and municipality/i],
+    ['legal aid', /matter is about/i]
+  ]) {
+    const task = {
+      taskId: 'task-public-' + destination.replace(/[^a-z]+/gi, '-'),
+      actorId, capabilityId: 'services.sa_administration',
+      intent: 'GOV_APPLICATION', status: 'PLANNED', version: 1,
+      entities: [{ type: 'destination', value: destination }],
+      pendingQuestion: null, confirmedInputs: []
+    };
+    const tasks = taskStore(task);
+    const journeys = journeyStore();
+    const adapter = createSaServicePreparationTaskAdapter({ taskStore: tasks, journeyStore: journeys });
+    const result = await adapter.start({ actorId, task, now: 100 });
+    assert.equal(result.ok, true);
+    assert.equal(result.outcome, 'SA_SERVICE_INFORMATION_REQUIRED');
+    assert.equal(result.journey.capability, 'services.sa_administration');
+    assert.match(result.journey.currentQuestion.text, expectedQuestion);
+  }
+});
