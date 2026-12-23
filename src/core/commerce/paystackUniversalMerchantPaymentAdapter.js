@@ -79,7 +79,7 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       // Paystack's verification response does not guarantee the original hosted
       // authorization URL. Never invent one or initialize a second transaction.
       const checkoutUrl = validCheckoutUrl(data.authorization_url) ? data.authorization_url : null;
-      if (!checkoutUrl) return { found: true, definitive: true, unrecoverableCheckout: true, reference: stable };
+      if (!checkoutUrl) return { found: true, definitive: true, unrecoverableCheckout: true, paid: String(data.status || '').toLowerCase() === 'success', reference: stable };
       return {
         found: true, success: true, provider: 'PAYSTACK', reference: stable,
         amountCents, currency, checkoutUrl, expiresAt: Number(metadata.checkout_expires_at)
