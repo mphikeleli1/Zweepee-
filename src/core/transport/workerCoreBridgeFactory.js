@@ -1160,8 +1160,8 @@ export function createWorkerCoreBridge({
       if (!recipient?.ok || recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') {
         return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_WHATSAPP_NOT_VERIFIED'};
       }
-      const phone = recipient.address.replace(/@c\\.us$/,'');
-      if (!/^\\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_RECIPIENT_INVALID'};
+      const phone = recipient.address.replace(/@c\.us$/,'');
+      if (!/^\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_ENQUIRY_PARTICIPANT_RECIPIENT_INVALID'};
       const queued = await runtime.responseOutbox.enqueue({
         actorId:recipientActorId,provider:'GREEN_API',inboundEventId:eventId,
         taskId:enquiryId,executionId:'marketplace-message:'+enquiryId+':'+eventId,
