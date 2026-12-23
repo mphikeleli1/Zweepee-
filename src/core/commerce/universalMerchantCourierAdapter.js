@@ -7,7 +7,7 @@ import { TransportAggregator } from '../../transport/aggregator.js';
 
 export function createUniversalMerchantCourierAdapter({ env, fetchImpl = globalThis.fetch } = {}) {
   const providerId = String(env?.COURIER_PROVIDER_ID || '').trim().toUpperCase();
-  if (!/^[A-Z0-9_-]{2,32}$/.test(providerId)) return null;
+  if (!/^[A-Z0-9_-]{2,32}$/.test(providerId) ||\n      !String(env?.COURIER_BOOKINGS_URL || '').trim() ||\n      !String(env?.COURIER_BOOKING_LOOKUP_URL || '').trim() ||\n      !String(env?.COURIER_BOOKINGS_TOKEN || '').trim()) return null;
   const transport = new TransportAggregator({ env, fetchImpl });
 
   return Object.freeze({
