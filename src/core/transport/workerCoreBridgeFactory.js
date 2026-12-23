@@ -22,6 +22,7 @@ import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfas
 import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
 import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
 import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
+import { shouldUseManagedGovernmentPortalHandoff } from './governmentPortalHandoffPolicy.js';
 import { getSaPublicServiceExecutionPolicy, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
 import { SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER } from '../../commerce/submissionPartnerAdapter.js';
 
@@ -1179,10 +1180,13 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           let portalText;
           let handoffMode = 'OFFICIAL_URL_ONLY';
           let liveSessionRecordId = null;
-          const managedHandoffReady = env?.GOV_PORTAL_MANAGED_BROWSER_ENABLED === 'true' &&
-            Boolean(officialPortalUrl) && governmentPortalBrowser && governmentPortalSessionStore &&
-            typeof env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY === 'string' &&
-            env.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY.length >= 32;
+          const managedHandoffReady = shouldUseManagedGovernmentPortalHandoff({
+            enabled: env?.GOV_PORTAL_MANAGED_BROWSER_ENABLED === 'true',
+            officialPortalUrl,
+            browser: governmentPortalBrowser,
+            sessionStore: governmentPortalSessionStore,
+            responseEncryptionKey: env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY
+          });
           if (managedHandoffReady) {
             const handoff = await governmentPortalBrowser.startGovernmentPortalHandoff({
               destination, channelUrl: officialPortalUrl
