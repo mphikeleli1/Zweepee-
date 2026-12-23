@@ -66,7 +66,7 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical)));
   const payloadHash = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   try {
-    const coreRuntime = runtime || createFoodCoreRuntime(env);
+    const coreRuntime = runtime;
     const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
     const linked = await actorLinks.resolveActorForVerifiedSender({
       provider:'GREEN_API',senderAddress:order.customer_phone,now:Date.now()
