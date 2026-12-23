@@ -6,7 +6,7 @@ Status: design decision, cryptographic primitive, additive schema migration, enc
 
 Extend the existing Core 2.0 task and journey stores with an encrypted private-record payload while retaining a small, non-sensitive, queryable index envelope. Reuse the existing Web Crypto AES-GCM approach already present in the shared execution store and encrypted user vault. Do not create a WorkLife-specific database, vault, or persistence engine.
 
-## Implemented foundation (not yet wired into stores)
+## Implemented foundation (tests and operational rollout still outstanding)
 
 - Added `src/core/persistence/recordEncryption.js`: AES-GCM encryption with fresh 96-bit IVs, versioned key-ring selection, and authenticated additional data bound to table purpose, actor ID, record ID and schema version.
 - Added `tests/core-v2-record-encryption.test.js` for round-trip, actor/record/table/schema substitution, retained prior-key reads, unavailable keys and tampering.
@@ -30,7 +30,7 @@ The journey store similarly validates the JSON record against indexed actor, jou
 
 Keep `record_json` as a deliberately allow-listed index envelope, never a serialized copy of the full record. Store the complete authoritative record in `record_ciphertext`.
 
-Task envelope fields: schema version, task ID, actor ID, interpretation ID, inbound event ID/hash, interrupted journey identity/version/disposition, order, intent, capability ID, availability, approval requirement, feature IDs, task status, lifecycle version, execution ID (only where the existing atomic outbox SQL requires it), and timestamps. Review every field against data-minimisation requirements before shipping.
+Task envelope fields currently retained: schema version, task ID, actor ID, interpretation ID, inbound event ID/hash, interrupted journey identity/version/disposition, task status, lifecycle version, execution ID (only because the existing atomic outbox SQL requires it), and timestamps. Other task fields—including intent, capability, availability, evidence, entities, confirmed inputs and prepared action data—remain inside ciphertext. Review every field against data-minimisation requirements before shipping.
 
 Journey envelope fields: schema version, journey ID, actor ID, task ID, capability, status, version, and timestamps. Do not place `data`, `confirmedAnswers`, pending action payloads, or user-provided answers in the envelope.
 
@@ -52,12 +52,11 @@ Migration `0025` is additive only. It adds nullable ciphertext/key-version colum
 Before enabling sensitive WorkLife journeys:
 1. Take and verify a recoverable D1 backup.
 2. Apply the additive Core migration to the isolated Core database only.
-3. Configure versioned encryption keys as server-side Worker secrets.
-4. Configure `CORE_RECORD_ENCRYPTION_KEY`, `CORE_RECORD_ENCRYPTION_KEY_VERSION`, and, during rotation, `CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON` as server-side Worker secrets. The runtime currently reads these settings, but they have not been configured or verified.
-5. Run the stores' bounded, resumable `migrateLegacyBatch` methods through a reviewed operator-only maintenance path. Each reads a legacy row, validates actor and record identity, encrypts with the correct table/record AAD, writes ciphertext using compare-and-swap, and verifies a decrypt round-trip.
-6. Replace the old full `record_json` with its allow-listed envelope only after ciphertext verification; set crypto version 2 in the same guarded update.
-7. Reconcile counts, failed rows, duplicate identities and outbox links; retain a secure rollback/recovery plan.
-8. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
+3. Configure `CORE_RECORD_ENCRYPTION_KEY` and `CORE_RECORD_ENCRYPTION_KEY_VERSION` as server-side Worker secrets; configure `CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON` only when retaining old keys during rotation. The runtime reads these settings, but they have not been configured or verified.
+4. Enable `CORE_RECORD_MIGRATION_ENABLED=true` only for a controlled maintenance window, then call the gated `runtime.migrateSensitivePersistenceBatch({limit})` repeatedly through a reviewed operator-only route. Each call processes at most the requested number of task rows and journey rows, validates identity, encrypts with table/record AAD, verifies a decrypt round-trip, and uses compare-and-swap.
+5. Continue until both stores report zero remaining plaintext rows and zero failed rows. Investigate every failed row; do not skip it or treat it as encrypted.
+6. Verify task/outbox links, counts, actor isolation, recovery and logs; retain a secure rollback/recovery plan. Disable the migration flag after completion.
+7. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
 
 The migration must not alter production legacy session tables or unrelated domain tables. Do not apply it to production without explicit owner approval.
 
