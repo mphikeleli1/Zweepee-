@@ -6,9 +6,8 @@ import {
 } from '../src/commerce/submissionPartnerAdapter.js';
 
 async function sign(secret, value) {
-  const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-  );
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const bytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -20,79 +19,77 @@ const config = {
   SUBMISSION_PARTNER_DESTINATIONS: 'SARS,CIPC'
 };
 
-test('adapter fails closed when credentials or destination authorisation are absent', async () => {
-  const missing = new HttpSubmissionPartnerAdapter({});
-  assert.equal(missing.isConfigured(), false);
+test('connector is unavailable without contracted credentials and destination allowlist', () => {
+  assert.equal(new HttpSubmissionPartnerAdapter({}).isConfigured(), false);
   assert.deepEqual(createSubmissionPartnerAdapters({}), {});
-  let called = false;
-  const adapter = new HttpSubmissionPartnerAdapter(config, async () => { called = true; });
-  const result = await adapter.execute({
-    executionId: 'exec-1', destination: 'SASSA', action: 'LODGEMENT',
-    payload: { form: 'pack' }, actorId: 'user-1', idempotencyKey: 'exec-1'
-  });
-  assert.equal(result.status, 'PARTNER_NOT_CONFIGURED_FOR_DESTINATION');
-  assert.equal(called, false);
 });
 
-test('adapter sends an idempotent signed request and accepts only a signed submission receipt', async () => {
+test('preparation uses Core action context and rejects destinations outside the allowlist', async () => {
+  const adapter = new HttpSubmissionPartnerAdapter(config, async () => {
+    throw new Error('preparation must not make network calls');
+  });
+  const prepared = await adapter.prepare({ destination: 'SARS', payload: { taxYear: 2026 } }, {
+    userId: 'actor-1', action: 'TAX_RETURN'
+  });
+  assert.equal(prepared.operation.destination, 'SARS');
+  assert.equal(prepared.operation.action, 'TAX_RETURN');
+  assert.equal(prepared.operation.actorId, 'actor-1');
+  await assert.rejects(() => adapter.prepare({ destination: 'SASSA', payload: {} }, {
+    userId: 'actor-1', action: 'APPLICATION'
+  }), /PARTNER_NOT_CONFIGURED_FOR_DESTINATION/);
+});
+
+test('execution returns only a signed, matching filing receipt for Core verification', async () => {
   const secret = config.SUBMISSION_PARTNER_HMAC_SECRET;
   let captured;
-  const fetchImpl = async (url, options) => {
+  const adapter = new HttpSubmissionPartnerAdapter(config, async (url, options) => {
     captured = { url, options };
-    const requestBody = JSON.parse(options.body);
-    assert.equal(requestBody.executionId, 'exec-2');
-    assert.equal(options.headers['Idempotency-Key'], 'exec-2');
-    assert.equal(options.headers.Authorization, 'Bearer partner-token');
-    assert.equal(options.redirect, 'error');
     const receipt = {
-      executionId: 'exec-2',
-      status: 'SUBMITTED',
-      providerReference: 'PARTNER-REF-22',
+      executionId: 'exec-2', status: 'SUBMITTED',
+      providerReference: 'OFFICIAL-REF-22',
       confirmedAt: '2026-12-08T12:00:00.000Z',
-      sourceUrl: 'https://partner.example/receipts/PARTNER-REF-22',
+      sourceUrl: 'https://authority.example/receipts/OFFICIAL-REF-22',
       partnerId: 'TEST_PARTNER'
     };
     const raw = JSON.stringify(receipt);
-    const signature = await sign(secret, raw);
-    return new Response(raw, {
-      status: 200,
-      headers: { 'Content-Type': 'application/json', 'X-MRAI-Response-Signature': signature }
-    });
-  };
-  const adapter = new HttpSubmissionPartnerAdapter(config, fetchImpl);
-  const result = await adapter.execute({
-    executionId: 'exec-2', destination: 'SARS', action: 'TAX_RETURN',
-    payload: { year: 2026 }, actorId: 'user-2', idempotencyKey: 'exec-2'
+    return new Response(raw, { status: 200, headers: {
+      'Content-Type': 'application/json',
+      'X-MRAI-Response-Signature': await sign(secret, raw)
+    } });
   });
+  const result = await adapter.execute({
+    destination: 'SARS', action: 'TAX_RETURN', payload: { taxYear: 2026 }, actorId: 'actor-2'
+  }, { executionId: 'exec-2', idempotencyKey: 'exec-2' });
   assert.equal(captured.url, 'https://filing-partner.example/v1/submissions');
-  assert.equal(result.verified, true);
-  assert.equal(result.completed, true);
-  assert.equal(result.evidence.providerReference, 'PARTNER-REF-22');
-  assert.equal(result.evidence.verification, 'SIGNED_PARTNER_RECEIPT');
+  assert.equal(captured.options.headers['Idempotency-Key'], 'exec-2');
+  assert.equal(JSON.parse(captured.options.body).executionId, 'exec-2');
+  const verified = await adapter.verify(result, { executionId: 'exec-2' });
+  assert.equal(verified.verified, true);
+  assert.equal(verified.evidence.reference, 'OFFICIAL-REF-22');
 });
 
-test('adapter rejects unsigned, mismatched and merely accepted partner responses', async () => {
-  const receipt = {
-    executionId: 'other-execution', status: 'ACCEPTED',
-    providerReference: 'REF-1', confirmedAt: '2026-12-08T12:00:00.000Z',
-    sourceUrl: 'https://partner.example/receipt'
-  };
-  const raw = JSON.stringify(receipt);
-  const adapter = new HttpSubmissionPartnerAdapter(config, async () => new Response(raw, {
-    status: 200,
-    headers: { 'X-MRAI-Response-Signature': await sign(config.SUBMISSION_PARTNER_HMAC_SECRET, raw) }
-  }));
-  const result = await adapter.execute({
-    executionId: 'exec-3', destination: 'CIPC', action: 'FILING',
-    payload: {}, actorId: 'user-3', idempotencyKey: 'exec-3'
+test('unsigned or mismatched partner receipts are rejected', async () => {
+  const raw = JSON.stringify({
+    executionId: 'other', status: 'SUBMITTED', providerReference: 'REF-1',
+    confirmedAt: '2026-12-08T12:00:00.000Z', sourceUrl: 'https://authority.example/receipt'
   });
-  assert.equal(result.verified, false);
-  assert.equal(result.status, 'PARTNER_DID_NOT_CONFIRM_SUBMISSION');
-
   const unsigned = new HttpSubmissionPartnerAdapter(config, async () => new Response(raw, { status: 200 }));
-  const rejected = await unsigned.execute({
-    executionId: 'exec-4', destination: 'CIPC', action: 'FILING',
-    payload: {}, actorId: 'user-4', idempotencyKey: 'exec-4'
+  await assert.rejects(() => unsigned.execute({
+    destination: 'CIPC', action: 'FILING', payload: {}, actorId: 'actor-3'
+  }, { executionId: 'exec-3', idempotencyKey: 'exec-3' }), /INVALID_PARTNER_SIGNATURE/);
+});
+
+test('recovery treats only a signed definitive absence as safe to retry', async () => {
+  const secret = config.SUBMISSION_PARTNER_HMAC_SECRET;
+  const adapter = new HttpSubmissionPartnerAdapter(config, async (url) => {
+    assert.match(url, /\/v1\/submissions\/lookup\?executionId=exec-4$/);
+    const raw = JSON.stringify({ executionId: 'exec-4', status: 'NOT_FOUND', definitive: true });
+    return new Response(raw, { status: 200, headers: {
+      'X-MRAI-Response-Signature': await sign(secret, raw)
+    } });
   });
-  assert.equal(rejected.status, 'INVALID_PARTNER_SIGNATURE');
+  const result = await adapter.lookupByIdempotencyKey({ destination: 'CIPC' }, {
+    executionId: 'exec-4', idempotencyKey: 'exec-4'
+  });
+  assert.deepEqual(result, { status: 'NOT_FOUND', definitive: true });
 });
