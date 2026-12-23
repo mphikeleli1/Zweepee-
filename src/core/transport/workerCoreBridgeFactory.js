@@ -368,9 +368,15 @@ export function createWorkerCoreBridge({
           'Area: '+String(item.locality || 'Not stated').slice(0,100)
         ].join('\n');
       });
-      text = 'I found '+matches.length+' published Marketplace match'+(matches.length===1?'':'es')+' for your search:\n\n'+
-        lines.join('\n\n')+
-        '\n\nChoose a listing below to send the seller an enquiry. Your phone number is not shared.';
+      text = 'I found '+matches.length+' published Marketplace match'+(matches.length===1?'':'es')+' for your search:
+
+'+
+        lines.join('
+
+')+
+        '
+
+Choose a listing below to send the seller an enquiry. Your phone number is not shared.';
     }
     try {
       await assertWriteOwnership();
@@ -727,7 +733,9 @@ export function createWorkerCoreBridge({
             : 'You have declined the engagement invitation. Your WhatsApp number has not been linked to this client workspace.';
           const receipt = await sendResponseMessage(senderPhoneNumber, {
             text:roomLink
-              ? `${confirmationText}\n\nOpen your secure shared engagement room: ${roomLink.url}\nThis single-use link expires at ${new Date(roomLink.expiresAt).toISOString()}.`
+              ? `${confirmationText}
+
+Open your secure shared engagement room: ${roomLink.url}\nThis single-use link expires at ${new Date(roomLink.expiresAt).toISOString()}.`
               : confirmationText
           });
           if (receipt?.success !== true) {
@@ -866,7 +874,8 @@ export function createWorkerCoreBridge({
           if (candidate.protocol === 'https:' && !candidate.username &&
               !candidate.password && !candidate.port) {
             officialGuideUrl = candidate.toString();
-            if (expectedPortal && candidate.hostname.toLowerCase() === expectedPortal.host &&\n                candidate.origin === new URL(expectedPortal.url).origin) {
+            if (expectedPortal && candidate.hostname.toLowerCase() === expectedPortal.host &&
+                candidate.origin === new URL(expectedPortal.url).origin) {
               officialPortalUrl = candidate.toString();
             }
           }
@@ -907,7 +916,9 @@ export function createWorkerCoreBridge({
                   'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
                     ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
                     : 'Review the information and documents requested by the official portal.')
-                ].join('\n\n');
+                ].join('
+
+');
                 handoffMode = 'MANAGED_APPLICANT_LIVE_VIEW';
                 liveSessionRecordId = stored.sessionRecordId;
               } else {
@@ -929,7 +940,9 @@ export function createWorkerCoreBridge({
               'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
                 ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
                 : 'Review the information and documents requested by the official portal.')
-            ].join('\n\n');
+            ].join('
+
+');
           }
           const queued = await runtime.responseOutbox.enqueue({
             actorId: identity.actorId, provider: 'GREEN_API', inboundEventId: input.eventId,
@@ -1044,7 +1057,9 @@ export function createWorkerCoreBridge({
           'Application details:',
           previewSummary,
           'Nothing has been submitted. Press Approve only if every detail is correct.'
-        ].join('\n\n');
+        ].join('
+
+');
         const delivered = await sendTaskApprovalButton({
           actorId: identity.actorId, taskId: saPreparation.task.taskId,
           recipient: senderPhoneNumber, approvalText, buttonText: 'Approve submission'
@@ -1577,7 +1592,9 @@ export function createWorkerCoreBridge({
       try {
         await assertWriteOwnership();
         const delivery = await sendResponseMessage(recipient.phone, {
-          text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}\n\nThis private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
+          text: `Your secure mrAI engagement room is ready: ${roomUrl.toString()}
+
+This private link is single-use and expires at ${new Date(issued.expiresAt).toISOString()}. Only information explicitly shared with your engagement is visible.`
         });
         if (delivery?.success !== true) throw new Error('CLIENT_ROOM_PROVIDER_SEND_NOT_CONFIRMED');
         return { ok:true,outcome:'PROFESSIONAL_CLIENT_ROOM_INVITATION_DELIVERED',
@@ -1665,7 +1682,9 @@ export function createWorkerCoreBridge({
         'New enquiry on your mrAI Marketplace listing: '+String(listingTitle || 'your listing').slice(0,160),
         'Buyer message: '+String(buyerMessage || 'I am interested in this listing. Is it still available?').slice(0,1000),
         'Use the quick-reply buttons that follow to respond. The buyer’s phone number has not been shared.'
-      ].join('\n\n');
+      ].join('
+
+');
       const queued = await runtime.responseOutbox.enqueue({
         actorId:sellerActorId,provider:'GREEN_API',inboundEventId:eventId,
         taskId:enquiryId,executionId:'marketplace-enquiry:'+enquiryId,
@@ -1712,7 +1731,9 @@ export function createWorkerCoreBridge({
         taskId:enquiryId,executionId:'marketplace-message:'+enquiryId+':'+eventId,
         recipient:phone,
         responseText:'New message in your mrAI Marketplace enquiry: '+String(message || '').slice(0,1500)+
-          '\n\nIf quick-reply buttons appear below, use one to respond. Phone numbers remain private.'
+          '
+
+If quick-reply buttons appear below, use one to respond. Phone numbers remain private.'
       },now);
       if (!queued?.ok) return queued;
       const delivery = await responseDispatcher.deliverPending(recipientActorId,{now});
