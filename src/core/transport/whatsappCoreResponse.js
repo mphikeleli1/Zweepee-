@@ -515,9 +515,6 @@ export function renderWhatsAppCoreOutcome(result) {
     if (dashboard) {
       return { text: 'Your professional work overview:\n' + dashboard, handled: true, outcome, retrySafe: false };
     }
-    if (outcome === 'SA_SERVICE_PREPARATION_RESUMED' && detail) {
-      return { text: 'I have reopened your saved government application. Let’s continue:\n' + detail, handled: true, outcome, retrySafe: false };
-    }
     if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
       return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
     }
