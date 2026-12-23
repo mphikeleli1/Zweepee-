@@ -20,7 +20,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/core/adapters/saServicePreparationTaskAdapter.js', 'src/core/execution/executionGateway.js', 'src/commerce/cloudflareBrowserRun.js', 'docs/core-government-portal-execution.md', 'docs/integration-selection-policy.md'],
     ['tests/submission-partner-adapter.test.js']),
   entry('procurement.public_tenders', 'Public tender discovery, supplier matching, bid preparation and status tracking through Core-owned tasks and journeys; official source and submission connectors remain unverified', ['PUBLIC_TENDER_DISCOVERY', 'PUBLIC_TENDER_BID_PREPARATION', 'PUBLIC_TENDER_STATUS'],
-    ['src/core/procurement/tenderOperations.js', 'src/core/adapters/tenderTaskAdapter.js', 'src/core/runtime.js', 'src/lib/destinationRegistry.js', 'src/lib/heavyweightGuides.js', 'src/commerce/saApiStack.js'],
+    ['src/core/procurement/tenderOperations.js', 'src/core/procurement/etendersOcdsClient.js', 'src/core/adapters/tenderTaskAdapter.js', 'src/core/runtime.js', 'src/lib/destinationRegistry.js', 'src/lib/heavyweightGuides.js', 'src/commerce/saApiStack.js'],
     ['tests/core-v2-tender-task-adapter.test.js', 'tests/core-v2-tender-routing.test.js']),
   entry('employment.cv_profile', 'Candidate onboarding, CV profile and CV editing', ['JOB_SEEKING', 'CV_REQUEST'],
     ['src/core/adapters/jobSeekerOnboardingCoordinator.js', 'src/core/adapters/employmentCandidateJourneyCoordinator.js', 'src/employment/commands.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/professionalCareer.js', 'src/employment/resumeStorage.js'],
