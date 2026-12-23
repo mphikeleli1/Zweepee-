@@ -23,6 +23,7 @@ import { createEmploymentApplicationSubmissionCoordinator } from './adapters/emp
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
+import { createD1ConsentEvidenceStore } from './policy/d1ConsentEvidenceStore.js';
 import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
@@ -197,6 +198,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   }
   const eventStore = inboundEventStore || createD1InboundEventStore(db);
   const approvalStore = createD1ApprovalStore(db);
+  const consentStore = createD1ConsentEvidenceStore(db);
   const responseOutbox = createD1ResponseOutbox(db, { encryptionSecret: env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY || null });
   // Cross-party Trades notices use the existing verified WhatsApp actor-link
   // store and the Core durable response outbox. Unlinked recipients fail closed.
@@ -1106,6 +1108,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     },
     eventStore,
     approvalStore,
+    consentStore,
     responseOutbox,
     universalMerchantOrders,
     async prepareUniversalMerchantOrder(input = {}) {
