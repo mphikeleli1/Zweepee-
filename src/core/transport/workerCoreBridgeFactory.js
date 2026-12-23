@@ -23,6 +23,10 @@ import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerc
 import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
 import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
 
+const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
+  result?.status === 'closing' || result?.status === 'closed' ||
+  result?.success === true || result?.ok === true;
+
 export function createWorkerCoreBridge({
   env,
   senderLock,
@@ -445,7 +449,7 @@ export function createWorkerCoreBridge({
             return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNAVAILABLE', retrySafe:false };
           }
           const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
-          if (closed?.success !== true && closed?.ok !== true) {
+          if (!browserCloseAccepted(closed)) {
             return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
           }
         } catch {
@@ -1909,7 +1913,7 @@ export function createWorkerCoreBridge({
       }
       try {
         const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
-        if (closed?.success !== true && closed?.ok !== true) {
+        if (!browserCloseAccepted(closed)) {
           return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
         }
       } catch {
