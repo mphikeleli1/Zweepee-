@@ -246,3 +246,19 @@ test('clean employment activation cannot override a pending legacy handover', as
   assert.equal(activation.status, 409);
   assert.equal(state.values.get('employment-onboarding-owner').owner, 'TRANSFER_PENDING');
 });
+
+
+test('employment owner cannot abort a committed Core handover', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'f'.repeat(64), reservationId:'66666666-6666-4666-8666-666666666666'
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'reserve', proof)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'commit', proof)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'abort', proof)).status, 409);
+  assert.equal(state.values.get('employment-onboarding-owner').owner, 'CORE');
+});
