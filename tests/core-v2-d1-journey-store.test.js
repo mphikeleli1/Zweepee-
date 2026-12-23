@@ -125,6 +125,19 @@ test('WorkLife journey records are encrypted before D1 insert', async () => {
     recordId: journey.journeyId, schemaVersion: journey.schemaVersion
   }, keyRing);
   assert.equal(opened.record.data.answers.details, sensitive);
+  const tenderJourney = record({
+    journeyId: 'tender-j-encrypted', capability: 'procurement.public_tenders',
+    data: { adapter: 'core.public-tenders.v1', answers: { details: sensitive } }
+  });
+  assert.equal(await createD1JourneyStore(db, { keyRing }).insert(tenderJourney), true);
+  const tenderEnvelope = JSON.parse(values[5]);
+  assert.equal(JSON.stringify(tenderEnvelope).includes(sensitive), false);
+  assert.equal(values[6].startsWith('mrai-core-record:v2:v1:'), true);
+  const tenderOpened = await decryptCoreRecord(values[6], {
+    table: 'core_v2_journeys', actorId: tenderJourney.actorId,
+    recordId: tenderJourney.journeyId, schemaVersion: tenderJourney.schemaVersion
+  }, keyRing);
+  assert.equal(tenderOpened.record.data.answers.details, sensitive);
 });
 
 test('WorkLife journey creation is refused when the encryption key ring is absent', async () => {
