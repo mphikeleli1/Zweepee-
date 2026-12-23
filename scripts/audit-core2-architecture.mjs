@@ -64,6 +64,7 @@ const personalAgent = get('src/agents/personalAgent.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
   const legacyEmploymentOnboarding = get('src/core/compatibility/legacyEmploymentOnboarding.js');
+  const employmentOnboardingJourney = get('src/core/adapters/employmentOnboardingJourney.js');
   const whatsappIntentBridge = get('src/core/compatibility/whatsappIntentBridge.js');
   const legacyJourneyIdentity = get('src/core/compatibility/legacyWhatsAppJourneyIdentity.js');
   const crossDatabaseHandover = get('src/core/compatibility/crossDatabaseLegacyJourneyHandover.js');
@@ -177,6 +178,13 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('inspectLegacyEmploymentOnboardingState({') &&
       worker.includes("snapshot:{ok:true,source:'job_onboard_kv'") &&
       worker.includes("employmentOnboarding:{source:'job_onboard_kv',sourceHash:imported.sourceHash}"),
+    employmentCandidatePersistenceUsesVerifiedSenderPhone:
+      coreBridgeFactory.includes('verifiedWhatsAppPhone:senderPhoneNumber') &&
+      coreRuntime.includes('verifiedWhatsAppPhone = null') &&
+      coreEmploymentAdapter.includes('resolveCandidateProfileForActor = actorId => resolveCandidateProfile(verifiedPhone || actorId)') &&
+      coreEmploymentAdapter.includes('verifiedPhone:verifiedPhone || actorId') &&
+      employmentOnboardingJourney.includes('journey.data?.legacySource?.verifiedPhone || verifiedPhone || actorId') &&
+      legacyEmploymentOnboarding.includes('verifiedPhone,'),
     activeEmploymentTransferMatchesSingleValidatedAiEnvelope:
       legacyEmploymentOnboarding.includes('legacyWhatsAppJourneyIdentity({') &&
       legacyEmploymentOnboarding.includes('version:journeyIdentity.stateVersion') &&
