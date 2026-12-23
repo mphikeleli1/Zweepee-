@@ -194,3 +194,21 @@ test('employment owner reservation cannot be committed by another actor or sourc
   assert.equal(mismatch.status, 409);
   assert.equal(state.values.get('employment-onboarding-owner').owner, 'TRANSFER_PENDING');
 });
+
+
+test('employment owner can abort only its exact pending reservation and restore legacy ownership', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'c'.repeat(64), reservationId:'33333333-3333-4333-8333-333333333333'
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'reserve', proof)).status, 200);
+  const aborted = await employmentOwnerRequest(instance, 'abort', proof);
+  assert.equal(aborted.status, 200);
+  const body = await aborted.json();
+  assert.equal(body.owner, 'LEGACY');
+  assert.equal(state.values.get('employment-onboarding-owner').owner, 'LEGACY');
+});
