@@ -1,6 +1,6 @@
 # Core 2.0 shared sensitive persistence design
 
-Status: design decision, isolated cryptographic primitive and tests, and additive schema migration are present. Task/journey store integration, resumable legacy-row migration, runtime key configuration and production enablement are NOT implemented.
+Status: design decision, cryptographic primitive, additive schema migration, encrypted task/journey store integration, and bounded legacy-row conversion methods are present. Store-level security tests have been authored but NOT run. No migration has been run against a live database; Worker secrets are not configured or verified; production enablement is NOT approved.
 
 ## Decision
 
@@ -11,7 +11,10 @@ Extend the existing Core 2.0 task and journey stores with an encrypted private-r
 - Added `src/core/persistence/recordEncryption.js`: AES-GCM encryption with fresh 96-bit IVs, versioned key-ring selection, and authenticated additional data bound to table purpose, actor ID, record ID and schema version.
 - Added `tests/core-v2-record-encryption.test.js` for round-trip, actor/record/table/schema substitution, retained prior-key reads, unavailable keys and tampering.
 - Added `migrations/core/0025_core_v2_sensitive_record_ciphertext.sql`: nullable ciphertext and key-version columns plus an explicit crypto-version marker for the shared task and journey tables. Existing rows default to version 0 (plaintext); the migration does not claim to encrypt or sanitise them.
-- These tests and the migration validator have NOT been run. The helper is not yet connected to task/journey stores or runtime configuration.
+- Wired the shared key ring into `createD1TaskStore` and `createD1JourneyStore` at the Core runtime composition root. With a key ring, full task/journey records are encrypted and `record_json` is reduced to a reviewed envelope. WorkLife writes fail closed when the key ring is absent.
+- Added bounded, explicit `migrateLegacyBatch` methods to both stores. Each validates row/index identity, encrypts, verifies a decrypt round-trip, then uses a compare-and-swap update before replacing plaintext JSON. They are not run automatically.
+- Added fail-closed list behaviour: if any row cannot be decrypted or authenticated, the store throws instead of silently filtering the row. This prevents orchestration from overlooking an unreadable active journey or task.
+- Added store-level tests for encrypted WorkLife task/journey writes, key absence, and unreadable-list failure. These tests and the migration validator have NOT been run.
 
 ## Why whole-column encryption is unsafe
 
@@ -49,10 +52,11 @@ Before enabling sensitive WorkLife journeys:
 1. Take and verify a recoverable D1 backup.
 2. Apply the additive Core migration to the isolated Core database only.
 3. Configure versioned encryption keys as server-side Worker secrets.
-4. Run a bounded, resumable migration that reads each legacy row, validates actor and record identity, encrypts with the correct table/record AAD, writes ciphertext using compare-and-swap, and verifies a decrypt round-trip.
-5. Replace the old full `record_json` with its allow-listed envelope only after ciphertext verification; set crypto version 2 in the same guarded update.
-6. Reconcile counts, failed rows, duplicate identities and outbox links; retain a secure rollback/recovery plan.
-7. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
+4. Configure `CORE_RECORD_ENCRYPTION_KEY`, `CORE_RECORD_ENCRYPTION_KEY_VERSION`, and, during rotation, `CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON` as server-side Worker secrets. The runtime currently reads these settings, but they have not been configured or verified.
+5. Run the stores' bounded, resumable `migrateLegacyBatch` methods through a reviewed operator-only maintenance path. Each reads a legacy row, validates actor and record identity, encrypts with the correct table/record AAD, writes ciphertext using compare-and-swap, and verifies a decrypt round-trip.
+6. Replace the old full `record_json` with its allow-listed envelope only after ciphertext verification; set crypto version 2 in the same guarded update.
+7. Reconcile counts, failed rows, duplicate identities and outbox links; retain a secure rollback/recovery plan.
+8. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
 
 The migration must not alter production legacy session tables or unrelated domain tables. Do not apply it to production without explicit owner approval.
 
