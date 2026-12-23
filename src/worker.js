@@ -1570,6 +1570,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
           let bridge;
           let identity;
+          let mediaResolver = null;
           try {
             bridge = createWorkerCoreBridge({
               env, senderLock, senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
@@ -1577,7 +1578,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               previewOnly: false,
               modalityAdapterContext: {
                 resolveDocumentMedia: async ({ provider, eventId, mediaRef }) =>
-                  mediaResolver.resolve({ provider, eventId, mediaRef, expectedType: 'DOCUMENT' })
+                  mediaResolver
+                    ? mediaResolver.resolve({ provider, eventId, mediaRef, expectedType: 'DOCUMENT' })
+                    : { ok: false, code: 'TENDER_DOCUMENT_MEDIA_RESOLVER_UNAVAILABLE' }
               }
             });
             identity = await bridge.resolveActor({
@@ -1593,7 +1596,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             await transportAdapter.sendMessage(sender, { text: 'The tender document was discarded. Nothing was saved to your Vault.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'core-tender-document-discarded' }), { headers: { 'Content-Type': 'application/json' } });
           }
-          const mediaResolver = createGreenApiMediaReferenceRegistry({
+          mediaResolver = createGreenApiMediaReferenceRegistry({
             fetchImpl: globalThis.fetch, maxBytes: 10 * 1024 * 1024, timeoutMs: 12000
           });
           const mediaRef = mediaResolver.register({
