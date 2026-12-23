@@ -26,7 +26,7 @@ export function renderTenderCoreResponse(result) {
   const task = result.task || null;
   const prepared = result.preparedActionRef || task?.preparedActionRef || null;
   const question = result.journey?.currentQuestion?.text || task?.pendingQuestion?.text;
-  if (outcome === 'TENDER_INFORMATION_REQUIRED' && question) {
+  if (['TENDER_INFORMATION_REQUIRED', 'TENDER_INTAKE_RESUMED'].includes(outcome) && question) {
     return 'I can help with this tender request.\n\n' + text(question, 1000) +
       '\n\nPlease do not send passwords, OTPs or CSD login details here.';
   }
