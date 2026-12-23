@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 
 function journeyDb() {
   let stateJson = null;
@@ -34,7 +34,7 @@ function journeyDb() {
 
 test('universal journey checkpoint durably stores parked journeys and active commerce checkout', async () => {
   const db = journeyDb();
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const session = {
     parkedSessionJourneys: [{
       fields: {
@@ -75,7 +75,7 @@ test('universal journey checkpoint durably stores parked journeys and active com
 
 test('universal journey checkpoint clears stale checkout data after a basket is parked', async () => {
   const db = journeyDb();
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   await engine.saveUniversalJourneyState('27820000001', {
     cart: [{ id: 'item-1' }],
     deliveryQuote: { quoteId: 'old-quote' },
@@ -98,7 +98,7 @@ test('universal journey checkpoint clears stale checkout data after a basket is 
 
 test('legacy checkpoint writes stop after Core owns the journey', async () => {
   const db = journeyDb();
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   db.setOwner('CORE');
   const saved = await engine.saveUniversalJourneyState('27820000002', {
     cart: [{ id: 'must-not-overwrite' }]
