@@ -9,6 +9,17 @@ const money = (v) => {
   return s ? Math.round(Number(s[1]) * 100) : NaN;
 };
 const tokens = (v) => [...new Set(normaliseLocality(v).split(' ').filter(x => x.length > 1))];
+const publicEnquiry = (row, actorId) => row ? ({
+  enquiryId: row.enquiry_id,
+  listingId: row.listing_id,
+  participantRole: row.buyer_actor_id === actorId ? 'BUYER' : 'SELLER',
+  status: row.status,
+  initialMessage: row.buyer_message,
+  sellerContactShared: row.seller_contact_shared === 1,
+  version: row.version,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at
+}) : null;
 
 export function createD1MarketplaceStore(db, approvalStore) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
@@ -110,7 +121,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
         .bind(status,now,enquiryId,expectedVersion).run();
       if (Number(result?.meta?.changes || 0) !== 1) return fail('MARKETPLACE_ENQUIRY_VERSION_CONFLICT');
       const saved = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE enquiry_id=? LIMIT 1').bind(enquiryId).first();
-      return saved ? {ok:true,enquiry:saved} : fail('MARKETPLACE_ENQUIRY_LOOKUP_FAILED');
+      return saved ? {ok:true,enquiry:publicEnquiry(saved,actorId)} : fail('MARKETPLACE_ENQUIRY_LOOKUP_FAILED');
     },
 
     async searchPublished({ query, locality, category = null, maxPrice = null, limit = 20, cursor = null } = {}, now = Date.now()) {
@@ -162,7 +173,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
           VALUES (?,?,?,?,'OPEN',?,?,?)`).bind(enquiryId,listingId,buyerActorId,listing.seller_actor_id,clean(message,2000),now,now).run();
         const row = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE listing_id=? AND buyer_actor_id=? LIMIT 1')
           .bind(listingId,buyerActorId).first();
-        return row ? {ok:true,enquiry:row,replay:row.enquiry_id !== enquiryId} : fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED');
+        return row ? {ok:true,enquiry:publicEnquiry(row,buyerActorId),replay:row.enquiry_id !== enquiryId} : fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED');
       } catch (_) { return fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED'); }
     },
 
@@ -181,7 +192,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
           VALUES (?,?,?,?,?,?)`).bind(messageId,enquiryId,actorId,body,idempotencyKey,now).run();
         const saved = await db.prepare('SELECT * FROM core_v2_marketplace_messages WHERE sender_actor_id=? AND idempotency_key=? LIMIT 1')
           .bind(actorId,idempotencyKey).first();
-        return saved ? {ok:true,message:saved,replay:saved.message_id !== messageId} : fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED');
+        return saved ? {ok:true,message:{messageId:saved.message_id,enquiryId:saved.enquiry_id,senderRole:saved.sender_actor_id===enquiry.buyer_actor_id?'BUYER':'SELLER',body:saved.body,createdAt:saved.created_at},replay:saved.message_id !== messageId} : fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED');
       } catch (_) { return fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED'); }
     },
 
@@ -191,7 +202,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
         const rows = await db.prepare(`SELECT * FROM core_v2_marketplace_enquiries
           WHERE buyer_actor_id=? OR seller_actor_id=? ORDER BY updated_at DESC LIMIT ?`)
           .bind(actorId,actorId,limit).all();
-        return {ok:true,enquiries:rows?.results || []};
+        return {ok:true,enquiries:(rows?.results || []).map(row => publicEnquiry(row,actorId))};
       } catch (_) { return fail('MARKETPLACE_ENQUIRY_LOOKUP_FAILED'); }
     }
   });
