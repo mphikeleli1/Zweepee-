@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { buildMessages, interpretMessage, resolveGroundedJourneyOwner } from '../src/intentLayer.js';
 
@@ -41,7 +41,7 @@ const operation = {
 
 test('blocked operation claim atomically moves BLOCKED to CLAIMED with a lease', async () => {
   const db = fakeDb({ blockedOperations: [operation] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.claimBlockedOperation('+27 82 000 0000', operation.id, 'claim-a', 500);
   assert.equal(result.success, true);
   assert.equal(result.operation.status, 'CLAIMED');
@@ -55,7 +55,7 @@ test('blocked operation claim atomically moves BLOCKED to CLAIMED with a lease',
 test('retry cooldown prevents repeated browser sessions within fifteen seconds', async () => {
   const recentlyAttempted = { ...operation, lastAttemptAt: 1000 };
   const db = fakeDb({ blockedOperations: [recentlyAttempted] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.claimBlockedOperation('27820000000', operation.id, 'too-soon', 5000);
   assert.equal(result.success, false);
   assert.equal(result.status, 'RATE_LIMITED');
@@ -65,7 +65,7 @@ test('retry cooldown prevents repeated browser sessions within fifteen seconds',
 
 test('a live claim lease prevents a second retry from starting', async () => {
   const claimed = { ...operation, status: 'CLAIMED', claimToken: 'first', leaseUntil: 9000 };
-  const engine = new EmploymentJourneyEngine(fakeDb({ blockedOperations: [claimed] }));
+  const engine = new EmploymentCandidateJourneyCoordinator(fakeDb({ blockedOperations: [claimed] }));
   const result = await engine.claimBlockedOperation('27820000000', operation.id, 'second', 1000);
   assert.equal(result.success, false);
   assert.equal(result.status, 'BUSY');
@@ -74,7 +74,7 @@ test('a live claim lease prevents a second retry from starting', async () => {
 test('an expired blocked operation is retained and is not claimed', async () => {
   const expired = { ...operation, expiresAt: 400 };
   const db = fakeDb({ blockedOperations: [expired] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.claimBlockedOperation('27820000000', operation.id, 'claim-expired', 500);
   assert.equal(result.success, false);
   assert.equal(result.status, 'EXPIRED');
@@ -83,7 +83,7 @@ test('an expired blocked operation is retained and is not claimed', async () => 
 
 test('compare-and-set conflict prevents a stale snapshot from claiming an operation', async () => {
   const db = fakeDb({ blockedOperations: [operation] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const originalPrepare = db.prepare.bind(db);
   let first = true;
   db.prepare = sql => {
@@ -112,7 +112,7 @@ test('compare-and-set conflict prevents a stale snapshot from claiming an operat
 test('an expired CLAIMED lease can be atomically reclaimed after a crashed read attempt', async () => {
   const abandoned = { ...operation, status: 'CLAIMED', claimToken: 'abandoned', leaseUntil: 4000 };
   const db = fakeDb({ blockedOperations: [abandoned] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.claimBlockedOperation('27820000000', operation.id, 'recovery-owner', 5000);
   assert.equal(result.success, true);
   assert.equal(result.operation.status, 'CLAIMED');
@@ -306,7 +306,7 @@ test('expired retry asks for renewed confirmation and performs no browser work',
 test('lease renewal requires the exact current claim token and extends ownership atomically', async () => {
   const claimed = { ...operation, status: 'CLAIMED', claimToken: 'owner-a', leaseUntil: 9000 };
   const db = fakeDb({ blockedOperations: [claimed] });
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const wrongOwner = await engine.renewBlockedOperationClaim('27820000000', operation.id, 'owner-b', 1000);
   assert.equal(wrongOwner.success, false);
   assert.equal(wrongOwner.status, 'CLAIM_LOST');
@@ -346,7 +346,7 @@ test('D1 journey checkpoint persists blocked operations and selected branch stat
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const branchSelection = {
     operationId: operation.id, brandId: 'kfc', area: 'Sandton',
     candidates: [{ title: 'KFC Sandton', url: 'https://order.kfc.co.za/sandton' }]
