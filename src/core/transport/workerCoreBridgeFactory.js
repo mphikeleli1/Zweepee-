@@ -787,16 +787,23 @@ export function createWorkerCoreBridge({
           typeof saPreparation.task.taskId === 'string' &&
           saPreparation.preparation?.kind === 'SA_PUBLIC_SERVICE_PREPARATION') {
         const connectors = executionService?.registry?.list?.() || [];
-        const filingConnectorReady = connectors.some((item) =>
+        const answers = saPreparation.preparation.answers || {};
+        const destination = String(saPreparation.preparation.destination || '').trim().toUpperCase();
+        const directProvider = 'sa-government-direct-' + destination.toLowerCase().replace(/_/g, '-');
+        const directConnectorReady = connectors.some((item) =>
+          item.provider === directProvider && item.domains.includes('applications'));
+        const partnerConnectorReady = connectors.some((item) =>
           item.provider === 'sa-government-submissions' && item.domains.includes('applications'));
-        if (!filingConnectorReady) {
+        // Direct department integration always wins. The generic partner connector
+        // is a last resort and is selected only when no direct connector is registered.
+        const filingProvider = directConnectorReady ? directProvider
+          : partnerConnectorReady ? 'sa-government-submissions' : null;
+        if (!filingProvider) {
           return { ...result, governmentSubmission: {
-            ok: false, code: 'GOVERNMENT_FILING_PARTNER_NOT_CONFIGURED',
+            ok: false, code: 'GOVERNMENT_FILING_INTEGRATION_NOT_CONFIGURED',
             preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
           } };
         }
-        const answers = saPreparation.preparation.answers || {};
-        const destination = saPreparation.preparation.destination;
         const submissionActions = {
           HOME_AFFAIRS: 'SUBMIT_APPLICATION',
           SASSA: 'SUBMIT_APPLICATION',
@@ -820,7 +827,7 @@ export function createWorkerCoreBridge({
           taskId: saPreparation.task.taskId,
           approvalId: 'task-' + crypto.randomUUID(),
           expiresAt: (typeof input.now === 'function' ? input.now() : Date.now()) + 15 * 60 * 1000,
-          provider: 'sa-government-submissions',
+          provider: filingProvider,
           domain: 'applications',
           action: submissionAction,
           actionInput: {
