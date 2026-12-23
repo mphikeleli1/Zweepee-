@@ -2,15 +2,15 @@
 
 ## Decision
 
-Build around one primary multi-carrier logistics platform, not a price-shopping engine. The objective is dependable delivery across South Africa with a single integration, one booking lifecycle, unified tracking and a commercially workable post-paid account.
+Build direct carrier integrations as the default wherever a carrier offers an authorised, commercially viable API for the required route and service. Use a multi-carrier aggregator only as a last resort for routes or fulfilment needs that cannot be covered reliably through direct carrier integrations. Do not choose an aggregator merely to reduce integration effort.
 
-Price is a tie-breaker, not the primary routing objective. A difference of a few rand is not worth sacrificing delivery success, coverage, collection reliability or customer experience.
+Price is a tie-breaker, not the primary routing objective. A difference of a few rand is not worth sacrificing delivery success, coverage, collection reliability or customer experience. All options must still meet mrAI's no-float and customer-protection requirements.
 
 ## Provider qualification order
 
-1. **Picup — first commercial/API evaluation.** Its published Multi Courier Management offering describes one integration to national and regional courier partners, configurable allocation rules, automated waybills, unified tracking and SLA/performance analytics. It also offers on-demand delivery and has pharmacy, grocery, QSR and retail experience. Public materials do not establish mrAI's API pricing, minimum volumes, post-paid terms or whether a deposit/wallet is required. These are hard commercial gates, not assumptions.
-2. **Veloryx — second evaluation / alternative.** Its public site describes a live South African marketplace with live courier quotes, booking and tracking; its help centre says business accounts can use invoiced billing and that public API/webhooks exist. Public materials do not confirm API access terms, a no-wallet booking flow, credit approval requirements or the exact invoice settlement cycle.
-3. **Internet Express / Ship Logic — direct-carrier fallback.** Its integration page advertises free API integration and a 30-day post-paid account option, subject to application. It is a direct carrier integration, not proven multi-carrier orchestration, so use it as an additional network option rather than the primary aggregator.
+1. **Direct carrier APIs — first evaluation.** Evaluate each carrier against actual coverage, service types, live quote, booking, cancellation, tracking, proof of delivery, authoritative lookup and post-paid terms. Connect the carrier directly when its API meets the required route and service.
+2. **Additional direct carriers — extend coverage.** Add more direct carrier adapters where they fill geographic, vehicle, parcel or service-window gaps. Core retains one unified booking and tracking lifecycle.
+3. **Picup / Veloryx or another multi-carrier platform — last-resort coverage layer.** Evaluate only where no suitable authorised direct carrier integration can serve the required route or operational need. Their aggregator convenience does not override the direct-first policy. Confirm API access, pricing, minimum volumes, post-paid terms, wallet/deposit requirements and authoritative booking lookup before activation.
 
 ## Non-negotiable commercial gates
 
@@ -53,6 +53,6 @@ If the provider requires funds before the customer payment clears, the integrati
 
 ## Current implementation boundary
 
-The transport aggregator already provides a single authenticated quote/booking adapter boundary and validates live quote identity, price, ETA and expiry. It currently sorts valid quotes by price. Before a real aggregator is connected, extend the response contract and selection logic to incorporate verified serviceability and reliability data; do not invent reliability scores or hard-code a provider as approved.
+The transport aggregator adapter remains available as a technical fallback boundary; its existence does not make an aggregator the default provider. Core should expose direct-carrier adapters through the same quote/booking/tracking lifecycle and select a direct carrier whenever it can satisfy the route and service requirements. An aggregator may be selected only when the direct carrier set has no viable authorised option.
 
-The current adapter is not evidence that Picup, Veloryx or any courier has been connected. Production activation requires signed commercial terms, credentials, sandbox tests and successful end-to-end tests.
+The current adapter is not evidence that Picup, Veloryx or any direct carrier has been connected. Production activation requires signed commercial terms, credentials, authoritative lookup, sandbox tests and successful end-to-end tests.
