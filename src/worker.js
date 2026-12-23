@@ -333,15 +333,6 @@ export function extractMetaWhatsAppMessages(body) {
   return messages;
 }
 
-export function isRetryableCourierBookingFailure(booking) {
-  // Only an explicit provider response that guarantees no booking was created
-  // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
-  // failures are ambiguous and require reconciliation instead.
-  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
-}
-
-
-
 export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
   return !!order &&
     Number(order.customer_total_cents) === Number(amountCents) &&
@@ -4777,8 +4768,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
           },
           source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
-          getSettlementEvidence: getFoodPaymentSettlementEvidence,
-          isRetryableCourierBookingFailure
+          getSettlementEvidence: getFoodPaymentSettlementEvidence
         });
         if (!settlement.ok) {
           const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
@@ -5239,10 +5229,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             paidAt: verification.paidAt ? Date.parse(verification.paidAt) : Date.now()
           },
           source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
-          getSettlementEvidence: getFoodPaymentSettlementEvidence,
-          fulfillOrder: (verifiedOrder, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders:guardedRestaurantOrders, order: verifiedOrder, paymentReference, runtime: coreFoodRuntime }),
-          isRetryableCourierBookingFailure
+          getSettlementEvidence: getFoodPaymentSettlementEvidence
         });
         if (settlement.ok && !settlement.retryRequired) {
           await recoveryIdempotency.complete(recoveryClaimKey,{
