@@ -176,7 +176,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
 
     async createEnquiry({ buyerActorId, listingId, message }, now = Date.now()) {
       if (!validId(buyerActorId) || !validId(listingId) || clean(message,2000).length < 3) return fail('MARKETPLACE_ENQUIRY_INPUT_INVALID');
-      const listing = await db.prepare(`SELECT listing_id,seller_actor_id,status,expires_at
+      const listing = await db.prepare(`SELECT listing_id,seller_actor_id,item_name,status,expires_at
         FROM core_v2_marketplace_listings WHERE listing_id=? LIMIT 1`).bind(listingId).first();
       if (!listing || listing.status !== 'PUBLISHED' || listing.expires_at <= now) return fail('MARKETPLACE_LISTING_NOT_AVAILABLE');
       if (listing.seller_actor_id === buyerActorId) return fail('MARKETPLACE_SELF_ENQUIRY_REJECTED');
@@ -187,7 +187,11 @@ export function createD1MarketplaceStore(db, approvalStore) {
           VALUES (?,?,?,?,'OPEN',?,?,?)`).bind(enquiryId,listingId,buyerActorId,listing.seller_actor_id,clean(message,2000),now,now).run();
         const row = await db.prepare('SELECT * FROM core_v2_marketplace_enquiries WHERE listing_id=? AND buyer_actor_id=? LIMIT 1')
           .bind(listingId,buyerActorId).first();
-        return row ? {ok:true,enquiry:publicEnquiry(row,buyerActorId),replay:row.enquiry_id !== enquiryId} : fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED');
+        return row ? {
+          ok:true,enquiry:publicEnquiry(row,buyerActorId),replay:row.enquiry_id !== enquiryId,
+          notificationRecipientActorId:listing.seller_actor_id,
+          listingTitle:listing.item_name
+        } : fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED');
       } catch (_) { return fail('MARKETPLACE_ENQUIRY_PERSISTENCE_FAILED'); }
     },
 
