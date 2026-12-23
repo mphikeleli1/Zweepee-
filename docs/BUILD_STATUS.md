@@ -1,7 +1,9 @@
 # Build status
 
-Implemented: clean Core task contracts; initial D1 schema for actor/task ownership, inbound idempotency, audit, consent and exact approvals; D1 task store with actor-scoped reads, version-checked state changes and single-use approval consumption.
+Implemented on the clean rebuild branch: Core task contracts and inbound routing; initial D1 actor/task, inbound-idempotency, audit, consent and exact-approval schema; actor-scoped D1 task storage; immutable action-plan records; a D1 execution ledger; consent-and-exact-approval-gated execution start; idempotency-key uniqueness; uncertain-outcome reconciliation state; and completion only after adapter receipt verification.
 
-Not yet implemented or verified: D1 binding/provisioning, real WhatsApp authentication/ingress, AI interpreter, Vault, provider adapters, execution/reconciliation, and live end-to-end tests. No migration has been applied to any database. Tests have not been executed in this remote editing environment.
+Not yet implemented or verified: migration execution against SQLite/D1, transactional concurrency tests, authenticated WhatsApp ingress, production AI interpretation, encrypted Vault, provider adapters, scheduled recovery worker, and end-to-end service journeys. No database has been provisioned or migrated. No production system has been changed. Tests have not been executed in this remote editing environment.
 
-Next: test migration and D1 transaction semantics against SQLite/D1; add invariant tests for duplicate inbound events, concurrent state changes, expired/replayed approvals and actor isolation before connecting transport.
+Execution safety: a provider exception or ambiguous result remains RECONCILING. A task becomes COMPLETED only after the adapter verifies a provider receipt and the receipt is committed with the attempt/task transition. Provider adapters do not own task state or approval authority.
+
+Next: add recovery listing/claim fencing and deterministic unit/invariant tests, then implement authenticated WhatsApp transport into the single Core ingress.

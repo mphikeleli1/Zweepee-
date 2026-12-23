@@ -1,0 +1,90 @@
+import { CoreError } from "./index.js";
+
+const json = (value) => JSON.stringify(value);
+const required = (values, code) => {
+  if (values.some((value) => value === undefined || value === null || value === "")) throw new CoreError(code);
+};
+
+export class D1ExecutionStore {
+  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID() } = {}) {
+    if (!db?.prepare || !db?.batch) throw new CoreError("CORE_DATABASE_UNAVAILABLE");
+    this.db = db; this.clock = clock; this.id = id;
+  }
+
+  async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
+    required([actorId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
+    if (!Number.isInteger(stateVersion)) throw new CoreError("ACTION_PLAN_VERSION_REQUIRED");
+    const task = await this.db.prepare("SELECT state_version,status FROM mrai_tasks WHERE task_id=? AND actor_id=?")
+      .bind(taskId,actorId).first();
+    if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
+      throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
+    }
+    const planId=this.id(), now=this.clock();
+    await this.db.prepare(`INSERT INTO mrai_action_plans
+      (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,target,json(payload),payloadHash,stateVersion,providerKey,now).run();
+    return { planId,actorId,taskId,action,target,payloadHash,stateVersion,providerKey };
+  }
+
+  async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
+    required([planId,actorId,approvalId,idempotencyKey], "EXECUTION_EVIDENCE_INCOMPLETE");
+    const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")
+      .bind(planId,actorId).first();
+    if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
+    const now=this.clock(), attemptId=this.id();
+    const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?
+      WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
+      AND state_version=? AND status='PENDING' AND expires_at>?
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION')
+      AND EXISTS(SELECT 1 FROM mrai_consent_evidence WHERE actor_id=? AND task_id=? AND action=?
+        AND target=? AND payload_hash=? AND revoked_at IS NULL AND expires_at>? AND granted_at<=?)`)
+      .bind(now,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
+        plan.task_id,actorId,plan.state_version,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,now,now);
+    const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,updated_at=?
+      WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
+      .bind(now,plan.task_id,actorId,plan.state_version);
+    const attempt=this.db.prepare(`INSERT INTO mrai_execution_attempts
+      (attempt_id,actor_id,task_id,plan_id,idempotency_key,provider_key,status,started_at,updated_at)
+      SELECT ?,?,?,?,?,?,'STARTED',?,? WHERE EXISTS(
+        SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND status='CONSUMED' AND consumed_at=?)
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND state_version=?)`)
+      .bind(attemptId,actorId,plan.task_id,planId,idempotencyKey,plan.provider_key,now,now,approvalId,now,
+        plan.task_id,actorId,plan.state_version+1);
+    const results=await this.db.batch([consume,moveTask,attempt]);
+    if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("EXECUTION_POLICY_OR_STATE_REJECTED");
+    return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
+  }
+
+  async markUncertain({ attemptId, actorId, failureCode="PROVIDER_OUTCOME_UNKNOWN" }) {
+    const now=this.clock();
+    const attempt=await this.db.prepare("SELECT task_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+      .bind(attemptId,actorId).first();
+    if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
+    const results=await this.db.batch([
+      this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING')")
+        .bind(failureCode,now,attemptId,actorId),
+      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING'")
+        .bind(now,attempt.task_id,actorId)
+    ]);
+    if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("RECOVERY_STATE_CONFLICT");
+    return { status:"RECONCILING" };
+  }
+
+  async completeVerified({ attemptId, actorId, providerReference, receipt }) {
+    required([attemptId,actorId,providerReference,receipt], "VERIFIED_RECEIPT_INCOMPLETE");
+    const now=this.clock(), receiptId=this.id();
+    const attempt=await this.db.prepare("SELECT task_id,provider_key FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
+      .bind(attemptId,actorId).first();
+    if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
+    const results=await this.db.batch([
+      this.db.prepare("INSERT INTO mrai_execution_receipts(receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,json(receipt),now),
+      this.db.prepare("UPDATE mrai_execution_attempts SET status='SUCCEEDED',provider_reference=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')")
+        .bind(providerReference,now,attemptId,actorId),
+      this.db.prepare("UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING')")
+        .bind(now,attempt.task_id,actorId)
+    ]);
+    if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("RECEIPT_COMMIT_CONFLICT");
+    return { status:"COMPLETED",receiptId,providerReference };
+  }
+}
