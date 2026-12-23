@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 
 function durableJourneyDb() {
   const rows = new Map();
@@ -55,7 +55,7 @@ const blocked = {
 
 test('blocked operation survives a fresh engine instance through the D1 checkpoint', async () => {
   const db = durableJourneyDb();
-  const firstProcess = new EmploymentJourneyEngine(db);
+  const firstProcess = new EmploymentCandidateJourneyCoordinator(db);
   const saved = await firstProcess.saveUniversalJourneyState(phone, {
     blockedOperations: [blocked]
   });
@@ -63,7 +63,7 @@ test('blocked operation survives a fresh engine instance through the D1 checkpoi
   assert.ok(db.rows.has('27820000000'));
 
   // Simulate a later inbound WhatsApp message handled by a fresh Worker isolate.
-  const secondProcess = new EmploymentJourneyEngine(db);
+  const secondProcess = new EmploymentCandidateJourneyCoordinator(db);
   const restored = await secondProcess.getUniversalJourneyState(phone);
   assert.equal(restored.status, 'RESTORED');
   assert.deepEqual(restored.state.blockedOperations, [blocked]);
@@ -72,7 +72,7 @@ test('blocked operation survives a fresh engine instance through the D1 checkpoi
 
 test('Retry fails closed when the D1 journey row is missing', async () => {
   const db = durableJourneyDb();
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const restored = await engine.getUniversalJourneyState(phone);
   assert.equal(restored.status, 'EMPTY');
   const claim = await engine.claimBlockedOperation(phone, blocked.id, 'claim-without-row', Date.now());
@@ -82,14 +82,14 @@ test('Retry fails closed when the D1 journey row is missing', async () => {
 
 test('a D1-backed retry claim is visible to a second Worker isolate', async () => {
   const db = durableJourneyDb();
-  const writer = new EmploymentJourneyEngine(db);
+  const writer = new EmploymentCandidateJourneyCoordinator(db);
   await writer.saveUniversalJourneyState(phone, { blockedOperations: [blocked] });
 
-  const firstRetry = new EmploymentJourneyEngine(db);
+  const firstRetry = new EmploymentCandidateJourneyCoordinator(db);
   const firstClaim = await firstRetry.claimBlockedOperation(phone, blocked.id, 'claim-one', Date.now());
   assert.equal(firstClaim.success, true);
 
-  const secondRetry = new EmploymentJourneyEngine(db);
+  const secondRetry = new EmploymentCandidateJourneyCoordinator(db);
   const secondClaim = await secondRetry.claimBlockedOperation(phone, blocked.id, 'claim-two', Date.now() + 1);
   assert.equal(secondClaim.success, false);
   assert.equal(secondClaim.status, 'BUSY');
