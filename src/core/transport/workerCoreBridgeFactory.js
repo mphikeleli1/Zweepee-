@@ -416,6 +416,40 @@ export function createWorkerCoreBridge({
           input.workerClaimToken.length < 16 || input.workerClaimToken.length > 256) {
         return { ok: false, code: 'WORKER_INBOUND_CLAIM_REQUIRED', retrySafe: true };
       }
+      // Government portal revocation is an opaque, actor/task-bound WhatsApp button.
+      // The button carries no bearer URL or portal credentials.
+      if (typeof input.buttonPayload === 'string' &&
+          input.buttonPayload.startsWith('core:v1:govportal-revoke:')) {
+        const parts = input.buttonPayload.split(':');
+        if (parts.length !== 5 || parts[0] !== 'core' || parts[1] !== 'v1' ||
+            parts[2] !== 'govportal-revoke' ||
+            !/^[-A-Za-z0-9_]{1,180}$/.test(parts[3]) ||
+            !/^govportal-[-A-Za-z0-9_]{1,180}$/.test(parts[4])) {
+          return { ok:false, code:'GOVERNMENT_PORTAL_REVOKE_BUTTON_INVALID' };
+        }
+        if (previewOnly || !governmentPortalSessionStore || !governmentPortalBrowser) {
+          return { ok:false, code:'GOVERNMENT_PORTAL_SESSION_REVOCATION_UNAVAILABLE' };
+        }
+        const identity = await resolveActor({
+          provider:input.provider,eventId:input.eventId,
+          workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,
+          now:typeof input.now === 'function' ? input.now() : Date.now()
+        });
+        if (!identity?.ok) return identity;
+        const owned = await governmentPortalSessionStore.getOwned({
+          actorId:identity.actorId,taskId:parts[3],sessionRecordId:parts[4]
+        });
+        if (!owned?.ok) return owned;
+        try {
+          await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId);
+        } catch {
+          return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
+        }
+        return governmentPortalSessionStore.revoke({
+          actorId:identity.actorId,taskId:parts[3],
+          sessionRecordId:parts[4],reason:'ACTOR_REQUESTED_VIA_WHATSAPP'
+        });
+      }
       // Refund reviewer approvals are structured WhatsApp protocol events.
       // Resolve the sender through the verified actor link, then let Core
       // enforce active reviewer role, independent approval and one-time claim.
@@ -908,6 +942,21 @@ export function createWorkerCoreBridge({
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
             now: typeof input.now === 'function' ? input.now() : Date.now()
           });
+          let revokeControl = null;
+          if (liveSessionRecordId && delivery?.ok === true && typeof sendInteractiveApproval === 'function') {
+            try {
+              const sent = await sendInteractiveApproval(senderPhoneNumber, {
+                text: "Your official portal session is active. When you finish, use this button to close it and revoke mrAI's access to the session.",
+                buttons: [{
+                  buttonId: 'core:v1:govportal-revoke:' + saPreparation.task.taskId + ':' + liveSessionRecordId,
+                  buttonText: 'Close session'
+                }]
+              });
+              revokeControl = sent?.success === true ? 'DELIVERED' : 'DELIVERY_UNCERTAIN';
+            } catch {
+              revokeControl = 'DELIVERY_UNCERTAIN';
+            }
+          }
           return { ...result, governmentPortalHandoff: {
             ok: delivery?.ok === true, outcome: delivery?.ok
               ? 'OFFICIAL_GOVERNMENT_PORTAL_LINK_DELIVERED'
@@ -916,7 +965,8 @@ export function createWorkerCoreBridge({
             sessionRecordId: liveSessionRecordId,
             handoffMode,
             submissionStatus: 'NOT_SUBMITTED',
-            delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING'
+            delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING',
+            revokeControl
           } };
         }
         const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
