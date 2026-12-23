@@ -242,10 +242,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   // evidence remain in the Worker employment domain database during cutover.
   // Core owns the task/journey lifecycle; every employment-domain D1 operation
   // is still fenced by the same sender lease.
-  const fencedLegacyEmploymentDb = legacyStateDb && assertWriteOwnership
-    ? createOwnershipGuardedD1(legacyStateDb, assertWriteOwnership)
-    : null;
-  const employmentDomainDb = fencedLegacyEmploymentDb || db;
+  const employmentDomainDb = fencedLegacyStateDb || db;
   // The inventory reader is read-only. The food CAS writer is available only
   // when the Worker's live sender fence can guard every read and write.
   const legacyStateReader = legacyStateDb ? createLegacyStateReader(legacyStateDb) : null;
