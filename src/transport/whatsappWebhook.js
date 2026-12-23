@@ -38,15 +38,19 @@ export async function handleWhatsAppWebhook(request,env,ports) {
     const value=change.value??{},phoneNumberId=value.metadata?.phone_number_id;
     for(const message of value.messages??[]) {
       const n=normalize(message,phoneNumberId);
-      const actor=await ports.resolveActor({provider:"whatsapp",senderId:message.from,phoneNumberId});
+      const actor=await ports.resolveActor({provider:"whatsapp",senderId:message.from,providerAccountId:phoneNumberId});
       if(!actor?.actorId)continue;
+      if(!actor.authenticated && n.kind!=="PROTOCOL") {
+        if(ports.requestPinFlow) await ports.requestPinFlow({actorId:actor.actorId,identityId:actor.identityId});
+        continue;
+      }
       const claim=await ports.inboundStore.claimInbound({actorId:actor.actorId,source:"whatsapp",sourceEventId:message.id,eventType:n.kind});
       if(!claim?.claimed)continue;
       let event;
       if(n.kind==="FREEFORM_TEXT")event={kind:"FREEFORM_TEXT",text:n.text,actorId:actor.actorId,sourceEventId:message.id};
       else if(n.kind==="VOICE_NOTE")event={kind:"VOICE_NOTE",media:n.media,actorId:actor.actorId,sourceEventId:message.id};
       else if(["IMAGE","DOCUMENT","LOCATION"].includes(n.kind))event={...n,actorId:actor.actorId};
-      else if(n.kind==="PROTOCOL")event={kind:"PROTOCOL",actorId:actor.actorId,sourceEventId:message.id,payload:n};
+      else if(n.kind==="PROTOCOL")event={kind:"PROTOCOL",actorId:actor.actorId,sourceEventId:message.id,identityId:actor.identityId,payload:n};
       else continue;
       await routeInbound(event,ports.corePorts);
     }
