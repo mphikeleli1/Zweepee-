@@ -263,6 +263,12 @@ test('bid preparation records supplier declarations as unverified and builds sou
   assert.equal(readiness.checks.find((item) => item.key === 'csd_registration').verified, false);
   assert.equal(readiness.sourceDocumentChecklist[0].mandatory, 'NOT_ASSESSED');
   assert.equal(readiness.eligibility, 'NOT_ASSESSED');
+  const bidPack = result.task.preparedActionRef.bidPack;
+  assert.equal(bidPack.state, 'PREPARATION_CHECKLIST_ONLY');
+  assert.equal(bidPack.listedDocuments[0].title, 'Invitation to Bid');
+  assert.equal(bidPack.listedDocuments[0].mandatory, 'NOT_ASSESSED');
+  assert.equal(bidPack.rawDocumentsStoredInTask, false);
+  assert.equal(bidPack.submission, 'NOT_SUBMITTED');
   assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
 });
 
