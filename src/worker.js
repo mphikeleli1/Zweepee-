@@ -2515,6 +2515,94 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // Employment ownership is per sender. Existing LEGACY-owned employment
         // journeys must stay on their current writer until a verified handover;
         // CORE-owned employment may enter Core only after the production gate.
+        const deliverCoreApplicationPack = async ({
+          actorId, idempotencyKey, applicationRef, vacancy, generatedArtifacts, resumesStore
+        } = {}) => {
+          if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
+              typeof env.USERS_KV.put !== 'function' || typeof resumesStore?.get !== 'function' ||
+              typeof idempotencyKey !== 'string' || !idempotencyKey.trim() ||
+              !Array.isArray(generatedArtifacts) || !generatedArtifacts.length || generatedArtifacts.length > 4) {
+            return { success:false, status:'SECURE_APPLICATION_PACK_DELIVERY_UNAVAILABLE' };
+          }
+          const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(idempotencyKey));
+          const deliveryKey = 'core_application_pack_delivery:' +
+            [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+          let state = null;
+          const priorRaw = await env.USERS_KV.get(deliveryKey);
+          if (priorRaw) {
+            try { state = JSON.parse(priorRaw); } catch { return { success:false, status:'DELIVERY_STATE_CORRUPT' }; }
+          }
+          if (state?.status === 'DELIVERED' && typeof state.receiptId === 'string') {
+            return { success:true, receiptId:state.receiptId, replay:true };
+          }
+          if (!state) state = { schemaVersion:1, actorId, applicationRef, status:'DELIVERING', artifacts:{} };
+          if (state.schemaVersion !== 1 || state.actorId !== actorId ||
+              state.applicationRef !== applicationRef || !state.artifacts || typeof state.artifacts !== 'object') {
+            return { success:false, status:'DELIVERY_STATE_IDENTITY_MISMATCH' };
+          }
+          const messageIds = [];
+          for (const artifact of generatedArtifacts) {
+            const objectKey = String(artifact?.objectKey || '');
+            const fileName = String(artifact?.fileName || '');
+            if (!objectKey.startsWith('employment/application-packs/') ||
+                !/^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(fileName) ||
+                artifact?.contentType !== 'application/pdf') {
+              return { success:false, status:'APPLICATION_ARTIFACT_INVALID' };
+            }
+            const prior = state.artifacts[objectKey];
+            if (prior?.status === 'SENT' && typeof prior.messageId === 'string') {
+              messageIds.push(prior.messageId);
+              continue;
+            }
+            if (prior?.status === 'SENDING' || prior?.status === 'UNCERTAIN') {
+              state.status = 'DELIVERY_UNCERTAIN';
+              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+              return { success:false, status:'DELIVERY_UNCERTAIN' };
+            }
+            const encoded = await resumesStore.get(objectKey);
+            if (typeof encoded !== 'string' || !encoded) {
+              return { success:false, status:'APPLICATION_ARTIFACT_NOT_FOUND' };
+            }
+            const token = [...crypto.getRandomValues(new Uint8Array(32))]
+              .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+            const downloadRecord = {
+              actorId, objectKey, fileName, contentType:'application/pdf',
+              expiresAt:Date.now()+10*60*1000
+            };
+            await env.USERS_KV.put('core-application-pack-download:'+token,
+              JSON.stringify(downloadRecord),{expirationTtl:10*60});
+            state.artifacts[objectKey] = { status:'SENDING', token, fileName };
+            await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+            try {
+              const downloadUrl = new URL('/employment/application-pack-download/'+token,request.url).toString();
+              const caption = fileName.toLowerCase().includes('cover')
+                ? 'Your vacancy-specific cover letter. Review every detail; nothing has been sent to the employer.'
+                : 'Your vacancy-specific CV draft. Review every detail; nothing has been sent to the employer.';
+              const receipt = await transportAdapter.sendGreenApiFile(sender,downloadUrl,fileName,caption);
+              if (receipt?.success !== true || typeof receipt.messageId !== 'string' || !receipt.messageId) {
+                state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
+                state.status = 'DELIVERY_UNCERTAIN';
+                await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+                return { success:false, status:'DELIVERY_UNCERTAIN' };
+              }
+              state.artifacts[objectKey] = { status:'SENT', token, fileName, messageId:receipt.messageId };
+              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+              messageIds.push(receipt.messageId);
+            } catch (_) {
+              state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
+              state.status = 'DELIVERY_UNCERTAIN';
+              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+              return { success:false, status:'DELIVERY_UNCERTAIN' };
+            }
+          }
+          if (!messageIds.length) return { success:false, status:'APPLICATION_PACK_DELIVERY_EMPTY' };
+          state.status = 'DELIVERED';
+          state.receiptId = messageIds.join(',');
+          state.deliveredAt = Date.now();
+          await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+          return { success:true, receiptId:state.receiptId };
+        };
+
         const coreHandoffEmploymentTask = frontDoorTasks.some(task =>
           ['JOB_SEEKING','CV_REQUEST','APPLICATION_PACK_ANSWER','APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         ) || ['employment','employer-screening-questions'].includes(
