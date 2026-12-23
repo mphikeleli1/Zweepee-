@@ -1,5 +1,7 @@
 import { isSupportedSaPublicServiceAction, resolveSaPublicServiceDestination } from '../lib/saPublicServiceRegistry.js';
 
+export const SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER = 'sa-government-submissions';
+
 const encoder = new TextEncoder();
 
 async function hmacHex(secret, value) {
@@ -162,5 +164,5 @@ export class HttpSubmissionPartnerAdapter {
 
 export function createSubmissionPartnerAdapters(env = {}, fetchImpl = globalThis.fetch) {
   const adapter = new HttpSubmissionPartnerAdapter(env, fetchImpl);
-  return adapter.isConfigured() ? { 'sa-government-submissions': adapter } : {};
+  return adapter.isConfigured() ? { [SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER]: adapter } : {};
 }
