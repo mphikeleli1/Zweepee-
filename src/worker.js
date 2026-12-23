@@ -335,14 +335,6 @@ export function extractMetaWhatsAppMessages(body) {
   return messages;
 }
 
-export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
-  return !!order &&
-    Number(order.customer_total_cents) === Number(amountCents) &&
-    order.payment_status === 'PAID' &&
-    order.payment_split_state === 'VERIFIED' &&
-    ((transactionId && String(order.paystack_transaction_id || '') === String(transactionId)) ||
-      String(order.payment_event_id || '') === String(eventId));
-}
 
 export function isValidPaystackSuccessEvent(payload) {
   return payload?.event === 'charge.success' &&
