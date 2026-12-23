@@ -304,3 +304,37 @@ test('connector registry exposes one authoritative provider/domain capability ch
   assert.equal(registry.has('missing-provider', 'applications'), false);
   assert.equal(registry.has('', 'applications'), false);
 });
+
+
+test('connector registry rejects duplicate provider identities instead of silently replacing adapters', () => {
+  const first = {
+    async prepare() { return { preview: {}, operation: {} }; },
+    async execute() { return {}; },
+    async verify() { return { verified: true }; }
+  };
+  const registry = new ConnectorRegistry().register({
+    provider: 'single-provider', domains: ['email'], adapter: first
+  });
+  const replacement = {
+    async prepare() { return { preview: {}, operation: {} }; },
+    async execute() { return {}; },
+    async verify() { return { verified: true }; }
+  };
+  assert.throws(() => registry.register({
+    provider: 'single-provider', domains: ['calendar'], adapter: replacement
+  }), /CONNECTOR_PROVIDER_ALREADY_REGISTERED/);
+  assert.equal(registry.has('single-provider', 'email'), true);
+  assert.equal(registry.has('single-provider', 'calendar'), false);
+});
+
+test('connector registry enforces the shared adapter contract and safe provider identity', () => {
+  const registry = new ConnectorRegistry();
+  assert.throws(() => registry.register({
+    provider: 'bad provider', domains: ['email'],
+    adapter: { async prepare() {}, async execute() {}, async verify() {} }
+  }), /Valid connector provider identity/);
+  assert.throws(() => registry.register({
+    provider: 'missing-verify', domains: ['email'],
+    adapter: { async prepare() {}, async execute() {} }
+  }), /shared prepare\/execute\/verify provider contract/);
+});
