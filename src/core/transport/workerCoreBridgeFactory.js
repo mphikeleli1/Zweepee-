@@ -838,23 +838,73 @@ export function createWorkerCoreBridge({
           // response_text column is not encrypted. The encrypted session store
           // is ready, but managed-session delivery stays disabled until the
           // outbox can carry this bearer URL as ciphertext.
-          const portalText = [
-            'Your government-service preparation is saved.',
-            'Official portal: ' + officialPortalUrl,
-            'Open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
-            'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
-            'A managed browser session is not being shared until its delivery path is encrypted.',
-            'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
-              ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
-              : 'Review the information and documents requested by the official portal.')
-          ].join('\\n\\n');
+          let portalText;
+          let handoffMode = 'OFFICIAL_URL_ONLY';
+          let liveSessionRecordId = null;
+          const managedHandoffReady = governmentPortalBrowser && governmentPortalSessionStore &&
+            typeof env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY === 'string' &&
+            env.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY.length >= 32;
+          if (managedHandoffReady) {
+            const handoff = await governmentPortalBrowser.startGovernmentPortalHandoff({
+              destination, channelUrl: officialPortalUrl
+            });
+            if (handoff?.ok) {
+              const stored = await governmentPortalSessionStore.create({
+                actorId: identity.actorId, taskId: saPreparation.task.taskId, destination,
+                sessionId: handoff.sessionId, targetId: handoff.targetId,
+                liveViewUrl: handoff.liveViewUrl, finalUrl: handoff.finalUrl,
+                expiresAt: handoff.expiresAt, liveViewExpiresAt: handoff.liveViewExpiresAt
+              });
+              if (stored?.ok) {
+                portalText = [
+                  'Your government-service preparation is saved.',
+                  'Your private, time-limited official portal session is ready: ' + handoff.liveViewUrl,
+                  'Sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+                  'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
+                  'This private browser session expires automatically. Do not forward its link.',
+                  'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
+                    ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
+                    : 'Review the information and documents requested by the official portal.')
+                ].join('\\n\\n');
+                handoffMode = 'MANAGED_APPLICANT_LIVE_VIEW';
+                liveSessionRecordId = stored.sessionRecordId;
+              } else {
+                try { await governmentPortalBrowser.browser?.closeSession?.(handoff.sessionId); } catch {}
+              }
+            }
+          }
+          if (!portalText) {
+            portalText = [
+              'Your government-service preparation is saved.',
+              'Official portal: ' + officialPortalUrl,
+              'Open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+              'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
+              'A managed browser session is not being shared until its encrypted delivery is available.',
+              'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
+                ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
+                : 'Review the information and documents requested by the official portal.')
+            ].join('\\n\\n');
+          }
           const queued = await runtime.responseOutbox.enqueue({
             actorId: identity.actorId, provider: 'GREEN_API', inboundEventId: input.eventId,
             taskId: saPreparation.task.taskId,
             executionId: 'government-portal-handoff:' + saPreparation.task.taskId,
-            recipient: senderPhoneNumber, responseText: portalText
+            recipient: senderPhoneNumber, responseText: portalText,
+            ...(handoffMode === 'MANAGED_APPLICANT_LIVE_VIEW' ? { sensitive: true } : {})
           }, typeof input.now === 'function' ? input.now() : Date.now());
-          if (!queued?.ok) return { ...result, governmentPortalHandoff: {
+          if (!queued?.ok) {
+            if (liveSessionRecordId) {
+              const owned = await governmentPortalSessionStore.getOwned({
+                actorId: identity.actorId, taskId: saPreparation.task.taskId,
+                sessionRecordId: liveSessionRecordId
+              });
+              if (owned?.ok) try { await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId); } catch {}
+              await governmentPortalSessionStore.revoke({
+                actorId: identity.actorId, taskId: saPreparation.task.taskId,
+                sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
+              });
+            }
+            return { ...result, governmentPortalHandoff: {
             ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
             preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
           } };
@@ -866,7 +916,8 @@ export function createWorkerCoreBridge({
               ? 'OFFICIAL_GOVERNMENT_PORTAL_LINK_DELIVERED'
               : 'OFFICIAL_GOVERNMENT_PORTAL_LINK_QUEUED',
             taskId: saPreparation.task.taskId, destination,
-            handoffMode: 'OFFICIAL_URL_ONLY',
+            sessionRecordId: liveSessionRecordId,
+            handoffMode,
             submissionStatus: 'NOT_SUBMITTED',
             delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING'
           } };
