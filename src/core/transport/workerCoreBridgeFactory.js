@@ -445,7 +445,7 @@ export function createWorkerCoreBridge({
             return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNAVAILABLE', retrySafe:false };
           }
           const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
-          if (closed?.success === false || closed?.ok === false) {
+          if (closed?.success !== true && closed?.ok !== true) {
             return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
           }
         } catch {
@@ -1901,7 +1901,7 @@ export function createWorkerCoreBridge({
       }
       try {
         const closed = await governmentPortalBrowser.browser.closeSession(owned.session.sessionId);
-        if (closed?.success === false || closed?.ok === false) {
+        if (closed?.success !== true && closed?.ok !== true) {
           return { ok:false, code:'GOVERNMENT_PORTAL_BROWSER_CLOSE_UNCERTAIN', retrySafe:false };
         }
       } catch {
