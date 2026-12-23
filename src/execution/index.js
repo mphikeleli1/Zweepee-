@@ -297,7 +297,7 @@ export class ExecutionService {
     evidenceReference = requiredString(evidenceReference, 'evidenceReference');
     if (!['COMPLETED', 'REJECTED'].includes(resolution) ||
         executionId.length > 160 || reviewer.length > 120 || evidenceReference.length > 500 ||
-        evidenceReference.includes('\\') || evidenceReference.includes('\n') ||
+        evidenceReference.includes('\\') || evidenceReference.includes('|') || evidenceReference.includes('\n') ||
         evidenceReference.includes('\r') || evidenceReference.includes('<') || evidenceReference.includes('>')) {
       return { success: false, status: 'INVALID_RECONCILIATION_REQUEST' };
     }
