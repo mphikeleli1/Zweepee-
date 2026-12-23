@@ -73,7 +73,7 @@ export class HttpSubmissionPartnerAdapter {
 
   async prepare(input = {}, context = {}) {
     const destination = String(input.destination || '').trim().toUpperCase();
-    const action = String(input.action || '').trim();
+    const action = String(context.action || input.action || '').trim();
     if (!this.isConfigured() || !this.destinations.has(destination)) throw Object.assign(
       new Error('PARTNER_NOT_CONFIGURED_FOR_DESTINATION'), { code: 'PARTNER_NOT_CONFIGURED_FOR_DESTINATION' });
     if (!action || !input.payload || typeof input.payload !== 'object' || Array.isArray(input.payload)) {
@@ -121,7 +121,8 @@ export class HttpSubmissionPartnerAdapter {
   async verify(submission, context = {}) {
     const valid = submission?.signedReceiptVerified === true &&
       submission.executionId === context.executionId && submission.status === 'SUBMITTED' &&
-      typeof submission.providerReference === 'string' && !!submission.providerReference &&
+      typeof submission.providerReference === 'string' && !!submission.providerReference.trim() &&
+      typeof submission.confirmedAt === 'string' && Number.isFinite(Date.parse(submission.confirmedAt)) &&
       typeof submission.sourceUrl === 'string' && /^https:\/\//i.test(submission.sourceUrl);
     return valid ? { verified: true, evidence: {
       reference: submission.providerReference, receiptId: submission.providerReference,
