@@ -5,7 +5,7 @@ import { createCoreV2Runtime } from '../src/core/runtime.js';
 function baseEnv(overrides = {}) {
   return {
     CORE_DB: {
-      prepare() { return { bind() { return { async first() { return null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 0 }; } }; } }; } },
+      prepare() { return { bind() { return { async first() { return null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 0 } }; }; } }; } },
       async batch() { return []; }
     },
     CORE_DB_ISOLATION_CONFIRMED: 'true',
