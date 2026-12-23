@@ -8,7 +8,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   RETAIL_SHOPPING: ['item', 'brand', 'model', 'quantity', 'budget', 'store', 'location', 'collection_location', 'branch', 'fulfilment', 'operation'],
   GIFT_OR_DELIVERY_TO_OTHER: ['item', 'recipient', 'recipient_relationship', 'delivery_location', 'delivery_date'],
   JOB_SEEKING: ['role', 'location', 'employment_type', 'salary_range', 'industry', 'experience', 'qualification', 'language', 'vacancy_reference', 'operation'],
-  CV_REQUEST: ['operation', 'section', 'change'],
+  CV_REQUEST: ['operation', 'section', 'field', 'change'],
   GOV_APPLICATION: ['destination', 'service', 'application_reference'],
   GOVERNMENT_APPLICATION_RESUME: ['destination', 'service', 'application_number', 'application_reference'],
   NSFAS: ['destination', 'service', 'application_reference', 'institution'],
