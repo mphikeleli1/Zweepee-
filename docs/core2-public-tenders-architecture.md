@@ -14,7 +14,7 @@ All three resolve to one shared capability and use the existing Core task and jo
 
 The shared Core record key ring must be configured before tender tasks or journeys can be written. The shared D1 stores now fail closed for `procurement.public_tenders` when the encryption key ring is absent; tender answers and source result snapshots must never fall back to plaintext JSON.
 
-The previous `TENDERS` destination entry and `TENDERS` heavyweight guide have been removed. Tender work must not use `sessionEngine.js` or `heavyweightJourney`. The generic legacy journey machinery remains for unrelated destinations and must not be treated as tender infrastructure.
+The previous `TENDERS` destination entry, `TENDERS` heavyweight guide and `TENDERS` aliases in `saPublicServiceRegistry.js` have been removed. Tender work must not use `sessionEngine.js` or `heavyweightJourney`. The generic legacy journey machinery remains for unrelated destinations and must not be treated as tender infrastructure.
 
 Trades supplier discovery and RFQ workflows remain separate. They support a tradesperson buying materials for a job; they are not public-sector tender discovery or bid submission.
 
@@ -41,8 +41,10 @@ The National Treasury publication policy says the data is only the procurement i
 2. A validated tender intent maps to `procurement.public_tenders`.
 3. Core creates/resumes the actor-owned task and journey.
 4. The adapter asks only for the missing details relevant to that operation.
-5. Discovery calls the direct read-only OCDS source after intake and stores the source result/provenance in the encrypted Core task record.
-6. The response remains a discovery/preparation result. It is not a verified eligibility decision, official application, bid submission or award.
+5. Discovery calls the direct read-only OCDS source after intake using work scope and procurement category; operating area is used only for conservative notice-text matching. Source results and provenance are stored in the encrypted Core task record.
+6. Core renders questions, source matches and reference lookups into plain WhatsApp language and queues delivery through the existing durable response outbox.
+7. Match explanations expose matching work/category terms and a text-relevance percentage. That percentage is explicitly not an eligibility score. Location is shown as confirmed in notice text or unconfirmed; it is never inferred from unavailable delivery-location data.
+8. The response remains a discovery/preparation result. It is not a verified eligibility decision, official application, bid submission or award.
 
 Bid preparation collects the tender reference, registered business name and intended bid scope, then retrieves the source-backed tender record. Discovery ranks matches using explainable source-text relevance terms; this score is not a legal, commercial or supplier-eligibility assessment. Where the source publishes eligibility text, submission details or document links, Core returns those exact fields as a starting checklist. This does not download or inspect the documents, decide eligibility, verify supplier registration, create a completed bid, sign declarations, pay fees or submit to an authority. Status lookup returns a source snapshot only, not an authoritative status confirmation. CSD supplier self-registration requires the supplier to complete its own identity/business details, activate by email and enter an SMS OTP; mrAI must hand the user to the official CSD portal for those steps and must never collect credentials or OTPs in WhatsApp. CSD access and reuse of supplier information are governed by CSD user categories and terms; no public third-party supplier lookup or mrAI API permission has been verified.
 
