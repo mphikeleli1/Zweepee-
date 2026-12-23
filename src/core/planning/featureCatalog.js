@@ -112,7 +112,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['tests/destination-registry.test.js', 'tests/rulebook.test.js', 'tests/heavyweight-truth.test.js']),
   entry('commerce.marketplace', 'Core-owned second-hand seller listing preparation and exact WhatsApp publication approval, buyer discovery and actor-scoped enquiry records', ['SELL_ITEM', 'BUY_USED_ITEM'],
     ['src/core/adapters/marketplacePreparationTaskAdapter.js', 'src/core/commerce/d1MarketplaceStore.js', 'src/core/transport/marketplacePublicationButtonAdapter.js', 'src/core/runtime.js', 'migrations/core/0024_core_v2_marketplace.sql', 'src/whatsapp/sessionEngine.js'],
-    ['tests/ai.test.js', 'tests/core-v2-marketplace.test.js']),
+    ['tests/ai.test.js']),
   entry('business.sa_submission', 'South African portal and partner submission channels', ['GOV_APPLICATION', 'NSFAS', 'SASSA'],
     ['src/commerce/saApiStack.js', 'src/commerce/saSubmissionChannels.js', 'src/commerce/submissionPartnerAdapter.js', 'src/lib/destinationRegistry.js', 'src/lib/heavyweightGuides.js', 'src/lib/homeAffairsRuleBook.js', 'src/lib/nsfasRuleBook.js', 'src/lib/ruleBookEngine.js', 'src/lib/ruleBookRegistry.js'],
     ['tests/submission-channels.test.js', 'tests/submission-partner-adapter.test.js']),
