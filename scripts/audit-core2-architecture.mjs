@@ -291,6 +291,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       worker.includes('approvedCvSha256 =') &&
       worker.includes('sha256: approvedCvSha256') &&
       worker.includes('cvSha256: record.cvApprovedSha256') &&
+      worker.includes("record.cvApprovedSha256 || ''") &&
       employmentJourney.includes("approvedSnapshot.cvSha256 || ''") &&
       employmentJourney.includes("applicationCvDocuments?.[ref]?.sha256 !== approvedSnapshot.cvSha256") &&
       employmentJourney.includes("applicationCvDocuments?.[row.application_ref]?.sha256 !== approvedSnapshot.cvSha256") &&
