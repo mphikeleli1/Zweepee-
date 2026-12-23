@@ -3032,6 +3032,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                       .map(byte=>byte.toString(16).padStart(2,'0')).join('');
                     employmentOwnerState = {owner:'UNAVAILABLE'};
                     const transferred = await handoverBridge.handoverEmploymentJourney({
+                      legacyPhoneNumber:phone,
                       identity,
                       inboundClaim:{
                         claimed:true,provider:providerType,messageId:inboundMessageId,
