@@ -6,11 +6,11 @@
  * This prevents a second, competing onboarding state from being created.
  */
 import {
-  JobSeekerOnboardingEngine,
+  CoreJobSeekerOnboardingCoordinator,
   getJobSeekerCurrentQuestion,
   getJobSeekerAnswerContract,
   getWorkHistoryInterviewQuestion
-} from '../../employment/jobOnboarding.js';
+} from '../../core/adapters/jobSeekerOnboardingCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './employmentCandidateJourneyCoordinator.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
 import {
@@ -177,7 +177,7 @@ export async function prepareEmploymentOnboardingAnswer({
     };
   }
 
-  const engine = new JobSeekerOnboardingEngine(null);
+  const engine = new CoreJobSeekerOnboardingCoordinator(null);
   const key = 'job_onboard:' + actorId;
   engine.inMemoryStates.set(key, state);
   let response;
