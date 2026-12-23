@@ -834,59 +834,30 @@ export function createWorkerCoreBridge({
               preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
             } };
           }
-          let applicantPortalUrl = officialPortalUrl;
-          let liveSessionRecordId = null;
-          if (governmentPortalBrowser && governmentPortalSessionStore) {
-            const handoff = await governmentPortalBrowser.startGovernmentPortalHandoff({
-              destination, channelUrl: officialPortalUrl
-            });
-            if (handoff?.ok) {
-              const stored = await governmentPortalSessionStore.create({
-                actorId: identity.actorId, taskId: saPreparation.task.taskId, destination,
-                sessionId: handoff.sessionId, targetId: handoff.targetId,
-                liveViewUrl: handoff.liveViewUrl, finalUrl: handoff.finalUrl,
-                expiresAt: handoff.expiresAt, liveViewExpiresAt: handoff.liveViewExpiresAt
-              });
-              if (stored?.ok) {
-                applicantPortalUrl = handoff.liveViewUrl;
-                liveSessionRecordId = stored.sessionRecordId;
-              } else {
-                try { await governmentPortalBrowser.browser?.closeSession?.(handoff.sessionId); } catch {}
-              }
-            }
-          }
+          // Keep the Live View URL out of the current response outbox: its
+          // response_text column is not encrypted. The encrypted session store
+          // is ready, but managed-session delivery stays disabled until the
+          // outbox can carry this bearer URL as ciphertext.
           const portalText = [
             'Your government-service preparation is saved.',
-            liveSessionRecordId
-              ? 'Your private, time-limited official portal session is ready: ' + applicantPortalUrl
-              : 'Official portal: ' + applicantPortalUrl,
-            'Sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+            'Official portal: ' + officialPortalUrl,
+            'Open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
             'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
-            liveSessionRecordId
-              ? 'This private browser session expires automatically. Do not forward its link.'
-              : 'Open the official site directly; a managed browser session is not available yet.',
+            'A managed browser session is not being shared until its delivery path is encrypted.',
             'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
               ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
               : 'Review the information and documents requested by the official portal.')
-          ].join('\n\n');
+          ].join('\\n\\n');
           const queued = await runtime.responseOutbox.enqueue({
             actorId: identity.actorId, provider: 'GREEN_API', inboundEventId: input.eventId,
             taskId: saPreparation.task.taskId,
             executionId: 'government-portal-handoff:' + saPreparation.task.taskId,
             recipient: senderPhoneNumber, responseText: portalText
           }, typeof input.now === 'function' ? input.now() : Date.now());
-          if (!queued?.ok) {
-            if (liveSessionRecordId) {
-              await governmentPortalSessionStore.revoke({
-                actorId: identity.actorId, taskId: saPreparation.task.taskId,
-                sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
-              });
-            }
-            return { ...result, governmentPortalHandoff: {
-              ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
-              preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
-            } };
-          }
+          if (!queued?.ok) return { ...result, governmentPortalHandoff: {
+            ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
+            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+          } };
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
             now: typeof input.now === 'function' ? input.now() : Date.now()
           });
@@ -895,8 +866,7 @@ export function createWorkerCoreBridge({
               ? 'OFFICIAL_GOVERNMENT_PORTAL_LINK_DELIVERED'
               : 'OFFICIAL_GOVERNMENT_PORTAL_LINK_QUEUED',
             taskId: saPreparation.task.taskId, destination,
-            sessionRecordId: liveSessionRecordId,
-            handoffMode: liveSessionRecordId ? 'MANAGED_APPLICANT_LIVE_VIEW' : 'OFFICIAL_URL_ONLY',
+            handoffMode: 'OFFICIAL_URL_ONLY',
             submissionStatus: 'NOT_SUBMITTED',
             delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING'
           } };
