@@ -139,11 +139,22 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       if (!response.ok || payload.status !== true || String(data.reference || '') !== reference) {
         throw new Error('PAYSTACK_PAYMENT_VERIFICATION_UNAVAILABLE');
       }
+      let metadata = data.metadata || {};
+      if (typeof metadata === 'string') {
+        try { metadata = JSON.parse(metadata); } catch { throw new Error('PAYSTACK_PAYMENT_METADATA_INVALID'); }
+      }
+      if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+        throw new Error('PAYSTACK_PAYMENT_METADATA_INVALID');
+      }
       return {
         success: true, provider: 'PAYSTACK', reference: String(data.reference),
         status: data.status === 'success' ? 'PAID' : String(data.status || '').toUpperCase(),
         amountCents: Number(data.amount), currency: String(data.currency || '').toUpperCase(),
-        transactionId: String(data.id || '')
+        transactionId: String(data.id || ''),
+        orderHint: metadata.source === 'mrai_core_universal_merchant' &&
+          typeof metadata.actor_id === 'string' && metadata.actor_id.trim() &&
+          typeof metadata.order_id === 'string' && metadata.order_id.trim()
+          ? { actor_id: metadata.actor_id, order_id: metadata.order_id } : null
       };
     },
 
