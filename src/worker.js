@@ -900,8 +900,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           !evidenceReference || evidenceReference.length > 500 || /[\r\n<>]/.test(evidenceReference)) {
         return new Response(JSON.stringify({ error: 'Valid system, executionId, resolution, reviewer and evidenceReference are required.' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      let previousState = 'UNKNOWN';
-      let update;
       const now = new Date().toISOString();
       if (system === 'LEGACY') {
         const executionRuntime = createUniversalExecutionRuntime(env);
@@ -923,12 +921,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           reconciliationId: reconciled.reconciliationId, reviewer, evidenceRecorded: true,
           warning: 'This records an operator decision only. It never replays or resubmits the external action.'
         }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-      } else {
-        update = env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', now, now, executionId);
       }
-      const targetState = system === 'UNIVERSAL' ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED') : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
+      const update = env.DB.prepare(
+        "UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'"
+      ).bind(resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', now, now, executionId);
+      const targetState = resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED';
       const reconciliationId = crypto.randomUUID();
-      const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mrai_executions WHERE ?='UNIVERSAL' AND id=? AND state=? AND updated_at=?) OR EXISTS (SELECT 1 FROM agent_executions WHERE ?='LEGACY' AND execution_id=? AND status=? AND updated_at=?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now, system, executionId, targetState, now, system, executionId, targetState, now);
+      const audit = env.DB.prepare(
+        "INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?, 'UNIVERSAL', ?, 'UNKNOWN', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM mrai_executions WHERE id=? AND state=? AND updated_at=?)"
+      ).bind(reconciliationId, executionId, targetState, reviewer, evidenceReference, now, executionId, targetState, now);
       const results = await env.DB.batch([update, audit]);
       if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
         return new Response(JSON.stringify({ error: 'Execution was already changed or does not exist. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
