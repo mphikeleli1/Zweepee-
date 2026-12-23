@@ -792,10 +792,12 @@ export function createWorkerCoreBridge({
         const directProvider = 'sa-government-direct-' + destination.toLowerCase().replace(/_/g, '-');
         const directConnectorReady = connectors.some((item) =>
           item.provider === directProvider && item.domains.includes('applications'));
-        const partnerConnectorReady = connectors.some((item) =>
-          item.provider === 'sa-government-submissions' && item.domains.includes('applications'));
-        // Direct department integration always wins. The generic partner connector
-        // is a last resort and is selected only when no direct connector is registered.
+        const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
+          connectors.some((item) => item.provider === 'sa-government-submissions' &&
+            item.domains.includes('applications'));
+        // Direct department integration wins. A partner is never selected merely
+        // because it is configured: an operator must explicitly enable the
+        // last-resort route after confirming no authorised direct portal/API path.
         const filingProvider = directConnectorReady ? directProvider
           : partnerConnectorReady ? 'sa-government-submissions' : null;
         if (!filingProvider) {
