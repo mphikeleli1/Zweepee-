@@ -393,7 +393,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     leverAdapterIsProviderOnly:
       leverApplicationAdapter.includes('async submitApplication(') &&
       !leverApplicationAdapter.includes('employment_applications') &&
-      !leverApplicationAdapter.includes('SUBMISSION_UNCERTAIN')
+      !leverApplicationAdapter.includes('UPDATE employment_') &&
+      !leverApplicationAdapter.includes('db.prepare(')
   };
 
   const report = {
