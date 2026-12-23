@@ -6588,14 +6588,47 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
     tasks.push(greenhouse_feedTask);
 
     const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
-      // Applications remain individually approved. No adapter means no false
-          // submission claim; candidates still receive the original verified apply link.
-          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
-          dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
-          console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
-      
-          employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
-          console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
+      // The scheduled state machine and stale-submission recovery are Core-owned.
+      // Existing Worker employment records remain in DB and every write is fenced
+      // by this durable scheduler lease. Lever is only the provider connection.
+      if (!env?.DB?.prepare || !env?.CORE_DB?.prepare ||
+          env?.CORE_DB_ISOLATION_CONFIRMED !== 'true' || !env?.AI?.run ||
+          !env?.SESSIONS_KV?.get || !env?.SESSIONS_KV?.put) {
+        throw new Error('CORE_EMPLOYMENT_SUBMISSION_NOT_CONFIGURED');
+      }
+      const leaseKey = 'employment_scheduled_dispatch_' + String(runId);
+      const lease = new IdempotencyManager(env.DB, env.SESSIONS_KV);
+      const claimed = await lease.checkAndLock(leaseKey);
+      if (claimed.isDuplicate) return { success: true, skipped: true, reason: 'EMPLOYMENT_DISPATCH_ALREADY_CLAIMED' };
+      const assertLeaseOwnership = () => lease.assertOwned(leaseKey);
+      try {
+        const employmentCore = createCoreV2Runtime({
+          env,
+          assertWriteOwnership: assertLeaseOwnership,
+          employmentApplicationProvider: new LeverApplicationAdapter(env)
+        });
+        dispatchResult = await employmentCore.dispatchEmploymentApplications({
+          limit: 20, notifyCandidate: true
+        });
+        if (dispatchResult?.ok !== true) {
+          throw new Error(dispatchResult?.code || 'CORE_EMPLOYMENT_DISPATCH_FAILED');
+        }
+        await lease.complete(leaseKey, {
+          runId, applicationsSubmitted: dispatchResult.applicationsSubmitted || 0,
+          staleSubmissionsReconciled: dispatchResult.staleSubmissionsReconciled || 0
+        });
+      } catch (error) {
+        try { await lease.abandon(leaseKey); } catch {}
+        throw error;
+      }
+      console.log(`Core employment dispatch: ${JSON.stringify(dispatchResult)}`);
+
+      // WhatsApp delivery remains a transport/outbox concern; Core owns the
+      // application lifecycle and queues candidate notifications durably.
+      employmentNotifications = await dispatchCandidateEmploymentNotifications({
+        db: env?.DB, env, limit: 20
+      });
+      console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
     } });
     tasks.push(employment_dispatchTask);
 
