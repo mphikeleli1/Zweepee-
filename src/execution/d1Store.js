@@ -165,6 +165,32 @@ export class D1ExecutionStore {
     };
   }
 
+  async reconcileLegacyExecution({ executionId, resolution, reviewer, evidenceReference, now, staleCutoff }) {
+    const legacy = await this.db.prepare(
+      "SELECT status, updated_at FROM agent_executions WHERE execution_id=?"
+    ).bind(executionId).first();
+    if (!legacy || (legacy.status !== 'EXECUTION_UNCERTAIN' &&
+        !(legacy.status === 'EXECUTING' && String(legacy.updated_at || '') <= staleCutoff))) {
+      return { success: false, status: 'NOT_ELIGIBLE_FOR_RECONCILIATION' };
+    }
+    const previousState = legacy.status;
+    const targetState = resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED';
+    const reconciliationId = crypto.randomUUID();
+    const update = this.db.prepare(
+      "UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status=? AND updated_at=?"
+    ).bind(targetState, evidenceReference, now, now, executionId, legacy.status, legacy.updated_at);
+    const audit = this.db.prepare(
+      "INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?, 'LEGACY', ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM agent_executions WHERE execution_id=? AND status=? AND updated_at=?)"
+    ).bind(reconciliationId, executionId, previousState, targetState, reviewer, evidenceReference, now,
+      executionId, targetState, now);
+    const results = await this.db.batch([update, audit]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+        Number(results?.[1]?.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'RECONCILIATION_CONFLICT' };
+    }
+    return { success: true, status: 'RESOLVED', previousState, targetState, reconciliationId };
+  }
+
   async compareAndSet(id, expectedState, patch) {
     if (!VALID_STATES.has(expectedState) || !VALID_STATES.has(patch.state)) {
       throw new Error('INVALID_EXECUTION_STATE');
