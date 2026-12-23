@@ -13,7 +13,6 @@ import {
   resolveApplicationPackQuestion
 } from '../../employment/professionalCareer.js';
 import { createWhatsAppCandidateProfileResolver } from './whatsappCandidateIdentity.js';
-import { EmploymentJourneyEngine } from '../../employment/journeyEngine.js';
 import { renderCvPdf } from '../../employment/cvPdf.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { createJourney, getJourney, advanceJourney, updateJourneyData } from '../journeys/journeyManager.js';
@@ -456,7 +455,64 @@ async function markApplicationPackReviewed({ db, applicationId, candidateId, vac
   return { ok: true, snapshot, snapshotSha };
 }
 
-async function reconcileApplicationDecision({ db, resumesStore, resolveProfile, engine, actorId, data, answer, now }) {
+
+async function persistCoreApplicationDecision({ db, data, decision, approvedSnapshot = null, now }) {
+  const applicationId = data.applicationId;
+  const candidateId = data.profile?.candidateId;
+  const vacancyId = data.vacancyReference;
+  if (!applicationId || !candidateId || !vacancyId || !Number.isSafeInteger(now)) return fail('APPLICATION_DECISION_IDENTITY_INVALID');
+  if (decision === 'approve' && (!approvedSnapshot || approvedSnapshot.candidateId !== candidateId ||
+      approvedSnapshot.applicationRef !== data.applicationRef || approvedSnapshot.vacancySnapshot?.id !== vacancyId ||
+      approvedSnapshot.profileRevisionRequired !== true || approvedSnapshot.candidateProfile?.candidateId !== candidateId ||
+      !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '') ||
+      approvedSnapshot.candidateProfile?.applicationCvDocuments?.[data.applicationRef]?.approved !== true ||
+      approvedSnapshot.candidateProfile?.applicationCvDocuments?.[data.applicationRef]?.sha256 !== approvedSnapshot.cvSha256)) {
+    return fail('APPROVED_SNAPSHOT_REQUIRED');
+  }
+  const snapshotJson = decision === 'approve' ? JSON.stringify(approvedSnapshot) : null;
+  const snapshotHash = snapshotJson ? await sha256Hex(snapshotJson) : null;
+  const eventId = 'application_event_' + crypto.randomUUID();
+  const eventType = decision === 'approve' ? 'APPROVED_BY_CANDIDATE' : 'DECLINED_BY_CANDIDATE';
+  const eventDetail = decision === 'approve'
+    ? 'Candidate explicitly approved this individual application in WhatsApp.'
+    : 'Candidate declined this individual application.';
+  try {
+    const changed = await db.prepare(decision === 'approve' ? `
+      UPDATE employment_applications
+      SET status='QUEUED', approval_status='APPROVED', approved_snapshot_json=?,
+          approved_snapshot_hash=?, approved_at=?, updated_at=?
+      WHERE application_id=? AND candidate_id=? AND vacancy_id=?
+        AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+        AND EXISTS (SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.application_mandate=1 AND c.consent_revoked_at IS NULL
+            AND c.updated_at=?)
+        AND EXISTS (SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at>?)
+            AND ((v.source_name NOT LIKE 'Lever public job board — %'
+              AND v.source_name NOT LIKE 'Greenhouse public job board — %')
+              OR v.updated_at>?))
+    ` : `
+      UPDATE employment_applications
+      SET status='DECLINED', approval_status='DECLINED', updated_at=?
+      WHERE application_id=? AND candidate_id=? AND vacancy_id=?
+        AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+    `).bind(...(decision === 'approve'
+      ? [snapshotJson,snapshotHash,now,now,applicationId,candidateId,vacancyId,data.profile.profileUpdatedAt,now,now-7*24*60*60*1000]
+      : [now,applicationId,candidateId,vacancyId])).run();
+    if (Number(changed?.meta?.changes || 0) !== 1) return fail('APPLICATION_DECISION_NOT_ACCEPTED',{reason:'APPLICATION_STATE_CHANGED'});
+    await db.prepare(`INSERT INTO employment_application_events
+      (event_id,application_id,event_type,event_detail,evidence_reference,occurred_at)
+      VALUES (?,?,?,?,?,?)`).bind(eventId,applicationId,eventType,eventDetail,data.applicationRef,now).run();
+  } catch (_) {
+    return fail('APPLICATION_DECISION_AUDIT_PENDING',{retrySafe:true});
+  }
+  return {ok:true,decision,outcome:decision==='approve'?'APPLICATION_APPROVED_AND_QUEUED':'APPLICATION_DECLINED',applicationRef:data.applicationRef};
+}
+
+async function reconcileApplicationDecision({ db, resumesStore, resolveProfile, actorId, data, answer, now }) {
   const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
     return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
@@ -529,9 +585,9 @@ async function reconcileApplicationDecision({ db, resumesStore, resolveProfile, 
         vacancyRawJson:data.vacancy?.raw_json || '{}',cvObjectKey:cvApproval.objectKey,cvSha256:cvApproval.sha256,
         coverLetter:snapshot.pack?.coverLetter || '',screeningAnswers:snapshot.pack?.screeningAnswers || [],approvedAt:now
       };
-      result = await engine.approveApplication(candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot);
+      result = await persistCoreApplicationDecision({db,data,decision:'approve',approvedSnapshot,now});
     } else {
-      result = await engine.declineApplication(actorId,data.applicationRef);
+      result = await persistCoreApplicationDecision({db,data,decision:'decline',now});
     }
   } catch (_) {
     return fail('APPLICATION_DECISION_PENDING', { retrySafe: true });
@@ -658,11 +714,10 @@ export function resolveApplicationPackAnswerSchema(journey) {
   });
 }
 
-export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, applicationEngine: suppliedApplicationEngine, resumesStore, deliverApplicationPack } = {}) {
+export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile, resumesStore, deliverApplicationPack } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
-  const applicationEngine = suppliedApplicationEngine || new EmploymentJourneyEngine(db);
   const resolveProfile = typeof resolveCandidateProfile === 'function'
     ? resolveCandidateProfile
     : createWhatsAppCandidateProfileResolver({ db });
@@ -1186,7 +1241,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         const declineMatch = clean(answer,100).match(/^DECLINE CV (MR-[A-Z0-9-]+)$/i);
         if (declineMatch && declineMatch[1].toUpperCase() === data.applicationRef) {
           const decision = await reconcileApplicationDecision({
-            db,resumesStore,resolveProfile,engine:applicationEngine,actorId,data,
+            db,resumesStore,resolveProfile,actorId,data,
             answer:'DECLINE '+data.applicationRef,now
           });
           if (!decision.ok) return decision;
@@ -1259,7 +1314,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         outcome = 'APPLICATION_PACK_REVIEW_CONFIRMED_AWAITING_EXPLICIT_APPROVAL';
       } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
         const decision = await reconcileApplicationDecision({
-          db,resumesStore,resolveProfile,engine: applicationEngine, actorId, data, answer, now
+          db,resumesStore,resolveProfile,actorId, data, answer, now
         });
         if (!decision.ok) return decision;
         data.stage = decision.decision === 'approve' ? 'APPROVED_QUEUED' : 'DECLINED';
