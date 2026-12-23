@@ -166,3 +166,6 @@ Remaining cutover gates:
 - The production Worker Core handoff now explicitly excludes employment tasks and employment-owned active-journal replies while the sender owner is `LEGACY`. Those requests continue through the legacy writer; a `CORE` owner enters Core only when the production Core flag, non-preview side-effect guards and Core D1 binding are present. This prevents the global Core ingress switch from accidentally sending a legacy-owned employment journey to Core before its handover.
 - Handover finalization can now complete after the original inbound webhook has finished: it updates only the identity-verified event's Core linkage fields, retaining the original sender alias and message binding, without requiring its old processing lease to remain active.
 - The source audit now checks that the Durable Object/Core handover API exists, the Core-owner path is explicitly gated, and legacy employment writes remain owner-restricted.
+
+
+- The Worker now invokes the bounded handover recovery API when the same sender later makes an employment-related WhatsApp request while ownership is `TRANSFER_PENDING`. It re-reads the Durable Object owner after recovery: a recovered `CORE` owner enters Core ingress, a safely aborted orphan returns to `LEGACY`, and unresolved states remain blocked. Recovery never falls back to legacy while the owner is pending.
