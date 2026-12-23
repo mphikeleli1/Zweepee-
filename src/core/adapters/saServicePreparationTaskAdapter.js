@@ -206,7 +206,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         if (!selection || typeof selection.value !== 'string') return fail('SA_SERVICE_APPLICATION_SELECTION_REQUIRED');
         let selected = [];
         if (String(selection.type).toLowerCase() === 'application_number') {
-          const raw = selection.value.trim(); const number = /^\\d{1,2}$/.test(raw) ? Number(raw) : NaN;
+          const raw = selection.value.trim(); const number = /^\d{1,2}$/.test(raw) ? Number(raw) : NaN;
           if (!Number.isInteger(number) || number < 1 || number > 10) return fail('SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
           if (saved[number - 1]) selected = [saved[number - 1]];
         } else {
