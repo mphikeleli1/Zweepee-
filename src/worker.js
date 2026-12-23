@@ -1591,6 +1591,32 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (!coreResult?.ok) {
             return await rejectApprovalHandoff(coreResult?.code || 'CORE_APPROVAL_HANDOFF_FAILED', coreResult?.retrySafe === true);
           }
+          let marketplaceEnquiryReplyDelivery = null;
+          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_REPLY_SENT') {
+            if (coreResult.replayed !== true && coreResult.replay !== true &&
+                typeof coreResult.notificationRecipientActorId === 'string') {
+              marketplaceEnquiryReplyDelivery = await coreBridge.notifyMarketplaceEnquiryParticipant({
+                recipientActorId:coreResult.notificationRecipientActorId,
+                enquiryId:coreResult.message?.enquiryId,message:coreResult.message?.body,
+                provider:providerType,eventId:inboundMessageId,now:Date.now()
+              });
+            }
+            try {
+              await sessionEngine.assertWriteOwnership();
+              const sent = await transportAdapter.sendMessage(sender,{
+                text:'Your reply has been recorded in the Marketplace enquiry. The buyer has been notified through mrAI; neither phone number has been shared.'
+              });
+              marketplaceEnquiryReplyDelivery = {
+                ...(marketplaceEnquiryReplyDelivery || {}),
+                sellerConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
+              };
+            } catch (_) {
+              marketplaceEnquiryReplyDelivery = {
+                ...(marketplaceEnquiryReplyDelivery || {}),
+                sellerConfirmation:'DELIVERY_UNCERTAIN'
+              };
+            }
+          }
           let marketplaceEnquiryDelivery = null;
           if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED') {
             if (coreResult.replayed !== true && coreResult.replay !== true &&
@@ -1646,8 +1672,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } catch (_) {
             delivery = { ok: false, code: 'CORE_RESPONSE_DELIVERY_PENDING', retrySafe: true };
           }
-          const safeCoreResult = coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED'
-            ? (({notificationRecipientActorId:_sellerActorId,...safe})=>safe)(coreResult)
+          const safeCoreResult = ['MARKETPLACE_ENQUIRY_CREATED','MARKETPLACE_ENQUIRY_REPLY_SENT'].includes(coreResult.outcome)
+            ? (({notificationRecipientActorId:_participantActorId,...safe})=>safe)(coreResult)
             : coreResult;
           return await inboundResponse(JSON.stringify({
             success: true,
@@ -1655,6 +1681,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             coreResult:safeCoreResult,
             ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
             ...(marketplaceEnquiryDelivery ? {marketplaceEnquiryDelivery} : {}),
+            ...(marketplaceEnquiryReplyDelivery ? {marketplaceEnquiryReplyDelivery} : {}),
             responseDelivery: delivery
           }), { headers: { 'Content-Type': 'application/json' } });
         }
