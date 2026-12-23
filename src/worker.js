@@ -1604,9 +1604,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }
             try {
               await sessionEngine.assertWriteOwnership();
-              const sent = await transportAdapter.sendMessage(sender,{
-                text:'Your reply has been recorded in the Marketplace enquiry. The buyer has been notified through mrAI; neither phone number has been shared.'
-              });
+              const notificationOutcome = marketplaceEnquiryReplyDelivery?.outcome;
+              const confirmationText = notificationOutcome === 'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFIED'
+                ? 'Your reply has been recorded and the buyer has been notified through mrAI. Neither phone number has been shared.'
+                : notificationOutcome === 'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_QUEUED'
+                  ? 'Your reply has been saved. The buyer notification is queued for delivery through mrAI. Neither phone number has been shared.'
+                  : coreResult.replay === true || coreResult.replayed === true
+                    ? 'That reply was already recorded. mrAI has not sent it a second time.'
+                    : 'Your reply has been saved, but the buyer could not be notified because their verified WhatsApp connection is unavailable. Neither phone number has been shared.';
+              const sent = await transportAdapter.sendMessage(sender,{text:confirmationText});
               marketplaceEnquiryReplyDelivery = {
                 ...(marketplaceEnquiryReplyDelivery || {}),
                 sellerConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
@@ -1632,9 +1638,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }
             try {
               await sessionEngine.assertWriteOwnership();
-              const sent = await transportAdapter.sendMessage(sender,{
-                text:'Your enquiry has been sent to the seller through mrAI. Your phone number has not been shared. You can continue the conversation through your Marketplace enquiries.'
-              });
+              const notificationOutcome = marketplaceEnquiryDelivery?.outcome;
+              const confirmationText = notificationOutcome === 'MARKETPLACE_SELLER_NOTIFIED'
+                ? 'Your enquiry has been sent to the seller through mrAI. Your phone number has not been shared.'
+                : notificationOutcome === 'MARKETPLACE_SELLER_NOTIFICATION_QUEUED'
+                  ? 'Your enquiry is saved and the seller notification is queued for delivery. Your phone number has not been shared.'
+                  : coreResult.replay === true || coreResult.replayed === true
+                    ? 'That enquiry was already recorded. mrAI has not created a duplicate.'
+                    : 'Your enquiry is saved, but the seller could not be notified because their verified WhatsApp connection is unavailable. Your phone number has not been shared.';
+              const sent = await transportAdapter.sendMessage(sender,{text:confirmationText});
               marketplaceEnquiryDelivery = {
                 ...(marketplaceEnquiryDelivery || {}),
                 buyerConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
