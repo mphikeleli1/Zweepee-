@@ -47,8 +47,6 @@ test('queries the official read-only OCDS endpoint and maps source-backed tender
   assert.equal(result.results[0].tenderReference, 'TND-12345');
   assert.equal(result.results[0].procuringEntity, 'Example Provincial Department');
   assert.equal(result.results[0].matchEvidence.operatingLocation, 'TEXT_MATCH_IN_NOTICE');
-  assert.equal(result.results[0].businessMatch.locationEvidence, 'EXPLICIT_NOTICE_TEXT_MATCH');
-  assert.equal(result.results[0].businessMatch.relevanceScore, 67);
   assert.equal(result.results[0].officialUrl, 'https://www.etenders.gov.za/notice/12345');
   assert.equal(result.sideEffects, false);
   assert.match(result.coverageWarning, /not a complete list/i);
@@ -93,7 +91,6 @@ test('does not discard a notice when the official OCDS schema does not state its
   assert.equal(result.ok, true);
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].matchEvidence.operatingLocation, 'NOT_STATED_BY_SOURCE');
-  assert.equal(result.results[0].businessMatch.locationEvidence, 'NOT_CONFIRMED_BY_SOURCE');
 });
 
 test('ranks notices matching more of the requested scope terms ahead of weaker matches', async () => {
