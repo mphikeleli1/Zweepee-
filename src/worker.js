@@ -6092,8 +6092,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertRecoveryClaimOwnership);
           const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
           const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertRecoveryClaimOwnership});
-          const result = await fulfillVerifiedFoodOrder({
-            env,restaurantOrders:guardedRestaurantOrders,order,paymentReference:order.payment_reference,runtime:coreFoodRuntime
+          const result = await coreFoodRuntime.fulfillLegacyFoodOrder({
+            restaurantOrders:guardedRestaurantOrders,order,paymentReference:order.payment_reference
           });
           if (result?.booking?.success === true) {
             await recoveryIdempotency.complete(recoveryClaimKey,{
