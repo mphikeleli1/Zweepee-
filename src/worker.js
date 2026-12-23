@@ -56,6 +56,7 @@ import { logInterpretation, readInterpretations, formatInterpretations, isAiDebu
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createCoreV2Runtime } from './core/runtime.js';
+import { createOwnershipGuardedD1 } from './core/transport/ownershipGuardedDatabase.js';
 import { createFoodCoreRuntime, fulfillVerifiedFoodOrder } from './core/commerce/legacyFoodOrderFulfilment.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/payfastUniversalMerchantPaymentAdapter.js';
@@ -4746,9 +4747,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }
         const paymentClaimKey = `paystack_${eventId}`;
         const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
+        const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertPaymentClaimOwnership);
+        const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
         const coreFoodRuntime = createFoodCoreRuntime(env, { assertWriteOwnership: assertPaymentClaimOwnership });
         const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
-          env, restaurantOrders, order: foodOrder,
+          env, restaurantOrders:guardedRestaurantOrders, order: foodOrder,
           paymentData: {
             reference: txId, transactionId: providerTransactionId,
             amountCents, currency: payload.data.currency,
@@ -4758,7 +4761,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
           getSettlementEvidence: getFoodPaymentSettlementEvidence,
           fulfillOrder: (order, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime: coreFoodRuntime }),
+            fulfillVerifiedFoodOrder({ env, restaurantOrders:guardedRestaurantOrders, order, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
         if (!settlement.ok) {
@@ -5204,9 +5207,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }), {status:202,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
         }
         const assertRecoveryClaimOwnership = () => recoveryIdempotency.assertOwned(recoveryClaimKey);
+        const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertRecoveryClaimOwnership);
+        const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
         const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertRecoveryClaimOwnership});
         const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
-          env, restaurantOrders: new RestaurantMenuService(env.DB), order,
+          env, restaurantOrders:guardedRestaurantOrders, order,
           paymentData: {
             reference: order.payment_reference, transactionId,
             amountCents: Number(order.customer_total_cents), currency: verification.currency,
@@ -5216,7 +5221,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
           getSettlementEvidence: getFoodPaymentSettlementEvidence,
           fulfillOrder: (verifiedOrder, paymentReference) =>
-            fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference, runtime: coreFoodRuntime }),
+            fulfillVerifiedFoodOrder({ env, restaurantOrders:guardedRestaurantOrders, order: verifiedOrder, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
         if (settlement.ok && !settlement.retryRequired) {
@@ -6143,9 +6148,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         if (recoveryClaim.isDuplicate) continue;
         const assertRecoveryClaimOwnership = () => recoveryIdempotency.assertOwned(recoveryClaimKey);
         try {
+          const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertRecoveryClaimOwnership);
+          const guardedRestaurantOrders = new RestaurantMenuService(guardedFoodDb);
           const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertRecoveryClaimOwnership});
           const result = await fulfillVerifiedFoodOrder({
-            env,restaurantOrders:menuService,order,paymentReference:order.payment_reference,runtime:coreFoodRuntime
+            env,restaurantOrders:guardedRestaurantOrders,order,paymentReference:order.payment_reference,runtime:coreFoodRuntime
           });
           if (result?.booking?.success === true) {
             await recoveryIdempotency.complete(recoveryClaimKey,{
