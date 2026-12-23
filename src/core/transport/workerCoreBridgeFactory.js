@@ -1137,6 +1137,42 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           });
         }
       }
+      const tenderSourceFailure = result?.ok !== true &&
+        result?.code === 'TASK_ADAPTER_START_PENDING' &&
+        typeof result?.reason === 'string' &&
+        /^TENDER_(?:SOURCE|REFERENCE_SOURCE)_/.test(result.reason);
+      const tenderSourceFailureText = tenderSourceFailure
+        ? renderTenderCoreResponse({ outcome: result.reason }) : null;
+      if (tenderSourceFailureText && !previewOnly) {
+        if (typeof result.taskId !== 'string' || !result.taskId || !responseDispatcher ||
+            !runtime.responseOutbox || typeof input.eventId !== 'string' || !input.eventId) {
+          return result;
+        }
+        try {
+          await assertWriteOwnership();
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId: identity.actorId, provider: input.provider, inboundEventId: input.eventId,
+            taskId: result.taskId,
+            executionId: 'public-tender-source-unavailable:' + result.taskId + ':' + result.reason,
+            recipient: identity.address.replace(/@c\\.us$/, ''), responseText: tenderSourceFailureText
+          }, typeof input.now === 'function' ? input.now() : Date.now());
+          if (!queued?.ok) return result;
+          const delivery = await responseDispatcher.deliverPending(identity.actorId, {
+            now: typeof input.now === 'function' ? input.now() : Date.now()
+          });
+          return {
+            ok: true, outcome: 'TENDER_SOURCE_FAILURE_NOTICE_QUEUED',
+            originalFailure: result.reason, taskId: result.taskId,
+            tenderResponseDelivery: {
+              ok: delivery?.ok === true,
+              status: delivery?.ok === true ? 'SENT_OR_QUEUED' : 'QUEUED_PENDING',
+              result: delivery
+            }
+          };
+        } catch (_) {
+          return result;
+        }
+      }
       const tenderResult = typeof result?.startedTask?.outcome === 'string' && result.startedTask.outcome.startsWith('TENDER_')
         ? result.startedTask
         : typeof result?.outcome === 'string' && result.outcome.startsWith('TENDER_') ? result : null;
