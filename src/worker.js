@@ -4714,7 +4714,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
           },
           source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
-          getSettlementEvidence: getFoodPaymentSettlementEvidence
         });
         if (!settlement.ok) {
           const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
@@ -5175,7 +5174,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             paidAt: verification.paidAt ? Date.parse(verification.paidAt) : Date.now()
           },
           source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
-          getSettlementEvidence: getFoodPaymentSettlementEvidence
         });
         if (settlement.ok && !settlement.retryRequired) {
           await recoveryIdempotency.complete(recoveryClaimKey,{
