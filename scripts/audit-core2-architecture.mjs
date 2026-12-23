@@ -62,6 +62,7 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreWhatsAppBridge = get('src/core/transport/whatsappCoreBridge.js');
   const coreRuntime = get('src/core/runtime.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
+  const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
   const typedInboundCoordinator = get('src/core/transport/typedInboundCoordinator.js');
   const workerInboundBinding = get('src/core/orchestration/workerInboundEventBinding.js');
   const wranglerConfig = JSON.parse(await readFile(path.join(ROOT, 'wrangler.json'), 'utf8'));
@@ -199,6 +200,29 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreEmploymentAdapter.includes('delivery.cvSha256 !== cvSha256') &&
       worker.includes('CANDIDATE_CV_CONTENT_VERSION_CONFLICT') &&
       worker.includes('state.cvSha256 !== cvSha256'),
+    candidateCvApprovalUsesSharedCoreApproval:
+      coreEmploymentAdapter.includes("import { createApproval } from '../policy/approvalManager.js'") &&
+      coreEmploymentAdapter.includes('approvalStore, deliverApplicationPack') &&
+      coreRuntime.includes('createCandidateCvReviewButtonAdapter') &&
+      coreRuntime.includes('approvalStore, taskStore, assertWriteOwnership'),
+    candidateCvApprovalIsExactVersionAndActorBound:
+      candidateCvReviewAdapter.includes("approval.actionId !== 'candidate.cv.approve'") &&
+      candidateCvReviewAdapter.includes('task.preparedActionRef.cvSha256 !== approval.payloadHash') &&
+      candidateCvReviewAdapter.includes('task.preparedActionRef.cvObjectKey !== approval.targetRef') &&
+      candidateCvReviewAdapter.includes('consumeApproval(approvalStore') &&
+      candidateCvReviewAdapter.includes("approvalStatus:'APPROVED'") &&
+      candidateCvReviewAdapter.includes('candidateApprovedCvSha256:approval.payloadHash'),
+    candidateCvReviewButtonDeliveryIsFencedAndNoBlindRetry:
+      worker.includes('const deliverCoreCandidateCvReviewButton = async') &&
+      worker.includes('reviewButtonStatus = \'SENDING\'') &&
+      worker.includes('reviewButtonStatus = \'UNCERTAIN\'') &&
+      worker.includes('reviewButtonStatus = \'SENT\'') &&
+      worker.includes('await assertReviewDeliveryOwnership()') &&
+      worker.includes('deliverCandidateCvReviewButton,'),
+    candidateCvApprovalConfirmationUsesCoreOutbox:
+      coreBridgeFactory.includes('candidate-cv-approved:') &&
+      coreBridgeFactory.includes('CANDIDATE_CV_APPROVAL_RECOVERED') &&
+      coreBridgeFactory.includes('responseDispatcher.deliverPending(identity.actorId'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     pendingEmploymentReviewStateRequiresDomainReview:
