@@ -92,3 +92,22 @@ test('does not discard a notice when the official OCDS schema does not state its
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].matchEvidence.operatingLocation, 'NOT_STATED_BY_SOURCE');
 });
+
+test('ranks notices matching more of the requested scope terms ahead of weaker matches', async () => {
+  const strong = release();
+  strong.ocid = 'ocds-9t57fa-strong';
+  strong.tender.id = 'TND-STRONG';
+  const weak = release({ title: 'Protective equipment', description: 'Protective equipment supply' });
+  weak.ocid = 'ocds-9t57fa-weak';
+  weak.tender.id = 'TND-WEAK';
+  const client = createEtendersOcdsClient({
+    now: () => NOW,
+    fetchImpl: async () => ({ ok: true, json: async () => ({
+      releases: [weak, strong], links: { next: null }
+    }) })
+  });
+  const result = await client.search({ workScope: 'protective clothing' });
+  assert.equal(result.ok, true);
+  assert.equal(result.results[0].tenderReference, 'TND-STRONG');
+  assert.equal(result.results[0].matchEvidence.termMatches.length, 2);
+});
