@@ -1,34 +1,38 @@
 /**
  * Conservative supplier readiness and bid-pack checklist assessment.
- * This is preparation metadata only: user declarations are never verification,
- * and source-listed documents are never silently promoted to mandatory criteria.
+ * Supplier states are structured user declarations, never verification.
+ * Source-listed documents are not silently promoted to mandatory criteria.
  */
-const clean = (value, max = 300) =>
-  typeof value === 'string' ? value.trim().slice(0, max) : '';
+const STATES = new Set(['YES', 'NO', 'NOT_SURE']);
+const KEYS = Object.freeze([
+  ['csd_registration', 'supplier_csd_status'],
+  ['tax_compliance', 'supplier_tax_status'],
+  ['bbbee_evidence', 'supplier_bbbee_status'],
+  ['industry_certifications', 'supplier_industry_certification_status']
+]);
 
-export function assessTenderSupplierReadiness({ declaration = '', sourceDocuments = [] } = {}) {
-  const declared = clean(declaration, 1800);
+export function assessTenderSupplierReadiness({ declarations = {}, sourceDocuments = [] } = {}) {
+  const checks = KEYS.map(([key, inputKey]) => {
+    const value = STATES.has(declarations?.[inputKey]) ? declarations[inputKey] : null;
+    return {
+      key,
+      status: value ? 'USER_DECLARED_' + value : 'NOT_DECLARED',
+      provenance: value ? 'USER_DECLARED_UNVERIFIED' : 'NO_USER_DECLARATION',
+      verified: false
+    };
+  });
   const documents = Array.isArray(sourceDocuments) ? sourceDocuments.slice(0, 20) : [];
   const sourceDocumentChecklist = documents.map((item, index) => ({
     itemId: 'source-document-' + (index + 1),
-    title: clean(item?.title, 180) || 'Untitled source document',
-    url: clean(item?.url, 500) || null,
+    title: typeof item?.title === 'string' ? item.title.trim().slice(0, 180) || 'Untitled source document' : 'Untitled source document',
+    url: typeof item?.url === 'string' ? item.url.trim().slice(0, 500) || null : null,
     status: 'SOURCE_LISTED_REVIEW_REQUIRED',
     mandatory: 'NOT_ASSESSED'
   }));
+  const declaredCount = checks.filter((item) => item.status !== 'NOT_DECLARED').length;
   return Object.freeze({
-    state: declared ? 'USER_DECLARATION_CAPTURED_UNVERIFIED' : 'SUPPLIER_DECLARATION_REQUIRED',
-    declaration: declared ? {
-      value: declared,
-      provenance: 'USER_DECLARED_UNVERIFIED',
-      verified: false
-    } : null,
-    checks: Object.freeze([
-      { key: 'csd_registration', status: 'NOT_VERIFIED' },
-      { key: 'tax_compliance', status: 'NOT_VERIFIED' },
-      { key: 'bbbee_evidence', status: 'NOT_VERIFIED' },
-      { key: 'industry_certifications', status: 'NOT_VERIFIED' }
-    ]),
+    state: declaredCount === KEYS.length ? 'SUPPLIER_DECLARATIONS_CAPTURED_UNVERIFIED' : 'SUPPLIER_DECLARATIONS_INCOMPLETE',
+    checks: Object.freeze(checks),
     sourceDocumentChecklist: Object.freeze(sourceDocumentChecklist),
     tenderRequirements: 'FULL_NOTICE_AND_AMENDMENTS_REVIEW_REQUIRED',
     eligibility: 'NOT_ASSESSED',
