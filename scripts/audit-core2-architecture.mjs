@@ -176,6 +176,11 @@ const personalAgent = get('src/agents/personalAgent.js');
       worker.includes('const noPendingEmployerQuestions =') &&
       worker.includes('const noPendingCvDocuments =') &&
       worker.includes('activateCoreForCleanEmploymentState'),
+    coreApplicationPackHasPrivateWhatsAppDelivery:
+      worker.includes('const deliverCoreApplicationPack = async') &&
+      worker.includes('deliverApplicationPack:deliverCoreApplicationPack') &&
+      worker.includes('/employment/application-pack-download/') &&
+      worker.includes('core-application-pack-download:'),
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
