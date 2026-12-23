@@ -120,3 +120,21 @@ test('WorkLife adapter rejects unsupported intents even inside its capability', 
   const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask() });
   assert.deepEqual(result, { ok: false, code: 'INVALID_WORKLIFE_TASK' });
 });
+
+import { interruptJourney } from '../src/core/journeys/journeyManager.js';
+
+test('WorkLife safely resumes its own parked journey when no other journey is active', async () => {
+  const stores = makeStores(plannedTask());
+  const adapter = createWorkLifeTaskAdapter(stores);
+  const started = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 100 });
+  const parked = await interruptJourney(stores.journeyStore, {
+    actorId: 'actor:one', journeyId: started.journey.journeyId,
+    interruptingTaskId: 'temporary-interrupting-task'
+  }, 200);
+  assert.equal(parked.ok, true);
+  const resumed = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 300 });
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.outcome, 'WORKLIFE_INTAKE_RESUMED');
+  assert.equal(resumed.journey.status, 'ACTIVE');
+  assert.equal(resumed.journey.journeyId, started.journey.journeyId);
+});
