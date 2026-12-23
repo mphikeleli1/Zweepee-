@@ -735,8 +735,12 @@ export function createWorkerCoreBridge({
           return {ok:true,outcome:'MERCHANT_REFUND_DETAILS_REQUIRED',
             missing,delivery:delivery?.ok?'SENT_OR_QUEUED':'QUEUED_PENDING'};
         }
+        const eventDigest = await crypto.subtle.digest('SHA-256',
+          new TextEncoder().encode(String(input.provider) + ':' + input.eventId));
+        const idempotencyKey = 'MRAI_EVT_' +
+          Array.from(new Uint8Array(eventDigest), byte => byte.toString(16).padStart(2, '0')).join('');
         const requested = await requestUniversalMerchantRefund({
-          orderId,idempotencyKey:input.eventId,amountCents,reason:reason.trim(),
+          orderId,idempotencyKey,amountCents,reason:reason.trim(),
           provider:input.provider,eventId:input.eventId,
           workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,now
         });
