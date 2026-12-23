@@ -1,0 +1,58 @@
+# mrAI Clean Architecture
+
+## Authority
+
+The Core is the only authority for:
+1. actor identity and task ownership;
+2. durable task and journey state;
+3. consent evidence and exact action approvals;
+4. policy validation and execution eligibility;
+5. idempotency, retries, uncertain-outcome recovery and receipts;
+6. audit history and user-visible status.
+
+Transport, interpretation models and provider adapters are untrusted ports. None may mutate task state or perform consequential actions independently.
+
+## Ingress contract
+
+- Free-form text and voice transcripts enter the same interpretation port.
+- Images, documents and location enter typed modality ports, then the same Core task lifecycle.
+- Authenticated buttons, lists, payment and provider callbacks may enter typed protocol ports.
+- A typed event is not permission. Core must verify signature/authentication, actor, task, expected state, expiry and replay/idempotency before acting.
+- There is no legacy fallback.
+
+## Interpretation contract
+
+The interpreter returns a proposal only: intent, entities, missing information, confidence and a reference to the exact actor-owned task context supplied to it. It cannot call tools, write records, send messages or approve actions.
+
+Core rejects malformed, ungrounded, stale or mismatched proposals and asks a safe clarification.
+
+## Consequential action contract
+
+Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient.
+
+Execution is idempotent and records an immutable attempt before calling a provider. Timeouts and ambiguous provider responses enter reconciliation; they are never reported as success without a verified receipt.
+
+## Data and migration
+
+The rebuild starts with a new schema and new identifiers. Existing production databases remain read-only reference sources until a separately reviewed, typed migration plan proves ownership, completeness, conflict handling and rollback. Never copy opaque session blobs as authoritative state.
+
+## Service model
+
+Services are capabilities and configuration over shared Core primitives. Merchant, employer, government, travel and professional integrations are provider adapters implementing one contract. Readiness is explicit: PREPARATION_ONLY, NOT_CONFIGURED, CONFIGURED, VERIFIED, UNAVAILABLE or RETIRED.
+
+## Security
+
+No secrets in source control. No raw document bytes or public media URLs in task records. Sensitive artifacts live in an encrypted Vault. Consent and retention are purpose-bound. Account erasure covers Core records, indexes and Vault objects subject to lawful retention.
+
+## Delivery sequence
+
+1. Core contracts and invariant tests.
+2. Durable D1 repositories, transactional claims and audit.
+3. One authenticated WhatsApp ingress and one interpretation gateway.
+4. Exact consent/approval and execution/reconciliation.
+5. Shared modality and provider adapter contracts.
+6. One end-to-end capability proof.
+7. Typed, reversible data migration and staged cutover.
+8. Retire old execution paths only after parity and rollback evidence.
+
+No production deploy, migration, cutover or deletion is authorised by this branch creation.

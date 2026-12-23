@@ -1,17 +1,11 @@
 {
-  "name": "myai",
-  "version": "25.0.0",
-  "description": "myAI™ Master Autonomous Economic Agent Network",
+  "name": "mrai-clean-rebuild",
+  "version": "0.1.0",
+  "private": true,
   "type": "module",
-  "main": "src/worker.js",
   "scripts": {
-    "start": "node src/worker.js",
-    "test": "node --test tests/*.test.js",
-    "validate:migrations": "bash scripts/validate-migrations.sh"
+    "test": "node --test",
+    "check": "node --check src/core/index.js"
   },
-  "dependencies": {},
-  "devDependencies": {},
-  "engines": {
-    "node": ">=18"
-  }
+  "engines": { "node": ">=20" }
 }
