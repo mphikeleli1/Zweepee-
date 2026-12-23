@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectLegacyEmploymentOnboardingState } from '../src/core/compatibility/legacyEmploymentOnboarding.js';
+import { legacyWhatsAppJourneyIdentity } from '../src/core/compatibility/legacyWhatsAppJourneyIdentity.js';
+import { getActiveEmploymentQuestion } from '../src/employment/jobOnboarding.js';
 
 function snapshot(state) {
   return {
@@ -29,6 +31,10 @@ test('prepares a Core employment journey from the exact active legacy KV intervi
   assert.deepEqual(result.journeyInput.data.onboardingState, state);
   assert.equal(result.journeyInput.data.legacySource.sourceHash, result.sourceHash);
   assert.equal(result.journeyInput.data.legacySource.verifiedPhone,'27821234567');
+  const contextIdentity = legacyWhatsAppJourneyIdentity({type:'employment',step:'AWAITING_INTENT',question:getActiveEmploymentQuestion({step:'AWAITING_INTENT',data:{}})});
+  assert.equal(result.journeyInput.journeyId,contextIdentity.journeyId);
+  assert.equal(result.journeyInput.currentQuestion.questionId,contextIdentity.questionId);
+  assert.equal(result.journeyInput.version,contextIdentity.stateVersion);
   assert.equal(result.writesPerformed, false);
   assert.equal(result.migrationReady, false);
 });
