@@ -16,7 +16,7 @@ const snapshotJsonFor = (vacancyId, vacancyOverrides = {}) => {
 };
 const snapshotHashFor = (vacancyId, vacancyOverrides = {}) => createHash('sha256').update(snapshotJsonFor(vacancyId, vacancyOverrides)).digest('hex');
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
-import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { EmploymentCandidateJourneyCoordinator } from '../src/core/adapters/employmentCandidateJourneyCoordinator.js';
 import { LeverApplicationAdapter, buildApplicationPayload } from '../src/employment/leverApplicationAdapter.js';
 
 test('approved cover letter is mapped into matching Lever text fields', () => {
@@ -62,7 +62,7 @@ test('revoking job-application permission disables mandate and cancels queued wo
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.revokeCandidateMandate('27820000015');
   assert.equal(result.success, true);
   assert.equal(result.status, 'MANDATE_REVOKED');
@@ -90,7 +90,7 @@ test('CV review metadata is durably patched without replacing the candidate prof
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.updateCandidateProfile('27820000016', {
     cvObjectKey: 'candidate-cv/draft-1', cvFileName: 'mrAI-CV.pdf',
     cvGeneratedAt: 123, cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
@@ -119,7 +119,7 @@ test('application-specific approved CV metadata is merged without erasing prior 
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.updateCandidateProfile('27820000016', {
     applicationCvDocuments: {
       'MR-NEW-222': { objectKey: 'new.pdf', approved: true }
@@ -191,7 +191,7 @@ test('application approval is bound to the candidate and rejects stale vacancies
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.approveApplication('27820000002', 'MR-TEST-12345');
   assert.equal(result.success, false);
   assert.equal(result.status, 'VACANCY_STALE');
@@ -215,7 +215,7 @@ test('employer replies are not routed when multiple applications share the emplo
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.captureEmployerReply('27840001111', 'Please call me about the role.');
   assert.equal(result.success, false);
   assert.equal(result.status, 'AMBIGUOUS_EMPLOYER_THREAD');
@@ -241,7 +241,7 @@ test('candidate-reported external application is tracked without claiming provid
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.recordCandidateReportedApplication('27820000003', 'MR-TEST-67890');
   assert.equal(result.success, true);
   assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
@@ -286,7 +286,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.approveApplication('+27820000011', 'MR-RACE', { ...approvedSnapshotFor('vac_race', 'candidate_race'), applicationRef: 'MR-RACE' });
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
@@ -320,7 +320,7 @@ test('application approval rejects a CV snapshot without an exact file hash', as
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const snapshot = {...approvedSnapshotFor('vac_hash','candidate_hash'),applicationRef:'MR-HASH'};
   delete snapshot.cvSha256;
   const result = await engine.approveApplication('27820000004','MR-HASH',snapshot);
@@ -344,7 +344,7 @@ test('application approval rejects a CV object whose hash differs from the revie
       };}};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const snapshot = {...approvedSnapshotFor('vac_hash_mismatch','candidate_hash_mismatch'),applicationRef:'MR-HASH-MISMATCH'};
   snapshot.candidateProfile.applicationCvDocuments['MR-HASH-MISMATCH'] = {
     objectKey:'approved/cv.pdf',approved:true,sha256:'b'.repeat(64)
@@ -371,7 +371,7 @@ test('application approval rejects a candidate profile revision changed after pa
       };}};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const snapshot = {...approvedSnapshotFor('vac_profile_revision','candidate_profile_revision'),applicationRef:'MR-PROFILE-REVISION'};
   snapshot.profileRevisionRequired = true;
   snapshot.candidateProfile.profileUpdatedAt = 21;
@@ -411,7 +411,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345', { ...approvedSnapshotFor('vac_once', 'candidate_27820000004'), applicationRef: 'MR-ONCE-12345' });
   const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345', { ...approvedSnapshotFor('vac_once', 'candidate_27820000004'), applicationRef: 'MR-ONCE-12345' });
   assert.equal(first.status, 'APPROVED');
@@ -466,7 +466,7 @@ test('employer application answers are stored in the correct candidate profile f
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.saveCandidateApplicationAnswer('27820000005', {
     kind: 'custom', fieldId: 'work-authorisation'
   }, 'Yes');
@@ -489,7 +489,7 @@ test('vacancy matching recognises common South African job-title equivalents and
       return { bind() { return { all: async () => ({ results: rows }) }; } };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.findMatchingVacancies({
     targetRole: 'Shop Assistant',
     locationAndTransport: 'Soweto; taxi',
@@ -510,7 +510,7 @@ test('matching cannot reopen a cancelled, revoked or invalidated candidate appli
       return { bind(...args) { statements.push({ sql, args }); return { all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 0 } }) }; } };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   // Exercise the actual queue SQL via a candidate with an active mandate and
   // one matching vacancy; the conflict must be a no-op for every old attempt.
   engine.findMatchingVacancies = async () => ({ vacancies: [{ vacancy_id: 'vac_reused' }] });
@@ -546,7 +546,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
       } };
     }
   };
-  const firstEngine = new EmploymentJourneyEngine(db);
+  const firstEngine = new EmploymentCandidateJourneyCoordinator(db);
   const pending = {
     applicationId: 'app_resume_1', applicationRef: 'MR-RESUME-1',
     title: 'Administrator', companyName: 'Example Ltd', applicationUrl: 'https://jobs.lever.co/example',
@@ -555,7 +555,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
   };
   assert.equal((await firstEngine.savePendingLeverQuestions('27820000009', pending)).success, true);
 
-  const newSessionEngine = new EmploymentJourneyEngine(db);
+  const newSessionEngine = new EmploymentCandidateJourneyCoordinator(db);
   const restored = await newSessionEngine.getPendingLeverQuestions('27820000009');
   assert.equal(restored.success, true);
   assert.equal(restored.pending.applicationId, 'app_resume_1');
@@ -616,7 +616,7 @@ test('candidate answers resume only their approved application after every requi
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const first = await engine.saveCandidateApplicationAnswer('27820000012', {
     applicationId: 'app_answer_resume', kind: 'custom', fieldId: 'q1',
     fieldName: 'work_history', label: 'Work history'
@@ -660,7 +660,7 @@ test('candidate cannot add employer-form answers after revoking application perm
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.saveCandidateApplicationAnswer('27820000021', {
     applicationId: 'app_revoked', kind: 'custom', fieldId: 'q1'
   }, 'Answer');
@@ -693,7 +693,7 @@ test('Lever answers persist by field ID, field name and exact question label acr
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const saved = await engine.saveCandidateApplicationAnswer('27820000007', {
     kind: 'custom',
     fieldId: 'field-one',
@@ -703,7 +703,7 @@ test('Lever answers persist by field ID, field name and exact question label acr
   assert.equal(saved.success, true);
 
   // A fresh engine instance simulates a new WhatsApp session/process.
-  const reloaded = new EmploymentJourneyEngine(db);
+  const reloaded = new EmploymentCandidateJourneyCoordinator(db);
   const loaded = await reloaded.getCandidateApplicationAnswers('27820000007');
   assert.equal(loaded.answers['field-one'], 'Yes');
   assert.equal(loaded.answers.work_authorisation, 'Yes');
@@ -738,7 +738,7 @@ test('candidate profile refresh does not erase durable Lever answers', async () 
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.upsertCandidate({
     phone: '27820000008',
     name: 'Candidate',
@@ -784,7 +784,7 @@ test('universal destination journey state survives a fresh engine and explicit c
       };
     }
   };
-  const firstEngine = new EmploymentJourneyEngine(db);
+  const firstEngine = new EmploymentCandidateJourneyCoordinator(db);
   const journey = {
     destinationId: 'HOME_AFFAIRS',
     stepIndex: 2,
@@ -801,7 +801,7 @@ test('universal destination journey state survives a fresh engine and explicit c
     parkedJobOnboarding: false
   });
 
-  const freshEngine = new EmploymentJourneyEngine(db);
+  const freshEngine = new EmploymentCandidateJourneyCoordinator(db);
   const restored = await freshEngine.getUniversalJourneyState('27820000001');
   assert.equal(restored.status, 'RESTORED');
   assert.deepEqual(restored.state.heavyweightJourney, journey);
@@ -861,7 +861,7 @@ test('stale onboarding consent cannot restore a revoked application mandate, but
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const stale = await engine.upsertCandidate({
     phone: '27820000017', name: 'Candidate',
     profile: {
@@ -972,7 +972,7 @@ test('candidate cannot report an external application before approving that exac
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.recordCandidateReportedApplication('27820000012', 'MR-PENDING-123');
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_REPORTABLE');
@@ -999,7 +999,7 @@ test('candidate-reported external submission transition is atomic and requires A
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.recordCandidateReportedApplication('27820000013', 'MR-APPROVED-456');
   assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
   assert.ok(updateSql.includes("status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'"));
@@ -1033,7 +1033,7 @@ test('vacancy discovery excludes public Lever jobs whose source has not refreshe
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.findMatchingVacancies({
     targetRole: 'Administrator',
     locationAndTransport: 'Johannesburg'
@@ -1075,7 +1075,7 @@ test('a stale public Lever listing is rejected at application approval even with
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.approveApplication('27820000015', 'MR-STALE-LEVER');
   assert.equal(result.success, false);
   assert.equal(result.status, 'VACANCY_STALE');
@@ -1099,7 +1099,7 @@ test('candidate can report interview, rejection, offer or withdrawal only for a 
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.recordCandidateReportedOutcome('27820000017', 'MR-OUTCOME-1', 'INTERVIEW');
   assert.equal(result.success, true);
   assert.equal(result.outcome, 'INTERVIEW_INVITATION');
@@ -1123,7 +1123,7 @@ test('candidate cannot report an interview or offer before an application is sub
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.recordCandidateReportedOutcome('27820000018', 'MR-NOT-SUBMITTED', 'OFFER');
   assert.equal(result.success, false);
   assert.equal(result.status, 'APPLICATION_NOT_SUBMITTED');
@@ -1143,7 +1143,7 @@ test('stale public Greenhouse listings are hidden from pending application appro
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.getPendingApplications('27820000019');
   assert.equal(result.success, true);
   assert.ok(query.includes("v.source_name NOT LIKE 'Lever public job board — %'"));
@@ -1180,7 +1180,7 @@ test('a stale public Greenhouse listing is rejected at application approval', as
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.approveApplication('27820000020', 'MR-STALE-GREENHOUSE');
   assert.equal(result.success, false);
   assert.equal(result.status, 'VACANCY_STALE');
@@ -1216,7 +1216,7 @@ test('candidate disclosure history returns only recorded disclosure manifests fo
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.getApplicationDisclosure('27820000015');
   assert.equal(result.success, true);
   assert.equal(result.disclosures.length, 2);
@@ -1237,7 +1237,7 @@ test('application disclosure lookup stops when the WhatsApp number has no candid
       return { bind: () => ({ first: async () => null }) };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.getApplicationDisclosure('27829999999');
   assert.equal(result.success, false);
   assert.equal(result.status, 'CANDIDATE_NOT_FOUND');
@@ -1268,7 +1268,7 @@ test('candidate journey flags a submission stuck beyond fifteen minutes without 
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.getCandidateJourney('27820000015');
   assert.equal(result.success, true);
   assert.equal(result.applications[0].submissionDelayed, true);
@@ -1291,7 +1291,7 @@ test('declining an application cannot overwrite a concurrent candidate approval'
       };
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.declineApplication('27820000015', 'MR-RACE');
   assert.deepEqual(result, { success: false, status: 'APPLICATION_STATE_CHANGED' });
   const update = statements.find(entry => entry.sql.includes("SET status='DECLINED'"));
@@ -1319,7 +1319,7 @@ test('candidate can reapply to a declined vacancy with a new reference and no re
       }};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
   assert.equal(result.success, true);
   assert.equal(result.status, 'REAPPLICATION_CREATED');
@@ -1345,7 +1345,7 @@ test('reapplication refuses to create a duplicate while another attempt is activ
       };}};
     }
   };
-  const engine = new EmploymentJourneyEngine(db);
+  const engine = new EmploymentCandidateJourneyCoordinator(db);
   const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
   assert.deepEqual(result, {success:false,status:'APPLICATION_ALREADY_IN_PROGRESS'});
 });
