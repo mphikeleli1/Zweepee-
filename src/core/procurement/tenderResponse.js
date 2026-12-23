@@ -104,6 +104,15 @@ export function renderTenderCoreResponse(result) {
           item.status.replaceAll('_', ' ').toLowerCase()).join('\n') +
         '\nEligibility: not assessed. The full tender notice and amendments still need review.'
       : null,
+    prepared.intent === 'PUBLIC_TENDER_BID_PREPARATION' && prepared.bidPack
+      ? 'Bid-pack preparation checklist (not a completed bid):\\n' +
+        prepared.bidPack.tasks.map((item, index) => (index + 1) + '. ' + item.detail).join('\n') +
+        (prepared.bidPack.listedDocuments.length
+          ? '\nSource-listed documents for review: ' + prepared.bidPack.listedDocuments.length +
+            '. Their mandatory status has not been assessed.'
+          : '\nNo source-listed documents were returned in this record; obtain the full official notice.') +
+        '\nYour files have not been uploaded to the mrAI Vault through this tender journey.'
+      : null,
     Array.isArray(tender.documents) && tender.documents.length
       ? 'Documents listed by the source:\n' + tender.documents.slice(0, 5).map((item) =>
           '• ' + text(item.title, 140) + (item.url ? ' — ' + text(item.url, 350) : '')).join('\n')
