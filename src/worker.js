@@ -65,6 +65,7 @@ import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorL
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { dispatchCoreResponseOutbox } from './core/transport/scheduledResponseOutboxDispatcher.js';
+import { createD1GovernmentPortalSessionStore } from './core/transport/d1GovernmentPortalSessionStore.js';
 import { reconcileCoreCourierDeliveries } from './core/transport/scheduledCourierDeliveryReconciler.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
@@ -5925,6 +5926,23 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         work:async()=>dispatchCoreResponseOutbox({env,now:scheduledAt,limit:100})
       });
       tasks.push(coreResponseOutboxTask);
+
+      const governmentPortalSessionExpiryTask = await runScheduledTask({
+        db:env?.DB,runId,taskName:'core_government_portal_session_expiry',scheduledAt,
+        work:async()=>{
+          if (env?.APP_ENV === 'preview' || env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true' ||
+              !env?.CORE_DB?.prepare ||
+              typeof env?.GOV_PORTAL_SESSION_ENCRYPTION_KEY !== 'string' ||
+              env.GOV_PORTAL_SESSION_ENCRYPTION_KEY.length < 32) {
+            return {ok:true,skipped:'GOVERNMENT_PORTAL_SESSION_STORE_NOT_CONFIGURED'};
+          }
+          const store=createD1GovernmentPortalSessionStore({
+            db:env.CORE_DB,encryptionSecret:env.GOV_PORTAL_SESSION_ENCRYPTION_KEY
+          });
+          return store.expire(scheduledAt);
+        }
+      });
+      tasks.push(governmentPortalSessionExpiryTask);
 
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
