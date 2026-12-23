@@ -110,3 +110,5 @@ Remaining cutover gates:
 - `fulfillVerifiedFoodOrder` now refuses to run without an injected operation-leased Core runtime. This prevents any remaining caller from silently constructing an unguarded runtime.
 - Courier failures do not release their lease immediately. After the existing stale-lease window, a later attempt re-enters Core's provider-lookup-first recovery; it does not blindly submit another booking.
 - The scheduler's surrounding legacy notice and stale-notice bookkeeping remains Worker-owned and has not been migrated in this step. No legacy tables were deleted. Regression tests and end-to-end verification remain outstanding.
+
+- The remaining unmatched Paystack charge event is also recorded through the same Core compatibility store under the live webhook lease. It remains a payment-ingress reconciliation record, not a claimed food-order payment.
