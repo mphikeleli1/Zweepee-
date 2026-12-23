@@ -1857,7 +1857,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           const recipient = input?.envelope?.authenticatedRecipientPhone;
           const provider = input?.envelope?.provider;
           const inboundEventId = input?.envelope?.eventId;
-          if (refundRecord?.ok && typeof recipient === 'string' && /^\\d{7,15}$/.test(recipient) &&
+          if (refundRecord?.ok && typeof recipient === 'string' && /^\d{7,15}$/.test(recipient) &&
               typeof provider === 'string' && typeof inboundEventId === 'string') {
             const responseText = reviewed.outcome === 'MERCHANT_REFUND_REVIEW_RECORDED'
               ? 'Your refund review has been recorded. A separate authorised reviewer must approve it before mrAI submits anything to Paystack.'
