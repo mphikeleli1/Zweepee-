@@ -15,6 +15,8 @@ Apply this policy to every capability domain: government, payments, refunds, com
 
 A provider's marketing claim, public website, data lookup API or API gateway does not prove that it supports the required write/filing action. Verify the exact action, entity, document type, jurisdiction, customer eligibility and production access.
 
+The execution connector registry is the authoritative provider/domain capability lookup. Government destination aliases, official portal origins, direct-provider identifiers and supported filing actions are owned by `src/lib/saPublicServiceRegistry.js`; the partner adapter consumes that policy rather than maintaining a second destination/action allowlist. Domain-specific payment and courier adapters retain their own typed contracts and are selected once at the Core transport boundary; they must not create parallel provider registries.
+
 ## Hard controls
 
 - Never choose a partner merely because its integration is easier or already exists.
