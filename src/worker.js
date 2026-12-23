@@ -4554,7 +4554,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               });
               if (order?.ok && linked?.ok && linked.provider === 'GREEN_API' &&
                   typeof linked.address === 'string') {
-                const phone = linked.address.replace(/@c\\.us$/,'');
+                const phone = linked.address.replace(/@c\.us$/,'');
                 const status = reconciled.refund.status;
                 const statusText = status === 'PROCESSED'
                   ? 'Paystack reports that your refund has been processed. Your bank may take up to 10 business days to credit the account.'
@@ -4563,7 +4563,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     : status === 'NEEDS_ATTENTION'
                       ? 'Paystack needs additional information before it can continue your refund. No bank details have been collected by mrAI; support review is required.'
                       : 'Your refund is being processed by Paystack. It is not complete yet; mrAI will update you when the provider confirms the next status.';
-                if (/^\\d{7,15}$/.test(phone)) {
+                if (/^\d{7,15}$/.test(phone)) {
                   const queued = await refundRuntime.responseOutbox.enqueue({
                     actorId: reconciled.refund.actor_id, provider: 'GREEN_API',
                     inboundEventId: 'paystack-refund:' + coreRefundReference + ':' + status,
