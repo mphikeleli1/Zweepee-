@@ -1867,8 +1867,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               }),{headers:{'Content-Type':'application/json'}});
             }
           }
-          const vaultCvEngine = getEmploymentCoreRuntime().jobSeekerOnboarding;
-          const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
+          const vaultCvCoordinator = getEmploymentCoreRuntime().jobSeekerOnboarding;
+          const vaultCvState = await vaultCvCoordinator.getOnboardingState(sender);
           const awaitingExistingCv = greenMessage.media.kind !== 'image' && vaultCvState.step === 'AWAITING_CV_UPLOAD';
           if (!awaitingExistingCv) {
             const pinGuard = sessionEngine.vaultPinGuard;
@@ -1987,8 +1987,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = getEmploymentCoreRuntime().jobSeekerOnboarding;
-          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const jobCvCoordinator = getEmploymentCoreRuntime().jobSeekerOnboarding;
+          const jobCvState = await jobCvCoordinator.getOnboardingState(sender);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
           const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
           if (awaitingExistingCv) {
@@ -2000,7 +2000,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               extractedTextAvailable: !!stored.extractedText,
               replacement: awaitingCvReplacement
             };
-            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+            await jobCvCoordinator.saveOnboardingState(sender, jobCvState);
           }
           // The attachment is stored privately as an inbound payload, but it is
           // not a structured approval or provider callback. Route its meaning
@@ -2037,11 +2037,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        const savedEmploymentEngine = env?.USERS_KV
+        const savedEmploymentCoordinator = env?.USERS_KV
           ? getEmploymentCoreRuntime().jobSeekerOnboarding
           : null;
-        const savedEmploymentState = savedEmploymentEngine && sender && employmentOwnerState.owner === 'LEGACY'
-          ? await savedEmploymentEngine.getOnboardingState(sender)
+        const savedEmploymentState = savedEmploymentCoordinator && sender && employmentOwnerState.owner === 'LEGACY'
+          ? await savedEmploymentCoordinator.getOnboardingState(sender)
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
@@ -3021,7 +3021,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             `).bind(candidateRecord.candidate_id).first() : null;
             const noActiveOnboarding = onboardingRecordValid &&
               (!onboardingRecord || (onboardingRecord.step === 'COMPLETED' && onboardingRecord.isPaused !== true)) &&
-              savedWhatsAppSession?.jobOnboardingActive !== true &&
+              savedWhatsAppSession?.jobSeekerOnboardingActive !== true &&
               savedWhatsAppSession?.parkedJobOnboarding !== true;
             const noPendingApplicationPack = !activePackRef &&
               !pendingApplicationPackQuestionContext && !pendingApplicationRecord;
@@ -3101,7 +3101,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               const checkpoint = await handoverBridge.readLegacyJourneyCheckpoint();
               if (typeof rawOnboarding === 'string' && rawOnboarding &&
                   checkpoint?.ok === true && checkpoint.owner === 'LEGACY' &&
-                  checkpoint.state?.jobOnboardingActive === true) {
+                  checkpoint.state?.jobSeekerOnboardingActive === true) {
                 const onboardingDigest = await crypto.subtle.digest(
                   'SHA-256',new TextEncoder().encode(rawOnboarding)
                 );
@@ -3333,9 +3333,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           savedEmploymentState.step = 'WORK_HISTORY_INTERVIEW';
           savedEmploymentState.isPaused = false;
           delete savedEmploymentState.data.workHistoryInterviewPausedAt;
-          await savedEmploymentEngine.saveOnboardingState(sender, savedEmploymentState);
+          await savedEmploymentCoordinator.saveOnboardingState(sender, savedEmploymentState);
           savedWhatsAppSession.parkedJobOnboarding = false;
-          savedWhatsAppSession.jobOnboardingActive = true;
+          savedWhatsAppSession.jobSeekerOnboardingActive = true;
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
           await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
           return await inboundResponse(JSON.stringify({
@@ -3721,10 +3721,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
           };
-          const jobOnboarding = getEmploymentCoreRuntime().jobSeekerOnboarding;
+          const jobSeekerOnboarding = getEmploymentCoreRuntime().jobSeekerOnboarding;
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
-          const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          const onboardingState = await jobSeekerOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           // The previous live test may already have persisted the new-user CV
@@ -3735,7 +3735,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               !shouldAskForExistingCv({ hasDurableCandidate: hasDurableEmploymentCandidate, state: onboardingState })) {
             onboardingState.step = getReturningCandidateStep(onboardingState);
             onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
@@ -3768,10 +3768,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             onboardingState.data.workHistoryInterviewPausedAt ||= Date.now();
             onboardingState.step = 'COMPLETED';
             onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             const activeSession = await sessionEngine.getSession(sender);
-            if (activeSession.jobOnboardingActive || activeSession.parkedJobOnboarding) {
-              activeSession.jobOnboardingActive = false;
+            if (activeSession.jobSeekerOnboardingActive || activeSession.parkedJobOnboarding) {
+              activeSession.jobSeekerOnboardingActive = false;
               activeSession.parkedJobOnboarding = false;
               await sessionEngine.saveSession(sender, activeSession);
             }
@@ -3824,7 +3824,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             if (badField) {
               delete onboardingState.data[badField];
               onboardingState.step = contaminatedFieldSteps[badField];
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
           const cvJourneyAnswer = String(isEmploymentJourneyAnswer
@@ -3875,7 +3875,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               isEmploymentJourneyAnswer &&
               (isCvDocumentConfirmation || isNotCvDocument)) {
             if (isNotCvDocument) {
-              const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'OTHER');
+              const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, 'OTHER');
               employmentReply = stepResult.text;
             } else {
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -3895,7 +3895,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     receivedAt: document.receivedAt
                   };
                   onboardingState.step = 'AWAITING_CV_PROFILE_CONFIRMATION';
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                   const fields = draft.fields;
                   const preview = [
                     fields.email ? 'Email address found' : null,
@@ -3924,8 +3924,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   await sessionEngine.onboardingEngine.saveUserProfile(sender, {
                     jobProfile, pendingDocuments: remainingDocuments
                   });
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                  const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
+                  await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
+                  const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, 'CV');
                   employmentReply = 'I could not reliably extract structured details, so I have not guessed or added any. Your original CV is attached privately. ' + stepResult.text;
                 }
               }
@@ -3954,8 +3954,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 await sessionEngine.onboardingEngine.saveUserProfile(sender, {
                   jobProfile: onboardingState.data, pendingDocuments: remainingDocuments
                 });
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
+                const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, 'CV');
                 employmentReply = (isCvDetailsApproval
                   ? '✅ I have added the details you confirmed to your private job profile and attached the original CV. '
                   : 'The original CV is attached privately. I have not imported its extracted details. ') +
@@ -3981,7 +3981,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               if (result.action === 'EDIT') {
                 queue.awaitingEdit = true;
                 onboardingState.data.cvReviewQueue = queue;
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                 employmentReply = 'Please type the exact wording or correction you want included. I will not guess what you mean. You can say *SKIP* instead.';
               } else if (!result.resolved) {
                 employmentReply = 'I could not match that response to this CV question. ' + (queue.awaitingEdit
@@ -4016,7 +4016,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   onboardingState.data.cvReviewClarificationsComplete = true;
                   employmentReply = 'Thanks. I have saved your clarifications. Send *regenerate my CV* and I will prepare a fresh review draft. Your existing CV remains unchanged until you approve the new draft.';
                 }
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               }
             }
           } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
@@ -4024,7 +4024,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             onboardingState.isPaused = false;
             onboardingState.data.cvReplacementPending = true;
             delete onboardingState.data.pendingCvDocument;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             employmentReply = 'I will replace your saved CV only after you upload the new PDF and confirm it. Your current CV remains available, and its approval status will not change unless the replacement is confirmed. Please upload the improved CV as a PDF now.';
           } else if (replaceCvCommand) {
             employmentReply = 'I could not find a completed saved CV to replace. Nothing has been changed. Send *find jobs* to continue your job profile.';
@@ -4034,7 +4034,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             } else {
               onboardingState.step = 'ACADEMIC_RESEARCH_PROFILE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getJobSeekerCurrentQuestion('ACADEMIC_RESEARCH_PROFILE');
             }
 
@@ -4045,11 +4045,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             } else {
               onboardingState.step = 'EDUCATION_UPDATE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = EDUCATION_UPDATE_QUESTION;
             }
           } else if (onboardingState.step === 'EDUCATION_UPDATE' && isEmploymentJourneyAnswer) {
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+            const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
@@ -4077,7 +4077,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   index: 0, answers: {}, questions: getWorkHistoryQuestions(onboardingState)
                 };
               }
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
@@ -4091,7 +4091,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               jobSearchTask?.entities?.target_role || jobSearchTask?.entities?.role || ''
             ).trim();
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const saved = await employment.upsertCandidate({
               phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
@@ -4117,7 +4117,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
               isEmploymentJourneyAnswer) {
             const interviewAnswer = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
+            const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
@@ -4185,7 +4185,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   delete onboardingState.data.cvReplacementPending;
                   delete onboardingState.data.pendingCvDocument;
                   onboardingState.step = 'COMPLETED';
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                   onboardingState.data.cvDocumentId = registered.documentId;
                   employmentReply = '✅ Your improved CV has replaced the saved draft. Please review the PDF before using it. Its status is *NOT APPROVED* until you explicitly approve it. Nothing has been shared with an employer.';
                 }
@@ -4198,7 +4198,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             if (/\b(?:what|wat)\b.*\b(job title|profile)\b/i.test(savedEducation)) {
               delete onboardingState.data.highestEducation;
               if (onboardingState.step === 'LANGUAGES') onboardingState.step = 'EDUCATION';
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
             const savedTitle = onboardingState.data?.targetRole;
             employmentReply = savedTitle
@@ -4226,7 +4226,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 status: 'ACTIVE', items: clarificationItems, index: 0,
                 resolvedCodes: [], awaitingEdit: false, startedAt: Date.now()
               };
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
             } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
@@ -4250,7 +4250,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   db: env.DB, identityId, documentObjectKey: pendingKey, documentVersion: String(pendingAt)
                 }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
                 if (!registered.success) throw new Error('CV draft could not be registered for candidate approval');
-                await jobOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvDocumentId: registered.documentId, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
+                await jobSeekerOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvDocumentId: registered.documentId, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
                 await employment.updateCandidateProfile(sender, { pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' });
                 const pdfUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                 await transportAdapter.sendGreenApiFile(sender, pdfUrl, 'mrAI-CV.pdf', 'This is a NEW CV review draft made from your saved profile. Your previous CV has not been replaced. Check every detail, then reply *CV APPROVED* to make this the active CV, or *CV NOT APPROVED* to reject it. Nothing is shared with an employer.');
@@ -4338,7 +4338,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
           } else if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A new Core-authorised job request must refresh the saved role before
@@ -4349,7 +4349,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             ).trim();
             if (requestedRole) {
               onboardingState.data = { ...(onboardingState.data || {}), targetRole: requestedRole };
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
             employmentStage = 'read-basic-user-profile';
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -4379,14 +4379,14 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } else if (startJobSearch || (onboardingActive && isEmploymentJourneyAnswer) || resumeJobSearch) {
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
             if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
             if (startJobSearch && !hasSavedJobState) {
-              await jobOnboarding.saveOnboardingState(sender, {
+              await jobSeekerOnboarding.saveOnboardingState(sender, {
                 step: 'AWAITING_CV', seekerType: 'GENERAL',
                 data: { intent: incoming }
               });
@@ -4398,10 +4398,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               // existing answers. Ask about the user's CV before collecting more facts.
               onboardingState.step = 'AWAITING_CV';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobSeekerOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isEmploymentJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -4417,13 +4417,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 } else if (getCvMissingFields(stepResult.candidateProfile || {}).length) {
                   const missing = getCvMissingFields(stepResult.candidateProfile || {});
                   const first = missing[0];
-                  const repairState = await jobOnboarding.getOnboardingState(sender);
+                  const repairState = await jobSeekerOnboarding.getOnboardingState(sender);
                   repairState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
                   repairState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
                   repairState.isPaused = false;
                   if (first === 'targetRole') delete repairState.data.targetRole;
                   if (first === 'experienceAndSkills') delete repairState.data.experienceAndSkills;
-                  await jobOnboarding.saveOnboardingState(sender, repairState);
+                  await jobSeekerOnboarding.saveOnboardingState(sender, repairState);
                   employmentReply = first === 'targetRole'
                     ? 'Your job profile is saved, but I am holding the CV because the work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
                     : 'Your job profile is saved, but I am holding the CV because the work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
@@ -4473,7 +4473,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                       stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.cvApprovedAt = null;
                       stepResult.candidateProfile.cvDocumentId = registered.documentId;
-                      await jobOnboarding.saveOnboardingState(sender, {
+                      await jobSeekerOnboarding.saveOnboardingState(sender, {
                         ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
                       });
                       await employment.updateCandidateProfile(sender, {
@@ -4564,7 +4564,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 }
                 onboardingState.data.cvApproval = 'APPROVED';
                 onboardingState.data.cvApprovedAt = Date.now();
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   cvObjectKey: onboardingState.data.cvObjectKey || null,
                   cvFileName: onboardingState.data.cvFileName || null,
@@ -4596,7 +4596,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 onboardingState.data.pendingCvFileName = null;
                 onboardingState.data.pendingCvGeneratedAt = null;
                 onboardingState.data.pendingCvApproval = 'CHANGES_REQUESTED';
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   pendingCvObjectKey: null, pendingCvFileName: null,
                   pendingCvGeneratedAt: null, pendingCvApproval: 'CHANGES_REQUESTED'
@@ -4606,7 +4606,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               } else {
                 onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
                 onboardingState.data.cvApprovedAt = null;
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null
                 });
@@ -4623,7 +4623,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 onboardingState.data.applicationMandate = false;
                 onboardingState.data.consentAt = null;
                 onboardingState.data.consentRevokedAt = Date.now();
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
               }
               employmentReply = 'Your job-application permission has been revoked. Any applications still waiting in the queue have been cancelled. An application already being submitted to an employer may not be recallable; check *MY JOB APPLICATIONS* for its recorded status.';
             } else {
@@ -4637,8 +4637,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             } else {
               onboardingState.step = 'EMPLOYMENT_MANDATE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+              await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = (await jobSeekerOnboarding.handleJobSeekerMessage(sender, '')).text;
             }
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
