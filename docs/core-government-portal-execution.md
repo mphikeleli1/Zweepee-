@@ -28,6 +28,8 @@ This capability is separate from government API connectors. It does not require 
 - A user's general consent to mrAI is not approval for a specific filing. Obtain fresh approval for each submission.
 - Keep an auditable record of the authority, portal URL, action, payload hash, approval evidence, timestamps, result and receipt reference, while minimising retained personal data.
 
+Scheduled expiry decrypts an expired actor/task-bound session only long enough to request Browser Run closure, then erases its stored ciphertext and marks the record EXPIRED. A browser-close failure is counted but does not preserve expired bearer credentials; Browser Run's configured session lifetime remains the final expiry boundary. The cleanup reports expired, closed and close-failed counts for operational monitoring.
+
 ## Browser capability boundary in this repository
 
 The existing `CloudflareBrowserRunBridge` supports public read-only discovery and now has a separate `startGovernmentPortalHandoff()` path. That method permits only exact official hosts explicitly listed in source, creates a short-lived Live View session, and marks the result as applicant-controlled. It does not fill forms, upload documents, sign declarations or submit applications. The Live View URL is a bearer-sensitive link and must only be delivered through the authenticated actor's private Core outbox; it must never be sent to an AI model or another user.
