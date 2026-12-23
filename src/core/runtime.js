@@ -1583,19 +1583,33 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       };
       const payloadHash = await digest(payload);
       const previewHash = await digest({title:'Publish Marketplace listing',payload});
-      const approvalId = 'mplpub-' + listingId + '-' + listing.version;
-      const expiresAt = now + 15*60*1000;
-      const created = await createApproval(approvalStore,{
-        approvalId,actorId,taskId:listing.source_task_id,actionId,targetRef,
-        payloadHash,previewHash,stateVersion:listing.version,expiresAt
-      },now);
-      if (!created.ok && created.code !== 'APPROVAL_ALREADY_EXISTS') return created;
-      const approval = created.ok ? created.approval : await approvalStore.get(actorId,approvalId);
-      if (!approval || approval.status !== 'PENDING' || approval.actorId !== actorId ||
-          approval.taskId !== listing.source_task_id || approval.actionId !== actionId ||
-          approval.targetRef !== targetRef || approval.payloadHash !== payloadHash ||
-          approval.previewHash !== previewHash || approval.stateVersion !== listing.version ||
-          approval.expiresAt <= now) return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_CONFLICT'};
+      const previousApprovalId = listing.publication_approval_id || null;
+      let approval = previousApprovalId ? await approvalStore.get(actorId,previousApprovalId) : null;
+      const reusable = approval && ['PENDING','CONSUMED'].includes(approval.status) &&
+        approval.actorId === actorId && approval.taskId === listing.source_task_id &&
+        approval.actionId === actionId && approval.targetRef === targetRef &&
+        approval.payloadHash === payloadHash && approval.previewHash === previewHash &&
+        approval.stateVersion === listing.version &&
+        (approval.status === 'CONSUMED' || approval.expiresAt > now);
+      if (!reusable) {
+        const approvalId = 'mplpub-' + listingId + '-' + listing.version + '-' + crypto.randomUUID().replaceAll('-','');
+        const expiresAt = now + 15*60*1000;
+        const created = await createApproval(approvalStore,{
+          approvalId,actorId,taskId:listing.source_task_id,actionId,targetRef,
+          payloadHash,previewHash,stateVersion:listing.version,expiresAt
+        },now);
+        if (!created.ok) return created;
+        const bound = await marketplaceStore.bindPublicationApproval({
+          actorId,listingId,expectedVersion:listing.version,
+          previousApprovalId,approvalId,actionId
+        });
+        if (!bound?.ok) {
+          await revokeApproval(approvalStore,{actorId,approvalId},now);
+          return bound;
+        }
+        approval = created.approval;
+      }
+      if (!approval) return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_CONFLICT'};
       return {
         ok:true,approvalId,buttonId:'core:v1:marketplace-publish:'+approvalId,
         expiresAt:approval.expiresAt,
@@ -1614,7 +1628,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         catch (_) { return {ok:false,code:'WHATSAPP_SENDER_OWNERSHIP_LOST',retrySafe:true}; }
       }
       if (typeof actorId !== 'string' || !actorId || typeof approvalId !== 'string' ||
-          !/^mplpub-[A-Za-z0-9._:-]{3,140}-[1-9][0-9]*$/.test(approvalId)) {
+          !/^mplpub-[A-Za-z0-9._:-]{3,180}$/.test(approvalId)) {
         return {ok:false,code:'MARKETPLACE_PUBLICATION_APPROVAL_REFERENCE_INVALID'};
       }
       const approval = await approvalStore.get(actorId,approvalId);
