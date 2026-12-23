@@ -17,7 +17,6 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { createGreenApiMediaReferenceRegistry } from './whatsapp/greenApiMediaReferenceRegistry.js';
-import { createMetaMediaResolver } from './whatsapp/metaMediaResolver.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -1319,7 +1318,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             locationObj = metaMessage?.location || null;
             const metaMediaType = metaMessage?.type;
             const metaMedia = metaMediaType === 'document' ? metaMessage?.document : metaMediaType === 'image' ? metaMessage?.image : null;
-            if (metaMedia && typeof metaMedia.id === 'string') inboundMedia = { kind: metaMediaType, mediaId: metaMedia.id, mimeType: String(metaMedia.mime_type || '').toLowerCase(), fileName: String(metaMedia.filename || (metaMediaType === 'image' ? (metaMedia.mime_type === 'image/png' ? 'image.png' : 'image.jpg') : 'document')).slice(0,160) };
+            if (metaMedia && typeof metaMedia.id === 'string') inboundMedia = { kind: metaMediaType, mediaId: metaMedia.id, mimeType: String(metaMedia.mime_type || '').toLowerCase(), fileName: String(metaMedia.filename || ({ 'image/png':'image.png', 'image/jpeg':'image.jpg', 'application/pdf':'document.pdf', 'application/msword':'document.doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'document.docx' }[String(metaMedia.mime_type || '').toLowerCase()] || 'document')).slice(0,160) };
           }
           // Validate the same provider-ID contract used by durable deduplication.
           // Meta messages also require a sender identity before any session handling.
