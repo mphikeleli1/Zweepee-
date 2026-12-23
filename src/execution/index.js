@@ -267,6 +267,25 @@ export class ExecutionService {
     }, this.clock());
   }
 
+  async reconcileLegacyExecution({ executionId, resolution, reviewer, evidenceReference } = {}) {
+    executionId = requiredString(executionId, 'executionId');
+    reviewer = requiredString(reviewer, 'reviewer');
+    evidenceReference = requiredString(evidenceReference, 'evidenceReference');
+    if (!['COMPLETED', 'REJECTED'].includes(resolution) ||
+        executionId.length > 160 || reviewer.length > 120 || evidenceReference.length > 500 ||
+        /[\\r\\n<>]/.test(evidenceReference)) {
+      return { success: false, status: 'INVALID_RECONCILIATION_REQUEST' };
+    }
+    if (typeof this.store.reconcileLegacyExecution !== 'function') {
+      return { success: false, status: 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' };
+    }
+    const now = this.clock();
+    const staleCutoff = new Date(Date.parse(now) - 5 * 60 * 1000).toISOString();
+    return this.store.reconcileLegacyExecution({
+      executionId, resolution, reviewer, evidenceReference, now, staleCutoff
+    });
+  }
+
   async get({ executionId, userId }) {
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
