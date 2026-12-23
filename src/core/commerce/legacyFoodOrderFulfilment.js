@@ -7,14 +7,14 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * Payment evidence is settled before this is called. Import is idempotent,
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
-function createFoodCoreRuntime(env) {
+export function createFoodCoreRuntime(env) {
   return createCoreV2Runtime({
     env,
     merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
   });
 }
 
-export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
+export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime = null }) {
   if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true' ||
       !env?.DB?.prepare || !order || order.payment_status !== 'PAID' ||
       order.status !== 'PAID' || order.payment_split_state !== 'VERIFIED' ||
@@ -65,7 +65,7 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical)));
   const payloadHash = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   try {
-    const runtime = createFoodCoreRuntime(env);
+    const coreRuntime = runtime || createFoodCoreRuntime(env);
     const actorLinks = createD1WhatsAppActorLinkStore(env.DB);
     const linked = await actorLinks.resolveActorForVerifiedSender({
       provider:'GREEN_API',senderAddress:order.customer_phone,now:Date.now()
@@ -73,7 +73,7 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
     const actorId = linked?.ok ? linked.actorId :
       linked?.code === 'WHATSAPP_SENDER_NOT_LINKED' ? phone : null;
     if (!actorId) return { booking:{success:false,errorCode:'FOOD_CUSTOMER_CORE_IDENTITY_UNAVAILABLE'} };
-    const imported = await runtime.importLegacyPaidFoodOrder({
+    const imported = await coreRuntime.importLegacyPaidFoodOrder({
       legacyOrderId:String(order.order_id),actorId,payloadHash,
       restaurantId:String(order.restaurant_id),restaurantName:String(order.restaurant_name),
       basket,goodsSubtotalCents:canonical.goods,courierProviderId:String(order.courier_provider || '').toUpperCase(),
@@ -104,14 +104,14 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
     const booked = alreadyBooked || (courier.ok === true &&
       ['MERCHANT_COURIER_BOOKED','MERCHANT_COURIER_ALREADY_BOOKED'].includes(courier.outcome));
     const queueCoreNotice = async (targetActorId,targetPhone,responseText,kind) => {
-      if (!targetActorId || !targetPhone || !runtime.responseOutbox?.enqueue) return false;
+      if (!targetActorId || !targetPhone || !coreRuntime.responseOutbox?.enqueue) return false;
       const recipient = await actorLinks.resolveRecipient({actorId:targetActorId,now:Date.now()});
       if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
           recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') return false;
       const actualPhone = recipient.address.replace(/@c\.us$/,'');
       if (!/^\d{7,15}$/.test(actualPhone) ||
           actualPhone !== String(targetPhone).replace(/@c\.us$/,'')) return false;
-      const queued = await runtime.responseOutbox.enqueue({
+      const queued = await coreRuntime.responseOutbox.enqueue({
         actorId:targetActorId,provider:'GREEN_API',
         inboundEventId:'core-food-notice:'+String(order.order_id)+':'+kind,
         taskId:imported.order.task_id,
