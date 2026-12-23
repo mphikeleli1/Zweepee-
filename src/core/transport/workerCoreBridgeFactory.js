@@ -260,14 +260,21 @@ export function createWorkerCoreBridge({
   async function recoverEmploymentOwnerState(now = Date.now()) {
     const owner = await employmentOwnerAction('status');
     if (!owner.ok) return owner;
-    if (owner.owner !== 'TRANSFER_PENDING') return { ok:true, status:owner.owner, recovered:false };
+    if (!['TRANSFER_PENDING','CORE'].includes(owner.owner)) {
+      return { ok:true, status:owner.owner, recovered:false };
+    }
     if (typeof owner.reservationId !== 'string' || !owner.reservationId) {
-      return { ok:false, code:'EMPLOYMENT_OWNER_RESERVATION_MISSING', retrySafe:true };
+      return owner.owner === 'CORE'
+        ? { ok:true, status:'CORE', recovered:false }
+        : { ok:false, code:'EMPLOYMENT_OWNER_RESERVATION_MISSING', retrySafe:true };
     }
     let intent;
     try { intent = await legacyHandover.inspect(owner.reservationId); }
     catch (_) { return { ok:false, code:'EMPLOYMENT_HANDOVER_STORE_UNAVAILABLE', retrySafe:true }; }
     if (!intent) {
+      if (owner.owner === 'CORE') {
+        return { ok:false, code:'EMPLOYMENT_CORE_OWNER_WITHOUT_HANDOVER_RECEIPT', retrySafe:true };
+      }
       const aborted = await employmentOwnerAction('abort', {
         actorId:owner.actorId, sourceHash:owner.sourceHash, reservationId:owner.reservationId
       });
@@ -296,7 +303,15 @@ export function createWorkerCoreBridge({
     const intent = await legacyHandover.inspect(reservationId);
     if (!intent) return { ok:false, code:'EMPLOYMENT_HANDOVER_INTENT_NOT_FOUND' };
     if (intent.phone_number !== senderPhoneNumber) return { ok:false, code:'EMPLOYMENT_HANDOVER_SENDER_MISMATCH' };
-    if (intent.status === 'COMPLETED') return { ok:true, status:'COMPLETED', reservationId };
+    if (intent.status === 'COMPLETED') {
+      const owner = await employmentOwnerAction('commit', {
+        actorId:intent.actor_id, sourceHash:intent.source_hash, reservationId
+      });
+      return owner.ok
+        ? { ok:true, status:'COMPLETED', reservationId, actorId:intent.actor_id, replay:true }
+        : { ok:false, code:'EMPLOYMENT_HANDOVER_OWNER_RECONCILIATION_REQUIRED',
+            reservationId, detail:owner.code, retrySafe:true };
+    }
     const committed = await legacyHandover.commitCore(reservationId, now);
     if (!committed.ok) return { ok:false, code:'EMPLOYMENT_HANDOVER_CORE_COMMIT_PENDING',
       reservationId, detail:committed.code, retrySafe:true };
