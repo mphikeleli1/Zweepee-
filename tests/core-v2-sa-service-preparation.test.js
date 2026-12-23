@@ -130,3 +130,35 @@ test('does not resume a parked government journey while another journey is activ
   assert.equal(blocked.ok, false);
   assert.equal(blocked.code, 'SA_SERVICE_ANOTHER_JOURNEY_ACTIVE');
 });
+
+test('lists only the authenticated actor saved government applications', async () => {
+  const actorId = 'wa:27820000000';
+  const listingTask = {
+    taskId: 'task-gov-list', actorId, capabilityId: 'services.sa_administration',
+    intent: 'GOVERNMENT_APPLICATIONS_LIST', status: 'PLANNED', version: 1,
+    entities: [], pendingQuestion: null, confirmedInputs: []
+  };
+  const tasks = taskStore(listingTask);
+  tasks.listByActor = async (requestedActorId) => requestedActorId === actorId ? [
+    tasks.current(),
+    {
+      taskId: 'saved-sassa', actorId, capabilityId: 'services.sa_administration',
+      intent: 'SASSA', status: 'WAITING_FOR_USER_INPUT', version: 3,
+      entities: [], createdAt: 10, updatedAt: 20
+    },
+    {
+      taskId: 'other-users-tax', actorId: 'wa:27821111111',
+      capabilityId: 'services.sa_administration', intent: 'TAX_SARS',
+      status: 'PREPARED', version: 2, entities: [], createdAt: 5, updatedAt: 15
+    }
+  ] : [];
+  const journeys = journeyStore();
+  const adapter = createSaServicePreparationTaskAdapter({ taskStore: tasks, journeyStore: journeys });
+  const result = await adapter.start({ actorId, task: listingTask, now: 100 });
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, 'SA_GOVERNMENT_APPLICATIONS_LISTED');
+  assert.deepEqual(result.applications.map((item) => [item.number, item.destination, item.status]), [
+    [1, 'SASSA', 'IN_PROGRESS']
+  ]);
+  assert.equal(tasks.current().status, 'PREPARED');
+});
