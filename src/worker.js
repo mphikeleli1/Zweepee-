@@ -612,8 +612,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       if (!record || !/^employment\/application-packs\/[A-Za-z0-9._/-]{1,220}$/.test(record.objectKey || '') ||
           String(record.objectKey).split('/').some(segment => !segment || segment === '.' || segment === '..') ||
           !/^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(record.fileName || '') ||
-          record.contentType !== 'application/pdf' || !Number.isSafeInteger(record.expiresAt) ||
-          record.expiresAt <= Date.now()) {
+          record.contentType !== 'application/pdf' || !/^[a-f0-9]{64}$/.test(record.sha256 || '') ||
+          !Number.isSafeInteger(record.sizeBytes) || record.sizeBytes <= 0 ||
+          !Number.isSafeInteger(record.expiresAt) || record.expiresAt <= Date.now()) {
         return new Response('This application document link has expired.', {
           status:404,headers:{'Cache-Control':'no-store'}
         });
@@ -628,6 +629,14 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         const raw = atob(encoded);
         const bytes = new Uint8Array(raw.length);
         for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+        if (bytes.length !== record.sizeBytes) {
+          return new Response('Application document integrity check failed.', {status:409,headers:{'Cache-Control':'no-store'}});
+        }
+        const digest = await crypto.subtle.digest('SHA-256',bytes);
+        const actualSha256 = [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+        if (actualSha256 !== record.sha256) {
+          return new Response('Application document integrity check failed.', {status:409,headers:{'Cache-Control':'no-store'}});
+        }
         return new Response(bytes,{headers:{
           'Content-Type':'application/pdf',
           'Content-Disposition':'attachment; filename="' + record.fileName + '"',
@@ -2638,6 +2647,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             try { state = JSON.parse(priorRaw); } catch { return { success:false, status:'DELIVERY_STATE_CORRUPT' }; }
           }
           if (state?.status === 'DELIVERED' && typeof state.receiptId === 'string') {
+            const exactArtifacts = generatedArtifacts.every(artifact => {
+              const saved = state.artifacts?.[String(artifact?.objectKey || '')];
+              return saved?.status === 'SENT' && saved.sha256 === artifact.sha256;
+            });
+            if (!exactArtifacts) return {success:false,status:'APPLICATION_PACK_ARTIFACT_VERSION_CONFLICT'};
             return { success:true, receiptId:state.receiptId, replay:true };
           }
           if (!state) state = { schemaVersion:1, actorId, applicationRef, status:'DELIVERING', artifacts:{} };
@@ -2651,10 +2665,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             const fileName = String(artifact?.fileName || '');
             if (!objectKey.startsWith('employment/application-packs/') ||
                 !/^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(fileName) ||
-                artifact?.contentType !== 'application/pdf') {
+                artifact?.contentType !== 'application/pdf' ||
+                !/^[a-f0-9]{64}$/.test(artifact?.sha256 || '') ||
+                !Number.isSafeInteger(artifact?.sizeBytes) || artifact.sizeBytes <= 0) {
               return { success:false, status:'APPLICATION_ARTIFACT_INVALID' };
             }
             const prior = state.artifacts[objectKey];
+            if (prior && prior.sha256 !== artifact.sha256) {
+              return {success:false,status:'APPLICATION_PACK_ARTIFACT_VERSION_CONFLICT'};
+            }
             if (prior?.status === 'SENT' && typeof prior.messageId === 'string') {
               messageIds.push(prior.messageId);
               continue;
@@ -2668,16 +2687,27 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             if (typeof encoded !== 'string' || !encoded) {
               return { success:false, status:'APPLICATION_ARTIFACT_NOT_FOUND' };
             }
+            let fileBytes;
+            try {
+              const binary = atob(encoded);
+              fileBytes = new Uint8Array(binary.length);
+              for (let i=0;i<binary.length;i++) fileBytes[i]=binary.charCodeAt(i);
+            } catch (_) { return {success:false,status:'APPLICATION_ARTIFACT_INVALID_BASE64'}; }
+            if (fileBytes.length !== artifact.sizeBytes) return {success:false,status:'APPLICATION_ARTIFACT_SIZE_MISMATCH'};
+            const fileDigest = await crypto.subtle.digest('SHA-256',fileBytes);
+            const actualSha256 = [...new Uint8Array(fileDigest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+            if (actualSha256 !== artifact.sha256) return {success:false,status:'APPLICATION_ARTIFACT_HASH_MISMATCH'};
             const token = [...crypto.getRandomValues(new Uint8Array(32))]
               .map(byte=>byte.toString(16).padStart(2,'0')).join('');
             const downloadRecord = {
               actorId, objectKey, fileName, contentType:'application/pdf',
+              sha256:artifact.sha256,sizeBytes:artifact.sizeBytes,
               expiresAt:Date.now()+10*60*1000
             };
             await assertDeliveryOwnership();
             await env.USERS_KV.put('core-application-pack-download:'+token,
               JSON.stringify(downloadRecord),{expirationTtl:10*60});
-            state.artifacts[objectKey] = { status:'SENDING', token, fileName };
+            state.artifacts[objectKey] = { status:'SENDING', token, fileName, sha256:artifact.sha256 };
             await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
             try {
               await assertDeliveryOwnership();
@@ -2688,12 +2718,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               const receipt = await transportAdapter.sendGreenApiFile(sender,downloadUrl,fileName,caption);
               await assertDeliveryOwnership();
               if (receipt?.success !== true || typeof receipt.messageId !== 'string' || !receipt.messageId) {
-                state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
+                state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName, sha256:artifact.sha256 };
                 state.status = 'DELIVERY_UNCERTAIN';
                 await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
                 return { success:false, status:'DELIVERY_UNCERTAIN' };
               }
-              state.artifacts[objectKey] = { status:'SENT', token, fileName, messageId:receipt.messageId };
+              state.artifacts[objectKey] = { status:'SENT', token, fileName, sha256:artifact.sha256, messageId:receipt.messageId };
               await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
               messageIds.push(receipt.messageId);
             } catch (_) {
