@@ -11,11 +11,11 @@ function fixture() {
       return {
         async run() {
           if (sql.startsWith('INSERT INTO mrai_vault_items')) {
-            const [owner, itemId, objectKey, metadata, createdAt, updatedAt] = args;
+            const [owner, itemId, objectKey, metadata, createdAt, updatedAt, sourceEventKey] = args;
             const key = owner + ':' + itemId;
             if (rows.has(key)) throw new Error('duplicate');
             rows.set(key, { owner_key: owner, item_id: itemId, object_key: objectKey,
-              metadata_ciphertext: metadata, created_at: createdAt, updated_at: updatedAt });
+              metadata_ciphertext: metadata, created_at: createdAt, updated_at: updatedAt, source_event_key: sourceEventKey || null });
             return { meta: { changes: 1 } };
           }
           if (sql.startsWith('DELETE FROM mrai_vault_items')) {
@@ -24,6 +24,10 @@ function fixture() {
           throw new Error('Unexpected SQL: ' + sql);
         },
         async first() {
+          if (sql.includes('source_event_key')) {
+            return [...rows.values()].find(row => row.owner_key === args[0] &&
+              row.source_event_key === args[1]) || null;
+          }
           const row = rows.get(args[0] + ':' + args[1]);
           if (!row) return null;
           return sql.startsWith('SELECT object_key FROM') ? { object_key: row.object_key } : row;
@@ -118,4 +122,30 @@ test('Vault stores and restores UTF-8 Markdown and plain-text work products encr
   const invalid = await vault.put('actor-A', { fileName: 'site-report.txt',
     contentType: 'text/plain', category: 'OTHER', bytes: new Uint8Array([0xff, 0xfe]) });
   assert.deepEqual(invalid, { ok: false, code: 'VAULT_DOCUMENT_INVALID' });
+});
+
+
+test('idempotent inbound Vault uploads require and preserve exact consent and approval evidence', async () => {
+  const f = fixture();
+  const vault = createEncryptedVaultStore({ db: f.db, bucket: f.bucket, encryptionSecret: SECRET,
+    uuid: (() => { let n=0; return () => 'event-' + (++n); })(), now: () => 1234 });
+  const base = { fileName: 'tender.pdf', contentType: 'application/pdf', category: 'APPLICATION_DOCUMENT',
+    bytes, sourceEventKey: 'event-key-0123456789-0123456789-0123456789',
+    custody: { purpose: 'Tender bid preparation', consentId: 'consent-123',
+      approvalId: 'approval-456', workflowRef: 'task-tender-1', provider: 'META_WEBHOOK' } };
+  const missingEvidence = await vault.put('actor-A', { ...base, custody: { ...base.custody, approvalId: null } });
+  assert.deepEqual(missingEvidence, { ok: false, code: 'VAULT_SOURCE_EVENT_CUSTODY_EVIDENCE_REQUIRED' });
+  const saved = await vault.put('actor-A', base);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.replayed, false);
+  assert.equal(saved.item.custody.approvalId, 'approval-456');
+  const replay = await vault.put('actor-A', base);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.item.itemId, saved.item.itemId);
+  const conflict = await vault.put('actor-A', { ...base,
+    custody: { ...base.custody, approvalId: 'approval-different' } });
+  assert.deepEqual(conflict, { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' });
+  assert.equal(f.rows.size, 1);
+  assert.equal(f.objects.size, 1);
 });
