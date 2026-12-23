@@ -226,6 +226,43 @@ export class ExecutionService {
     return this.#public(await this.store.get(executionId));
   }
 
+  /**
+   * Compatibility callback for pre-Core agent_executions rows.
+   * Signature policy and allowed state transitions are owned by Core;
+   * the D1 store performs the actor-independent, atomic legacy-row CAS.
+   */
+  async confirmLegacyProviderEvidence(input = {}, secret) {
+    if (!secret || typeof secret !== 'string') return { success: false, status: 'CALLBACK_SECRET_NOT_CONFIGURED' };
+    const { executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt, signature } = input;
+    if (![executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt, signature]
+      .every((value) => typeof value === 'string' && value.trim())) {
+      return { success: false, status: 'INVALID_CALLBACK' };
+    }
+    if (!/^[A-Za-z0-9._:-]{2,160}$/.test(executionId) ||
+        !/^[A-Za-z0-9._-]{2,80}$/.test(providerId) ||
+        providerReference.length > 160 || /[\\r\\n<>\\\\]/.test(providerReference) ||
+        !/^https:\\/\\//i.test(sourceUrl) ||
+        !Number.isFinite(Date.parse(confirmedAt)) ||
+        !Number.isFinite(Date.parse(sentAt)) ||
+        Math.abs(Date.parse(this.clock()) - Date.parse(sentAt)) > 5 * 60 * 1000 ||
+        !/^[a-f0-9]{64}$/i.test(signature)) {
+      return { success: false, status: 'INVALID_CALLBACK' };
+    }
+    const signed = [executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt].join('|');
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
+    );
+    const signatureBytes = Uint8Array.from(signature.match(/.{2}/g), (pair) => parseInt(pair, 16));
+    const verified = await crypto.subtle.verify('HMAC', key, signatureBytes, new TextEncoder().encode(signed));
+    if (!verified) return { success: false, status: 'INVALID_CALLBACK_SIGNATURE' };
+    if (typeof this.store.confirmLegacyProviderEvidence !== 'function') {
+      return { success: false, status: 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' };
+    }
+    return this.store.confirmLegacyProviderEvidence({
+      executionId, providerId, providerReference, confirmedAt, sourceUrl
+    }, this.clock());
+  }
+
   async get({ executionId, userId }) {
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
