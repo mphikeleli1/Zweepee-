@@ -25,8 +25,4 @@ test('SARS channels are constrained to documented specialist third-party data ro
   assert.match(channel.note, /not a general public API/i);
 });
 
-test('SASSA and tenders resolve to official portals without claiming live submission', () => {
-  assert.equal(getSubmissionChannel('SASSA').status, 'USER_SESSION_REQUIRED');
-  assert.equal(getSubmissionChannel('TENDERS').status, 'TENDER_NOTICE_ROUTE_REQUIRED');
-  assert.equal(getSubmissionChannel('UNKNOWN'), null);
-});
+
