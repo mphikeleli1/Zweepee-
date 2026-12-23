@@ -37,6 +37,9 @@ test('preparation uses Core action context and rejects destinations outside the 
   await assert.rejects(() => adapter.prepare({ destination: 'SASSA', payload: {} }, {
     userId: 'actor-1', action: 'APPLICATION'
   }), /PARTNER_NOT_CONFIGURED_FOR_DESTINATION/);
+  await assert.rejects(() => adapter.prepare({ destination: 'SARS', payload: {} }, {
+    userId: 'actor-1', action: 'SUBMIT_APPLICATION'
+  }), /INVALID_PARTNER_REQUEST/);
 });
 
 test('execution returns only a signed, matching filing receipt for Core verification', async () => {
@@ -65,6 +68,9 @@ test('execution returns only a signed, matching filing receipt for Core verifica
   assert.equal(JSON.parse(captured.options.body).executionId, 'exec-2');
   const verified = await adapter.verify(result, { executionId: 'exec-2' });
   assert.equal(verified.verified, true);
+  await assert.rejects(() => adapter.execute({
+    destination: 'SARS', action: 'SUBMIT_APPLICATION', payload: {}, actorId: 'actor-2'
+  }, { executionId: 'exec-2', idempotencyKey: 'exec-2' }), /INVALID_PARTNER_EXECUTION/);
   assert.equal(verified.evidence.reference, 'OFFICIAL-REF-22');
 });
 
