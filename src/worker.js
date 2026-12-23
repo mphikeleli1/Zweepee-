@@ -5693,30 +5693,69 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
-      const expected = env?.COURIER_WEBHOOK_TOKEN || '';
-      if (!await constantTimeSecretMatch(expected, supplied)) return new Response('Unauthorised', { status: 401 });
-      const parsed = await readJsonBodyLimited(request, 64 * 1024);
-      if (!parsed.ok) return new Response(parsed.code, { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
-      const body = parsed.value;
-      const orders = new RestaurantMenuService(env?.DB);
-      const result = await orders.updateCourierStatus({
-        bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
-        status: body?.status
-      });
-      if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
-      const order = await env.DB.prepare('SELECT customer_phone, order_id FROM restaurant_orders WHERE order_id=? LIMIT 1')
-        .bind(result.orderId).first();
-      if (order) {
-        try {
-          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-          await whatsapp.sendMessage(order.customer_phone, { text: body.status === 'DELIVERED'
-            ? `🎉 *Order delivered*\n\nYour restaurant order *${order.order_id}* has been marked delivered by the courier.`
-            : `🚚 *Delivery update*\n\nYour order *${order.order_id}* status: *${String(body.status).toUpperCase()}*.` });
-        } catch (error) {
-          console.error('[courier-status-notification] WhatsApp send failed:', error?.message || 'unknown');
-        }
+      if (!await constantTimeSecretMatch(env?.COURIER_WEBHOOK_TOKEN || '', supplied)) {
+        return new Response('Unauthorised', { status: 401 });
       }
-      return new Response(JSON.stringify({ status: 'success', deliveryUpdated: true, orderId: result.orderId }), { headers: { 'Content-Type': 'application/json' } });
+      if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+        return Response.json({status:'core_courier_reconciliation_unavailable'},{status:503});
+      }
+      const parsed = await readJsonBodyLimited(request,64*1024);
+      if (!parsed.ok) return new Response(parsed.code,{status:parsed.code === 'BODY_TOO_LARGE' ? 413 : 400});
+      const body = parsed.value || {};
+      const bookingId = String(body.bookingId || body.booking_id || body.waybill_number || '');
+      if (!/^[A-Za-z0-9._:-]{6,160}$/.test(bookingId)) {
+        return Response.json({status:'invalid_booking_reference'},{status:400});
+      }
+      try {
+        const providerId = String(env?.COURIER_PROVIDER_ID || '').toUpperCase();
+        if (!/^[A-Z0-9_-]{2,32}$/.test(providerId)) {
+          return Response.json({status:'courier_provider_not_configured'},{status:503});
+        }
+        const order = await env.CORE_DB.prepare(`SELECT actor_id,order_id,task_id
+          FROM core_v2_merchant_orders
+          WHERE courier_booking_id=? AND courier_booking_provider=? LIMIT 1`)
+          .bind(bookingId,providerId).first();
+        if (!order) return Response.json({status:'booking_not_found_in_core'},{status:404});
+        const runtime = createCoreV2Runtime({
+          env,merchantCourierAdapter:createUniversalMerchantCourierAdapter({env})
+        });
+        // The callback is only a reconciliation hint. Core re-reads the
+        // provider's authoritative booking record and ignores callback status.
+        const reconciled = await runtime.reconcileUniversalMerchantDelivery({
+          actorId:order.actor_id,orderId:order.order_id
+        });
+        if (!reconciled?.ok) {
+          return Response.json({status:'provider_reconciliation_required',reason:reconciled?.code || null},
+            {status:503,headers:{'Retry-After':'60'}});
+        }
+        const links = createD1WhatsAppActorLinkStore(env.DB);
+        const recipient = await links.resolveRecipient({actorId:order.actor_id,now:Date.now()});
+        if (recipient?.ok && recipient.verified === true && recipient.active === true &&
+            ['GREEN_API','META_WEBHOOK'].includes(recipient.provider) &&
+            typeof recipient.address === 'string') {
+          const phone = recipient.address.replace(/@c\\.us$|@s\\.whatsapp\\.net$/,'');
+          if (/^\\d{7,15}$/.test(phone)) {
+            const status = String(reconciled.deliveryStatus || 'UPDATED').toUpperCase();
+            const responseText = status === 'DELIVERED'
+              ? 'Your order '+order.order_id+' has been delivered.'
+              : status === 'FAILED'
+                ? 'Your order '+order.order_id+' has a delivery issue. mrAI is checking the next step.'
+                : 'Delivery update for order '+order.order_id+': '+status+'.';
+            await runtime.responseOutbox.enqueue({
+              actorId:order.actor_id,provider:recipient.provider,
+              inboundEventId:'core-courier-webhook:'+bookingId+':'+status,
+              taskId:order.task_id,
+              executionId:'merchant-delivery-status:'+order.order_id+':'+status,
+              recipient:phone,responseText
+            },Date.now());
+          }
+        }
+        return Response.json({status:'success',deliveryUpdated:true,orderId:order.order_id,
+          deliveryStatus:reconciled.deliveryStatus || null});
+      } catch (error) {
+        console.error('[core-courier-webhook] authoritative reconciliation failed:',error?.message || 'unknown');
+        return Response.json({status:'provider_reconciliation_required'},{status:503,headers:{'Retry-After':'60'}});
+      }
     }
 
     return new Response('Not Found', { status: 404 });
