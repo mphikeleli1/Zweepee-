@@ -11,10 +11,9 @@ const release = (overrides = {}) => ({
   tender: {
     id: 'TND-12345',
     title: 'Supply and delivery of protective work clothing',
-    description: 'Supply of protective clothing to provincial facilities',
+    description: 'Supply of protective clothing to Gauteng provincial facilities',
     status: 'active',
     mainProcurementCategory: 'goods',
-    items: [{ deliveryLocation: { address: { region: 'Gauteng', locality: 'Johannesburg' } } }],
     tenderPeriod: { endDate: '2027-01-20T10:00:00Z' },
     documents: [{ title: 'Tender notice', url: 'https://www.etenders.gov.za/notice/12345' }],
     ...overrides
@@ -47,8 +46,7 @@ test('queries the official read-only OCDS endpoint and maps source-backed tender
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0].tenderReference, 'TND-12345');
   assert.equal(result.results[0].procuringEntity, 'Example Provincial Department');
-  assert.deepEqual(result.results[0].deliveryLocations, ['Gauteng', 'Johannesburg']);
-  assert.equal(result.results[0].matchEvidence.operatingLocation, 'SOURCE_LOCATION_MATCH');
+  assert.equal(result.results[0].matchEvidence.operatingLocation, 'TEXT_MATCH_IN_NOTICE');
   assert.equal(result.results[0].officialUrl, 'https://www.etenders.gov.za/notice/12345');
   assert.equal(result.sideEffects, false);
   assert.match(result.coverageWarning, /not a complete list/i);
@@ -81,16 +79,16 @@ test('fails closed on malformed source payload and empty search terms', async ()
   assert.equal((await malformed.search({ workScope: '' })).code, 'TENDER_SEARCH_TERMS_REQUIRED');
 });
 
-test('does not discard a notice when source location granularity cannot confirm the user area', async () => {
+test('does not discard a notice when the official OCDS schema does not state its delivery area', async () => {
   const client = createEtendersOcdsClient({
     now: () => NOW,
     fetchImpl: async () => ({ ok: true, json: async () => ({
-      releases: [release({ items: [{ deliveryLocation: { address: { region: 'Gauteng' } } }] })],
+      releases: [release({ description: 'Supply of protective clothing to provincial facilities' })],
       links: { next: null }
     }) })
   });
   const result = await client.search({ workScope: 'protective clothing', operatingLocation: 'Johannesburg' });
   assert.equal(result.ok, true);
   assert.equal(result.results.length, 1);
-  assert.equal(result.results[0].matchEvidence.operatingLocation, 'SOURCE_LOCATION_MISMATCH');
+  assert.equal(result.results[0].matchEvidence.operatingLocation, 'NOT_STATED_BY_SOURCE');
 });
