@@ -23,6 +23,12 @@ function tenderLines(tenders) {
 export function renderTenderCoreResponse(result) {
   if (!result || typeof result !== 'object') return null;
   const outcome = text(result.outcome, 100);
+  if (['TENDER_SOURCE_NOT_CONFIGURED', 'TENDER_REFERENCE_SOURCE_NOT_CONFIGURED'].includes(outcome)) {
+    return 'The official National Treasury tender-data connection is not configured here yet. No tender search or reference check was completed. You can check the official portal at https://www.etenders.gov.za/. Nothing has been submitted.';
+  }
+  if (['TENDER_SOURCE_UNAVAILABLE', 'TENDER_REFERENCE_SOURCE_UNAVAILABLE'].includes(outcome)) {
+    return 'I could not reach the official National Treasury tender-data feed just now. Your request remains saved in mrAI, but no current tender result or status has been confirmed. Please try again later or check https://www.etenders.gov.za/. Nothing has been submitted.';
+  }
   const task = result.task || null;
   const prepared = result.preparedActionRef || task?.preparedActionRef || null;
   const question = result.journey?.currentQuestion?.text || task?.pendingQuestion?.text;
