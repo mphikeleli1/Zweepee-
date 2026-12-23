@@ -2036,29 +2036,49 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
         let coreActiveEmploymentJourneyContext = null;
-        if (employmentOwnerState.owner === 'CORE' &&
-            env?.CORE_V2_WHATSAPP_ENABLED === 'true' && env?.APP_ENV !== 'preview' &&
-            env?.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' && env?.CORE_DB?.prepare &&
-            senderLock && inboundEventClaim?.token && inboundMessageId &&
+        if (['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner) &&
             !buttonPayload && !locationObj) {
+          employmentOwnerState = {owner:'UNAVAILABLE'};
           try {
+            if (env?.CORE_V2_WHATSAPP_ENABLED !== 'true' || env?.APP_ENV === 'preview' ||
+                env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true' || !env?.CORE_DB?.prepare ||
+                !senderLock || !inboundEventClaim?.token || !inboundMessageId) {
+              throw new Error('CORE_EMPLOYMENT_CONTEXT_CONFIGURATION_UNAVAILABLE');
+            }
             const coreContextBridge = createWorkerCoreBridge({
               env,senderLock,senderPhoneNumber:normalizeVerifiedWhatsAppSender(sender),
               executionService:null,capabilityAdapters:{},modalityAdapters:{},previewOnly:false
             });
-            const identity = await coreContextBridge.resolveActor({
-              provider:providerType,eventId:inboundMessageId,
-              workerClaimToken:inboundEventClaim.token,senderAddress:sender
+            const recovered = await coreContextBridge.recoverEmploymentOwnerState(Date.now());
+            if (!recovered?.ok) throw new Error(recovered?.code || 'EMPLOYMENT_HANDOVER_RECOVERY_PENDING');
+            const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
             });
-            if (!identity?.ok) throw new Error(identity?.code || 'CORE_EMPLOYMENT_IDENTITY_UNAVAILABLE');
-            const activeContext = await coreContextBridge.getActiveEmploymentJourneyContext({
-              actorId:identity.actorId
-            });
-            if (!activeContext?.ok) throw new Error(activeContext?.code || 'CORE_EMPLOYMENT_CONTEXT_UNAVAILABLE');
-            coreActiveEmploymentJourneyContext = activeContext.context || null;
+            const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+            if (ownerResult?.ok !== true || !['LEGACY','CORE'].includes(ownerResult.owner) ||
+                !Number.isSafeInteger(ownerResult.version)) {
+              throw new Error('EMPLOYMENT_OWNER_STATUS_UNAVAILABLE');
+            }
+            employmentOwnerState = ownerResult;
+            if (ownerResult.owner !== 'CORE') {
+              frontDoorAiFailure = 'EMPLOYMENT_HANDOVER_RECOVERED_TO_LEGACY_RETRY_NEXT_MESSAGE';
+            } else {
+              const identity = await coreContextBridge.resolveActor({
+                provider:providerType,eventId:inboundMessageId,
+                workerClaimToken:inboundEventClaim.token,senderAddress:sender
+              });
+              if (!identity?.ok) throw new Error(identity?.code || 'CORE_EMPLOYMENT_IDENTITY_UNAVAILABLE');
+              const activeContext = await coreContextBridge.getActiveEmploymentJourneyContext({
+                actorId:identity.actorId
+              });
+              if (!activeContext?.ok) throw new Error(activeContext?.code || 'CORE_EMPLOYMENT_CONTEXT_UNAVAILABLE');
+              coreActiveEmploymentJourneyContext = activeContext.context || null;
+            }
           } catch (error) {
+            employmentOwnerState = {owner:'UNAVAILABLE'};
             frontDoorAiFailure = 'CORE_EMPLOYMENT_JOURNEY_CONTEXT_UNAVAILABLE';
-            console.warn('[employment-owner] Core journey context unavailable; free text will fail closed:',
+            console.warn('[employment-owner] Core journey context or handover recovery unavailable; free text will fail closed:',
               error?.message || 'unknown');
           }
         }
