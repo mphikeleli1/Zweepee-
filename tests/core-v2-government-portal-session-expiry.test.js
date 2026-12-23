@@ -87,6 +87,25 @@ test('expired portal credentials are erased even if browser close cannot be conf
   assert.equal(row.secret_ciphertext, null);
 });
 
+test('expiry accepts Cloudflare Browser Run closing status as an explicit close acknowledgement', async () => {
+  const now = 1_800_000_000_000;
+  const db = makeDb();
+  const store = createD1GovernmentPortalSessionStore({
+    db, encryptionSecret:'q'.repeat(48), now:() => now, uuid:() => 'session-4'
+  });
+  const created = await store.create({
+    actorId:'actor-4', taskId:'task-4', destination:'SASSA',
+    sessionId:'browser-session-secret-4', targetId:'target-4',
+    liveViewUrl:'https://live.browser.run/private-token-4',
+    expiresAt:now + 60_000, liveViewExpiresAt:now + 30_000
+  });
+  const result = await store.expire(now + 31_000, async () => 'closing');
+  assert.equal(result.expired, 1);
+  assert.equal(result.sessionsClosed, 1);
+  assert.equal(result.closeFailures, 0);
+  assert.ok(created.sessionRecordId);
+});
+
 test('expiry does not count a missing browser-close confirmation as a successful close', async () => {
   const now = 1_800_000_000_000;
   const db = makeDb();
