@@ -1413,6 +1413,20 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
           found.task.preparedActionRef?.submissionStatus !== 'NOT_SUBMITTED') {
         return { ok: false, code: 'TENDER_DOCUMENT_TASK_NOT_ATTACHABLE' };
       }
+      const sourceEventDigest = await crypto.subtle.digest(
+        'SHA-256', new TextEncoder().encode('mrai-tender-document-v1|' + provider + '|' + eventId)
+      );
+      const sourceEventKey = Array.from(new Uint8Array(sourceEventDigest))
+        .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      const alreadyAttached = found.task.preparedActionRef.bidPack?.vaultDocuments?.find(
+        (entry) => entry?.sourceEventKey === sourceEventKey
+      );
+      if (alreadyAttached?.vaultItemId) {
+        return {
+          ok: true, outcome: 'TENDER_DOCUMENT_ALREADY_ATTACHED',
+          taskId, vaultItemId: alreadyAttached.vaultItemId, replayed: true
+        };
+      }
       const payloadHash = await buildTenderDocumentPayloadHash({
         actorId, taskId, provider, eventId, mediaRef, mimeType, fileName
       });
