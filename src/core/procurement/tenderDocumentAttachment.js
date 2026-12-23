@@ -26,6 +26,16 @@ function stable(value) {
   return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}';
 }
 
+export async function buildTenderDocumentPayloadHash({
+  actorId, taskId, provider, eventId, mediaRef, mimeType = null, fileName = null
+} = {}) {
+  return sha256(stable({
+    actorId, taskId, provider, eventId, mediaRef,
+    mimeType: typeof mimeType === 'string' ? mimeType : null,
+    fileName: typeof fileName === 'string' ? fileName : null
+  }));
+}
+
 function validTenderTask(task, actorId, taskId) {
   return task?.actorId === actorId && task?.taskId === taskId &&
     task.status === 'PREPARED' &&
@@ -54,11 +64,9 @@ export async function attachTenderDocument({
   const task = found.task;
   if (!validTenderTask(task, actorId, taskId)) return fail('TENDER_TASK_NOT_ATTACHABLE');
 
-  const payloadHash = await sha256(stable({
-    actorId, taskId, provider, eventId, mediaRef,
-    mimeType: typeof mimeType === 'string' ? mimeType : null,
-    fileName: typeof fileName === 'string' ? fileName : null
-  }));
+  const payloadHash = await buildTenderDocumentPayloadHash({
+    actorId, taskId, provider, eventId, mediaRef, mimeType, fileName
+  });
   const consent = await verifyConsent(consentStore, {
     consentId, actorId, taskId, actionId: ACTION, targetRef: taskId,
     payloadHash, purpose: PURPOSE
@@ -82,6 +90,9 @@ export async function attachTenderDocument({
 
   let item = existing?.item || null;
   if (item) {
+    if (approval.status !== 'CONSUMED' || !Number.isSafeInteger(approval.consumedAt)) {
+      return fail('TENDER_DOCUMENT_APPROVAL_RECOVERY_INVALID');
+    }
     if (item.custody?.consentId !== consentId || item.custody?.approvalId !== approvalId ||
         item.custody?.workflowRef !== taskId || item.custody?.purpose !== PURPOSE) {
       return fail('TENDER_DOCUMENT_EVENT_CUSTODY_CONFLICT');
@@ -91,7 +102,7 @@ export async function attachTenderDocument({
     try {
       resolved = await resolveDocumentMedia({ provider, eventId, mediaRef, mimeType, fileName });
     } catch (_) { return fail('TENDER_DOCUMENT_MEDIA_RESOLUTION_FAILED', { retrySafe: true }); }
-    if (!resolved?.ok || !(resolved.bytes instanceof Uint8Array) ||
+    if (!resolved?.ok || (!(resolved.bytes instanceof Uint8Array) && !(resolved.bytes instanceof ArrayBuffer)) ||
         !isText(resolved.contentType, 120)) {
       return fail('TENDER_DOCUMENT_MEDIA_UNAVAILABLE', { reason: resolved?.code || 'MEDIA_BYTES_UNAVAILABLE', retrySafe: true });
     }
