@@ -149,7 +149,7 @@ if [[ ! -d "$CORE_V2_MIGRATIONS_DIR" ]]; then
   echo "Core V2 migration directory is missing: $CORE_V2_MIGRATIONS_DIR" >&2
   exit 2
 fi
-mapfile -t core_v2_migrations < <(find "$CORE_V2_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | LC_ALL=C sort)
+mapfile -t core_v2_migrations < <(find "$CORE_V2_MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | LC_ALL=C sort)
 if (("${#core_v2_migrations[@]}" == 0)); then
   echo "No isolated Core V2 SQL migrations found" >&2
   exit 2
@@ -160,7 +160,7 @@ for name in "${core_v2_migrations[@]}"; do
   file="$CORE_V2_MIGRATIONS_DIR/$name"
   echo "  CORE V2 APPLY $name"
   {
-    printf 'PRAGMA foreign_keys=ON;\\n'
+    printf 'PRAGMA foreign_keys=ON;\n'
     cat "$file"
   } | sqlite3 -batch -bail "$CORE_V2_DB_FILE"
 done
@@ -173,7 +173,7 @@ assert_equal "$(sqlite3 "$CORE_V2_DB_FILE" "SELECT COUNT(*) FROM pragma_table_in
 core_v2_violations="$(sqlite3 -batch "$CORE_V2_DB_FILE" 'PRAGMA foreign_key_check;')"
 if [[ -n "$core_v2_violations" ]]; then
   echo "Foreign-key violations detected after isolated Core V2 migration replay:" >&2
-  printf '%s\\n' "$core_v2_violations" >&2
+  printf '%s\n' "$core_v2_violations" >&2
   exit 1
 fi
 
