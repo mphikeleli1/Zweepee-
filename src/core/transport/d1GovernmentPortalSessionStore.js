@@ -115,8 +115,8 @@ export function createD1GovernmentPortalSessionStore({
               row.actor_id, row.task_id, row.session_record_id);
             if (secret?.sessionId) {
               const closed = await closeSession(secret.sessionId);
-              if (closed?.success === false || closed?.ok === false) closeFailures += 1;
-              else sessionsClosed += 1;
+              if (closed?.success === true || closed?.ok === true) sessionsClosed += 1;
+              else closeFailures += 1;
             }
           } catch { closeFailures += 1; }
         }
