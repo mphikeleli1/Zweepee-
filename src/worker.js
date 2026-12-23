@@ -904,13 +904,25 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       let update;
       const now = new Date().toISOString();
       if (system === 'LEGACY') {
-        const legacy = await env.DB.prepare("SELECT status, updated_at FROM agent_executions WHERE execution_id=?").bind(executionId).first();
-        const staleCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        if (!legacy || (legacy.status !== 'EXECUTION_UNCERTAIN' && !(legacy.status === 'EXECUTING' && String(legacy.updated_at || '') <= staleCutoff))) {
-          return new Response(JSON.stringify({ error: 'Execution is no longer eligible for reconciliation. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        const executionRuntime = createUniversalExecutionRuntime(env);
+        if (!executionRuntime.service) {
+          return new Response(JSON.stringify({ error: 'Core execution store unavailable' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
         }
-        previousState = legacy.status;
-        update = env.DB.prepare("UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status=? AND updated_at=?").bind(resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evidenceReference, now, now, executionId, legacy.status, legacy.updated_at);
+        const reconciled = await executionRuntime.service.reconcileLegacyExecution({
+          executionId, resolution, reviewer, evidenceReference
+        });
+        if (!reconciled.success) {
+          return new Response(JSON.stringify({ error: reconciled.status }), {
+            status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        return new Response(JSON.stringify({
+          status: 'resolved', system, executionId, resolution: reconciled.targetState,
+          reconciliationId: reconciled.reconciliationId, reviewer, evidenceRecorded: true,
+          warning: 'This records an operator decision only. It never replays or resubmits the external action.'
+        }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       } else {
         update = env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', now, now, executionId);
       }
