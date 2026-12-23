@@ -792,12 +792,71 @@ export function createWorkerCoreBridge({
         const directProvider = 'sa-government-direct-' + destination.toLowerCase().replace(/_/g, '-');
         const directConnectorReady = connectors.some((item) =>
           item.provider === directProvider && item.domains.includes('applications'));
+        // When no authorised direct filing connector exists, prefer a verified
+        // applicant-operated official portal route before considering a partner.
+        // This is navigation only: the applicant authenticates, completes,
+        // reviews and submits on the official site. mrAI does not file.
+        const portalHosts = {
+          HOME_AFFAIRS: 'myhomeaffairsonline.dha.gov.za',
+          SASSA: 'services.sassa.gov.za',
+          SARS: 'www.sars.gov.za',
+          CIPC: 'www.cipc.co.za',
+          CCMA: 'www.ccma.org.za'
+        };
+        let officialPortalUrl = null;
+        const expectedPortalHost = portalHosts[destination];
+        try {
+          const candidate = new URL(String(saPreparation.preparation.officialUrl || ''));
+          if (expectedPortalHost && candidate.protocol === 'https:' &&
+              candidate.hostname.toLowerCase() === expectedPortalHost &&
+              !candidate.username && !candidate.password && !candidate.port) {
+            officialPortalUrl = candidate.toString();
+          }
+        } catch {}
+        if (!directConnectorReady && officialPortalUrl) {
+          if (previewOnly || !responseDispatcher || !runtime.responseOutbox ||
+              typeof input.eventId !== 'string' || !input.eventId) {
+            return { ...result, governmentPortalHandoff: {
+              ok: false, code: 'GOVERNMENT_PORTAL_HANDOFF_DELIVERY_NOT_CONFIGURED',
+              preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+            } };
+          }
+          const portalText = [
+            'Your government-service preparation is saved.',
+            'Official portal: ' + officialPortalUrl,
+            'Please open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+            'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
+            'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
+              ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
+              : 'Review the information and documents requested by the official portal.')
+          ].join('\\n\\n');
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId: identity.actorId, provider: 'GREEN_API', inboundEventId: input.eventId,
+            taskId: saPreparation.task.taskId,
+            executionId: 'government-portal-handoff:' + saPreparation.task.taskId,
+            recipient: senderPhoneNumber, responseText: portalText
+          }, typeof input.now === 'function' ? input.now() : Date.now());
+          if (!queued?.ok) return { ...result, governmentPortalHandoff: {
+            ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
+            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+          } };
+          const delivery = await responseDispatcher.deliverPending(identity.actorId, {
+            now: typeof input.now === 'function' ? input.now() : Date.now()
+          });
+          return { ...result, governmentPortalHandoff: {
+            ok: delivery?.ok === true, outcome: delivery?.ok
+              ? 'OFFICIAL_GOVERNMENT_PORTAL_LINK_DELIVERED'
+              : 'OFFICIAL_GOVERNMENT_PORTAL_LINK_QUEUED',
+            taskId: saPreparation.task.taskId, destination,
+            submissionStatus: 'NOT_SUBMITTED',
+            delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING'
+          } };
+        }
         const partnerConnectorReady = env?.GOVERNMENT_PARTNER_FALLBACK_ENABLED === 'true' &&
           connectors.some((item) => item.provider === 'sa-government-submissions' &&
             item.domains.includes('applications'));
-        // Direct department integration wins. A partner is never selected merely
-        // because it is configured: an operator must explicitly enable the
-        // last-resort route after confirming no authorised direct portal/API path.
+        // A partner is last resort: only consider it when no direct connector
+        // and no verified applicant-operated official portal route is available.
         const filingProvider = directConnectorReady ? directProvider
           : partnerConnectorReady ? 'sa-government-submissions' : null;
         if (!filingProvider) {
