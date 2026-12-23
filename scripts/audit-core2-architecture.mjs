@@ -37,7 +37,7 @@ export async function collectCore2ArchitectureAudit() {
   const sourcePaths = new Set(contents.keys());
   const missingRelativeSourceImports = [];
   for (const [file, source] of contents) {
-    const importPattern = /(?:^|\\n)\\s*(?:import|export)\\s+(?:[\\s\\S]*?\\s+from\\s+)?['"]([^'"]+)['"]|\\bimport\\s*\\(\\s*['"]([^'"]+)['"]\\s*\\)/g;
+    const importPattern = /(?:^|\n)\s*(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
     for (const match of source.matchAll(importPattern)) {
       const specifier = match[1] || match[2];
       if (!specifier?.startsWith('.')) continue;
