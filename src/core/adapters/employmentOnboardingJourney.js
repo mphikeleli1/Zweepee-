@@ -304,10 +304,11 @@ export async function advanceEmploymentOnboardingJourney({
         journey: advanced.journey, retrySafe: true
       });
     }
+    const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
     let saved;
     try {
       saved = await new EmploymentJourneyEngine(db).upsertCandidate({
-        phone: actorId,
+        phone: candidatePhone,
         name: prepared.candidateProfile?.name || prepared.candidateProfile?.fullName,
         profile: prepared.candidateProfile || {}
       });
@@ -326,7 +327,7 @@ export async function advanceEmploymentOnboardingJourney({
     }
     let identityProfile;
     try {
-      identityProfile = await createWhatsAppCandidateProfileResolver({ db })(actorId);
+      identityProfile = await createWhatsAppCandidateProfileResolver({ db })(candidatePhone);
     } catch (_) {
       return fail('CANDIDATE_IDENTITY_LINK_PENDING', {
         journey: advanced.journey, candidateId: saved.candidateId, retrySafe: true
@@ -392,8 +393,9 @@ export async function reconcileEmploymentCandidateProfileSave({
   if (!db || typeof db.prepare !== 'function') return fail('CANDIDATE_PROFILE_STORE_UNAVAILABLE');
   let saved;
   try {
+    const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
     saved = await new EmploymentJourneyEngine(db).upsertCandidate({
-      phone: actorId,
+      phone: candidatePhone,
       name: journey.data.candidateProfile.name || journey.data.candidateProfile.fullName,
       profile: journey.data.candidateProfile
     });
@@ -409,7 +411,7 @@ export async function reconcileEmploymentCandidateProfileSave({
   }
   let identityProfile;
   try {
-    identityProfile = await createWhatsAppCandidateProfileResolver({ db })(actorId);
+    identityProfile = await createWhatsAppCandidateProfileResolver({ db })(candidatePhone);
   } catch (_) {
     return fail('CANDIDATE_IDENTITY_LINK_PENDING', { candidateId: saved.candidateId, retrySafe: true });
   }
