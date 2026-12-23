@@ -2035,7 +2035,35 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // A completed employment profile can still have an open CV review queue,
         // and durable employer/application questions can coexist with session work.
         const s = savedWhatsAppSession || {};
+        let coreActiveEmploymentJourneyContext = null;
+        if (employmentOwnerState.owner === 'CORE' &&
+            env?.CORE_V2_WHATSAPP_ENABLED === 'true' && env?.APP_ENV !== 'preview' &&
+            env?.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' && env?.CORE_DB?.prepare &&
+            senderLock && inboundEventClaim?.token && inboundMessageId &&
+            !buttonPayload && !locationObj) {
+          try {
+            const coreContextBridge = createWorkerCoreBridge({
+              env,senderLock,senderPhoneNumber:normalizeVerifiedWhatsAppSender(sender),
+              executionService:null,capabilityAdapters:{},modalityAdapters:{},previewOnly:false
+            });
+            const identity = await coreContextBridge.resolveActor({
+              provider:providerType,eventId:inboundMessageId,
+              workerClaimToken:inboundEventClaim.token,senderAddress:sender
+            });
+            if (!identity?.ok) throw new Error(identity?.code || 'CORE_EMPLOYMENT_IDENTITY_UNAVAILABLE');
+            const activeContext = await coreContextBridge.getActiveEmploymentJourneyContext({
+              actorId:identity.actorId
+            });
+            if (!activeContext?.ok) throw new Error(activeContext?.code || 'CORE_EMPLOYMENT_CONTEXT_UNAVAILABLE');
+            coreActiveEmploymentJourneyContext = activeContext.context || null;
+          } catch (error) {
+            frontDoorAiFailure = 'CORE_EMPLOYMENT_JOURNEY_CONTEXT_UNAVAILABLE';
+            console.warn('[employment-owner] Core journey context unavailable; free text will fail closed:',
+              error?.message || 'unknown');
+          }
+        }
         const activeJourneyContexts = [];
+        if (coreActiveEmploymentJourneyContext) activeJourneyContexts.push(coreActiveEmploymentJourneyContext);
         if (s.pendingDocumentIntake?.vaultItemId && Number.isFinite(Number(s.pendingDocumentIntake.recordedAt)) && Date.now() - Number(s.pendingDocumentIntake.recordedAt) <= 24 * 60 * 60 * 1000) {
           activeJourneyContexts.push({
             type: 'private-encrypted-vault-document',
