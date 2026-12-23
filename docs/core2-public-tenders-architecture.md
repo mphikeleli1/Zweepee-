@@ -1,0 +1,69 @@
+# Public Tenders — Core 2.0
+
+Status: **CORE-NATIVE INTAKE AND DIRECT READ-ONLY ETENDERS SOURCE ADDED; NOT RELEASE-READY**
+
+## Ownership
+
+Public tenders are a Core 2.0 capability, `procurement.public_tenders`. The canonical intents are:
+
+- `PUBLIC_TENDER_DISCOVERY`
+- `PUBLIC_TENDER_BID_PREPARATION`
+- `PUBLIC_TENDER_STATUS`
+
+All three resolve to one shared capability and use the existing Core task and journey stores, actor ownership, state versioning, idempotent journey advancement, encrypted task/journey persistence and runtime recovery. There is no tender-specific session store, approval engine, vault, task manager or execution engine.
+
+The previous `TENDERS` destination entry and `TENDERS` heavyweight guide have been removed. Tender work must not use `sessionEngine.js` or `heavyweightJourney`. The generic legacy journey machinery remains for unrelated destinations and must not be treated as tender infrastructure.
+
+Trades supplier discovery and RFQ workflows remain separate. They support a tradesperson buying materials for a job; they are not public-sector tender discovery or bid submission.
+
+## Direct official source
+
+The Core read-only source client calls the National Treasury eTenders OCDS API directly:
+
+- API: `https://ocds-api.etenders.gov.za/api/OCDSReleases`
+- OpenAPI: `https://ocds-api.etenders.gov.za/swagger/v1/swagger.json`
+- Public notice portal: `https://www.etenders.gov.za/`
+- Transparency and publication policy: `https://data.etenders.gov.za/Home/LearnMore`
+
+The client uses the documented `PageNumber`, `PageSize`, `dateFrom` and `dateTo` query parameters. It validates the release package, maps only source-provided fields, retains the OCID/release identifiers, source timestamps and official document links, bounds page size/page count, deduplicates by OCID, and excludes records with an explicitly expired closing date. It does not invent missing dates, eligibility, values, location or supplier status.
+
+The National Treasury publication policy says the data is only the procurement information shared with Treasury; it is not a complete record of every South African procurement process. The portal also labels the data beta and warns that completeness, accuracy and timeliness are not guaranteed. Therefore:
+- absence from this feed never means no tender exists;
+- every candidate notice must be verified on the issuing authority's official notice and amendments;
+- users must see the source and last-checked time;
+- no eligibility or bid-success guarantee may be made.
+
+## Current user flow
+
+1. Free-form WhatsApp text enters the universal Core interpretation gate.
+2. A validated tender intent maps to `procurement.public_tenders`.
+3. Core creates/resumes the actor-owned task and journey.
+4. The adapter asks only for the missing details relevant to that operation.
+5. Discovery calls the direct read-only OCDS source after intake and stores the source result/provenance in the encrypted Core task record.
+6. The response remains a discovery/preparation result. It is not a verified eligibility decision, official application, bid submission or award.
+
+Bid preparation and status intents currently collect the tender reference and issuer context only. They do not access CSD accounts, verify supplier registration, create or upload a bid, sign declarations, pay fees, submit to an authority or claim a status update.
+
+## Explicitly not implemented
+
+- CSD supplier profile/registration verification or authorised CSD API access.
+- A comprehensive feed for municipal, SOE, university, public entity and authority portals that do not publish to National Treasury.
+- Official amendment/change notifications, durable feed cursoring, scheduled refresh, user alert consent and status reconciliation.
+- Tender document retrieval, virus scanning, secure document pack assembly and field-by-field bid validation.
+- Tender-specific authority connectors and applicant-controlled portal handoff.
+- Exact bid snapshot review, immutable approval binding, submission, official receipt verification and uncertain-outcome recovery.
+
+No tender submission is enabled. Do not add a generic browser submission route. Each authority requires its own verified permitted channel, field/document contract, applicant authentication boundary, action-specific approval, receipt proof and recovery design.
+
+## Release gates
+
+1. Run the focused tender routing, OCDS client and task-adapter tests plus the full Core test suite.
+2. Verify the live API response shape and pagination against real pages; record rate/timeout behaviour and malformed-page handling.
+3. Add durable source cursor/cache and scheduled refresh using the existing shared Core scheduling/outbox infrastructure, not a tender-specific scheduler.
+4. Add official source connectors only where their access terms and interfaces are verified.
+5. Add CSD verification only through an authorised official route.
+6. Implement bid preparation with encrypted vault references and exact document/version provenance.
+7. Implement authority-specific submission only after exact user review, explicit payload-bound approval, applicant-controlled authentication and authoritative receipt reconciliation.
+8. Prove the legacy tender route is unreachable and unrelated legacy destinations retain regression parity.
+
+No production migration, merge or deployment is authorised by this work.
