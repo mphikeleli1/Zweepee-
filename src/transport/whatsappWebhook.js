@@ -44,7 +44,7 @@ export async function handleWhatsAppWebhook(request,env,ports) {
       if(!claim?.claimed)continue;
       let event;
       if(n.kind==="FREEFORM_TEXT")event={kind:"FREEFORM_TEXT",text:n.text,actorId:actor.actorId,sourceEventId:message.id};
-      else if(n.kind==="VOICE_NOTE")event={kind:"VOICE_TRANSCRIPT",media:n.media,actorId:actor.actorId,sourceEventId:message.id};
+      else if(n.kind==="VOICE_NOTE")event={kind:"VOICE_NOTE",media:n.media,actorId:actor.actorId,sourceEventId:message.id};
       else if(["IMAGE","DOCUMENT","LOCATION"].includes(n.kind))event={...n,actorId:actor.actorId};
       else if(n.kind==="PROTOCOL")event={kind:"PROTOCOL",actorId:actor.actorId,sourceEventId:message.id,payload:n};
       else continue;

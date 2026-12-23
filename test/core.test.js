@@ -28,3 +28,13 @@ test("generic YES cannot be presented as action approval", () => {
   assert.throws(() => assertNoImplicitApproval({ type: "YES" }), { code: "NOT_AN_APPROVAL_EVENT" });
   assert.throws(() => assertNoImplicitApproval({ type: "ACTION_APPROVAL", actorId: "a" }), { code: "INCOMPLETE_APPROVAL_EVIDENCE" });
 });
+
+test("voice notes are sent to modality processing before transcription", async () => {
+  const { routeInbound } = await import("../src/core/index.js");
+  let received;
+  const result = await routeInbound({kind:"VOICE_NOTE",media:{id:"media-1"}},{
+    handleModality: async (event) => { received=event; return {status:"TRANSCRIPTION_PENDING"}; }
+  });
+  assert.equal(received.kind,"VOICE_NOTE");
+  assert.equal(result.status,"TRANSCRIPTION_PENDING");
+});

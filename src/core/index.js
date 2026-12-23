@@ -74,7 +74,7 @@ export function routeInbound(event, ports) {
     if (!ports?.verifyProtocolEvent) throw new CoreError("PROTOCOL_VERIFIER_UNAVAILABLE");
     return ports.verifyProtocolEvent(event);
   }
-  if (["IMAGE", "DOCUMENT", "LOCATION"].includes(event.kind)) {
+  if (["VOICE_NOTE", "IMAGE", "DOCUMENT", "LOCATION"].includes(event.kind)) {
     if (!ports?.handleModality) throw new CoreError("MODALITY_ADAPTER_UNAVAILABLE");
     return ports.handleModality(event);
   }
