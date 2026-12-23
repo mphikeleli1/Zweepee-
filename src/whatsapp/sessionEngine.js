@@ -26,9 +26,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine, getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } from '../employment/jobOnboarding.js';
-import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
-import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
@@ -112,7 +110,7 @@ import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}, coreExecutionRuntime = null) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}, coreExecutionRuntime = null, employmentCoordinator = null) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
@@ -149,7 +147,7 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
-    this.employmentJourney = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter(env) });
+    this.employmentCoordinator = employmentCoordinator;
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
@@ -188,7 +186,7 @@ export class WhatsAppSessionEngine {
     // D1 is authoritative for resumable destination work; KV remains a fast,
     // short-lived cache for ordinary conversational/UI state.
     const d1StartedAt = Date.now();
-    const durable = await this.employmentJourney.getUniversalJourneyState(waId);
+    const durable = await this.employmentCoordinator.getUniversalJourneyState(waId);
     console.log('[whatsapp-timing] stage=session_d1_read duration_ms=' + (Date.now() - d1StartedAt) +
       ' result=' + (durable.success ? 'ok' : 'unavailable'));
     if (durable.success && durable.state) {
@@ -272,7 +270,7 @@ export class WhatsAppSessionEngine {
       if (typeof this.assertWriteOwnership === 'function') await this.assertWriteOwnership();
       // Commit the durable checkpoint first. If D1 is unavailable, do not
       // advance the short-lived session cache beyond the last safe checkpoint.
-      const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
+      const persisted = await this.employmentCoordinator.saveUniversalJourneyState(waId, session);
       if (!persisted.success) {
         throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
       }
@@ -349,7 +347,7 @@ export class WhatsAppSessionEngine {
     }
     const claimToken = globalThis.crypto?.randomUUID?.() ||
       ('claim_' + now + '_' + Math.random().toString(36).slice(2, 10));
-    const claim = await this.employmentJourney.claimBlockedOperation(waId, operationId, claimToken, now);
+    const claim = await this.employmentCoordinator.claimBlockedOperation(waId, operationId, claimToken, now);
     if (!claim.success) {
       if (claim.status === 'RATE_LIMITED') {
         const seconds = Math.max(1, Math.ceil(Number(claim.retryAfterMs || 0) / 1000));
@@ -415,7 +413,7 @@ export class WhatsAppSessionEngine {
         operation.branchName = branch.branch || operation.area;
         // Renew ownership before the second browser session. A slow discovery
         // must not let another inbound retry race the catalogue read.
-        const renewed = await this.employmentJourney.renewBlockedOperationClaim(
+        const renewed = await this.employmentCoordinator.renewBlockedOperationClaim(
           waId, operation.id, operation.claimToken, Date.now()
         );
         if (!renewed.success) {
@@ -1798,7 +1796,7 @@ export class WhatsAppSessionEngine {
           resumeUploadedAt: Date.now(),
           cvExtractionConfirmedAt: Date.now()
         };
-        const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
+        const linked = await this.employmentCoordinator.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV remains safely stored. I could not update your career profile yet; nothing was shared. Please try again.' };
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         delete intakeSession.pendingCvProfileDraft;
@@ -1809,7 +1807,7 @@ export class WhatsAppSessionEngine {
       if (intakeSession.pendingCvProfileDraft && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
-        const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
+        const linked = await this.employmentCoordinator.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV is safely stored, but I could not attach it to your career profile yet. Nothing was shared.' };
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         delete intakeSession.pendingCvProfileDraft;
@@ -1844,7 +1842,7 @@ export class WhatsAppSessionEngine {
         }
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
-        const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
+        const linked = await this.employmentCoordinator.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your document is safely stored, but I could not link it to your job profile yet. Nothing was shared. Please try again shortly.' };
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         delete intakeSession.pendingDocumentIntake;
@@ -1964,7 +1962,7 @@ export class WhatsAppSessionEngine {
         delete nextJobProfile.resumeFileName;
         delete nextJobProfile.resumeContentType;
         delete nextJobProfile.resumeUploadedAt;
-        await this.employmentJourney.upsertCandidate({ phone: waId, name: saved.name, profile: nextJobProfile });
+        await this.employmentCoordinator.upsertCandidate({ phone: waId, name: saved.name, profile: nextJobProfile });
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile: nextJobProfile });
         delete session.pendingCvDeletion;
         await this.saveSession(waId, session);
@@ -2073,7 +2071,7 @@ export class WhatsAppSessionEngine {
     let session = await this.getSession(waId);
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
-      const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
+      const durablePending = await this.employmentCoordinator.getPendingLeverQuestions(waId);
       if (durablePending.success && durablePending.pending) {
         session.pendingLeverQuestions = durablePending.pending;
         restoredLeverQuestions = true;
@@ -2116,14 +2114,14 @@ export class WhatsAppSessionEngine {
       }
       if (/\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\b/i.test(question.label || '')) {
         delete session.pendingLeverQuestions;
-        await this.employmentJourney.clearPendingLeverQuestions(waId, pending.applicationId);
+        await this.employmentCoordinator.clearPendingLeverQuestions(waId, pending.applicationId);
         await this.saveSession(waId, session);
         return { text: `For your privacy, please complete this sensitive field directly on the employer’s secure application page. ${pending.applicationUrl ? 'Open: ' + pending.applicationUrl + '. ' : ''}I have not submitted anything.` };
       }
-      const savedAnswer = await this.employmentJourney.saveCandidateApplicationAnswer(waId, question, reply);
+      const savedAnswer = await this.employmentCoordinator.saveCandidateApplicationAnswer(waId, question, reply);
       if (!savedAnswer.success) return { text: 'I could not safely save that answer. Please try again, or reply CANCEL to pause.' };
       pending.index = (pending.index || 0) + 1;
-      const durableProgress = await this.employmentJourney.savePendingLeverQuestions(waId, pending);
+      const durableProgress = await this.employmentCoordinator.savePendingLeverQuestions(waId, pending);
       if (!durableProgress.success) return { text: 'Your answer was saved, but I could not safely save your place in the employer form. I have paused submission; please try again shortly.' };
       if (pending.index < pending.questions.length) {
         const next = pending.questions[pending.index];
@@ -2133,17 +2131,17 @@ export class WhatsAppSessionEngine {
       }
       delete session.pendingLeverQuestions;
       await this.saveSession(waId, session);
-      const dispatch = await this.employmentJourney.dispatchQueuedWork({ limit: 1, applicationId: pending.applicationId });
+      const dispatch = await this.employmentCoordinator.dispatchQueuedWork({ limit: 1, applicationId: pending.applicationId });
       if (dispatch?.applicationsSubmitted > 0) {
-        await this.employmentJourney.clearPendingLeverQuestions(waId, pending.applicationId);
-        const journey = await this.employmentJourney.getCandidateJourney(waId);
+        await this.employmentCoordinator.clearPendingLeverQuestions(waId, pending.applicationId);
+        const journey = await this.employmentCoordinator.getCandidateJourney(waId);
         const submitted = (journey.applications || []).find((item) => item.application_ref === pending.applicationRef);
         return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
       }
       if (dispatch?.submissionUncertain > 0) return { text: '⚠️ The recruitment system response was inconclusive. I stopped automatic retries to prevent a duplicate application. Please check with the employer before trying again.' };
       if (dispatch?.missingQuestions?.length) {
         session.pendingLeverQuestions = { ...pending, questions: dispatch.missingQuestions, index: 0 };
-        await this.employmentJourney.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
+        await this.employmentCoordinator.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
         await this.saveSession(waId, session);
         const first = dispatch.missingQuestions[0];
         const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
@@ -2933,7 +2931,7 @@ export class WhatsAppSessionEngine {
     const reportedAppliedMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
       String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
-      const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
+      const result = await this.employmentCoordinator.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
       return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
     }
@@ -2944,11 +2942,11 @@ export class WhatsAppSessionEngine {
     const declineMatch = !buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
       String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
-      const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
+      const result = await this.employmentCoordinator.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') {
-        const dispatch = await this.employmentJourney.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
+        const dispatch = await this.employmentCoordinator.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
         if (dispatch?.applicationsSubmitted > 0) {
-          const journey = await this.employmentJourney.getCandidateJourney(waId);
+          const journey = await this.employmentCoordinator.getCandidateJourney(waId);
           const submitted = (journey.applications || []).find((item) => item.application_ref === result.applicationRef);
           return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
         }
@@ -2969,7 +2967,7 @@ export class WhatsAppSessionEngine {
             applicationUrl: result.applicationUrl || null,
             questions: dispatch.missingQuestions, index: 0
           };
-          const durablePending = await this.employmentJourney.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
+          const durablePending = await this.employmentCoordinator.savePendingLeverQuestions(waId, session.pendingLeverQuestions);
           if (!durablePending.success) {
             return { text: `Approval is recorded for *${result.applicationRef}*, but I could not safely save the employer's required questions. Nothing has been submitted. Please send RESUME APPLICATION shortly to recover.` };
           }
@@ -2989,12 +2987,12 @@ export class WhatsAppSessionEngine {
       return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
     }
     if (declineMatch) {
-      const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
+      const result = await this.employmentCoordinator.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
     if (!buttonPayload && hasExactGateIntent('JOB_SEEKING') &&
         /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
-      const journey = await this.employmentJourney.getCandidateJourney(waId);
+      const journey = await this.employmentCoordinator.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
         const note = a.status === 'SUBMITTED' ? ' — received by recruitment system' :
@@ -3028,9 +3026,9 @@ export class WhatsAppSessionEngine {
       if (profile.applicationMandate !== true) {
         return { text: 'Your saved profile does not currently authorise me to prepare applications. I can still help build your CV, but I will not queue applications without your permission.' };
       }
-      const campaign = await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
+      const campaign = await this.employmentCoordinator.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
       if (!campaign?.success) return { text: 'I could not refresh your job search just now. Your saved profile is safe; please try again shortly.' };
-      const pending = await this.employmentJourney.getPendingApplications(waId);
+      const pending = await this.employmentCoordinator.getPendingApplications(waId);
       const opportunities = (pending.applications || []).map((a, i) =>
         `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Source: ${a.source_name}\n   Link: ${a.application_url || 'not supplied by source'}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve, or *SKIP ${a.application_ref}* to decline.`
       );
@@ -3446,7 +3444,7 @@ export class WhatsAppSessionEngine {
               resumeContentType: pendingCv.contentType,
               resumeUploadedAt: pendingCv.receivedAt || Date.now()
             };
-            const linked = await this.employmentJourney.upsertCandidate({
+            const linked = await this.employmentCoordinator.upsertCandidate({
               phone: waId, name: savedProfile.name || userProfile.name, profile: jobProfileWithCv
             });
             if (linked?.success) {
@@ -3457,11 +3455,11 @@ export class WhatsAppSessionEngine {
           }
           let campaign = null;
           try {
-            campaign = await this.employmentJourney.startCandidateCampaign({
+            campaign = await this.employmentCoordinator.startCandidateCampaign({
               phone: waId, name: savedProfile.name || userProfile.name, profile: jres.candidateProfile
             });
           } catch (_) { campaign = { success: false, status: 'INTEGRATION_PENDING' }; }
-          const pending = campaign?.success ? await this.employmentJourney.getPendingApplications(waId) : { applications: [] };
+          const pending = campaign?.success ? await this.employmentCoordinator.getPendingApplications(waId) : { applications: [] };
           const approvalList = (pending.applications || []).map((a, i) =>
             `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Link: ${a.application_url || 'not supplied by source'}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve this one, or *SKIP ${a.application_ref}* to decline.`
           );
@@ -4228,7 +4226,7 @@ export class WhatsAppSessionEngine {
       // Persist against the exact question text. ATS submission can use this only
       // when the employer's live field label matches exactly.
       const answeredQuestion = result.pack.screeningAnswers[Number(screeningAnswerMatch[1]) - 1];
-      const answerLink = await this.employmentJourney.saveCandidateApplicationAnswer(
+      const answerLink = await this.employmentCoordinator.saveCandidateApplicationAnswer(
         waId, { kind: 'custom', fieldId: answeredQuestion.question }, screeningAnswerMatch[2]
       );
       return { text: 'Saved as *your answer*, not independently verified.\n\n' +
@@ -4257,7 +4255,7 @@ export class WhatsAppSessionEngine {
       const index = Number(preparePackMatch[1]) - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
       if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
-      const savedScreening = await this.employmentJourney.getCandidateApplicationAnswers(waId);
+      const savedScreening = await this.employmentCoordinator.getCandidateApplicationAnswers(waId);
       const packProfile = {
         ...careerProfile,
         leverAnswers: {
@@ -4366,7 +4364,7 @@ export class WhatsAppSessionEngine {
         return { text: `💼 Let's build your professional job-seeker profile first. What kind of work are you looking for?` };
       }
       let matches = { success: false, vacancies: [] };
-      try { matches = await this.employmentJourney.findMatchingVacancies(profile, { limit: 10 }); } catch (_) {}
+      try { matches = await this.employmentCoordinator.findMatchingVacancies(profile, { limit: 10 }); } catch (_) {}
       if (!matches.success || !matches.vacancies.length) {
         return { text: `💼 *Your job search is ready.*\n\nI do not currently have a matching, current vacancy from a connected and verified source. I will not invent jobs, employers or salaries. Your profile and CV remain available while we wait for credible listings.` };
       }
@@ -4375,8 +4373,8 @@ export class WhatsAppSessionEngine {
       let pending = { applications: [] };
       if (profile.applicationMandate === true) {
         try {
-          await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
-          pending = await this.employmentJourney.getPendingApplications(waId);
+          await this.employmentCoordinator.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
+          pending = await this.employmentCoordinator.getPendingApplications(waId);
         } catch (_) {}
       }
       const pendingByVacancy = new Map((pending.applications || []).map((a) => [a.title + '|' + a.company_name, a]));
