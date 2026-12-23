@@ -36,7 +36,10 @@ async function applyCandidateCvCorrection({ db, profile, actorId, section, field
   const contactField = CV_CONTACT_FIELDS[String(fieldName || '').trim().toUpperCase()];
   const value = text(change, 2000);
   const phone = String(actorId || '').replace(/[^0-9]/g,'');
-  if (!field || !value || !Number.isSafeInteger(now) || !profile?.candidateId || !profile?.identityId || ! /^\d{7,15}$/.test(phone)) {
+  if (!['WORK_EXPERIENCE','EDUCATION','CONTACT_DETAILS'].includes(sectionKey) ||
+      (sectionKey === 'CONTACT_DETAILS' && !contactField) ||
+      (sectionKey !== 'CONTACT_DETAILS' && contactField) ||
+      !value || !Number.isSafeInteger(now) || !profile?.candidateId || !profile?.identityId || !/^\d{7,15}$/.test(phone)) {
     return fail('CANDIDATE_CV_CORRECTION_INPUT_INVALID');
   }
   let candidate, identity;
