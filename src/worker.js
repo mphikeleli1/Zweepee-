@@ -6587,6 +6587,34 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
     } });
     tasks.push(greenhouse_feedTask);
 
+    // Candidate vacancy matching remains a separate preparation-only task.
+    // It creates AWAITING_APPROVAL records; it cannot submit applications.
+    const employment_match_refreshTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_match_refresh', scheduledAt, work: async () => {
+      if (!env?.DB?.prepare || !env?.SESSIONS_KV?.get || !env?.SESSIONS_KV?.put) {
+        throw new Error('EMPLOYMENT_MATCH_REFRESH_NOT_CONFIGURED');
+      }
+      const leaseKey = 'employment_match_refresh_' + String(runId);
+      const lease = new IdempotencyManager(env.DB, env.SESSIONS_KV);
+      const claimed = await lease.checkAndLock(leaseKey);
+      if (claimed.isDuplicate) return { success: true, skipped: true, reason: 'EMPLOYMENT_MATCH_REFRESH_ALREADY_CLAIMED' };
+      const assertLeaseOwnership = () => lease.assertOwned(leaseKey);
+      try {
+        const guardedDb = createOwnershipGuardedD1(env.DB, assertLeaseOwnership);
+        const employmentMatcher = new EmploymentJourneyEngine(guardedDb);
+        const matchRefreshResult = await employmentMatcher.refreshAuthorisedCampaigns();
+        await lease.complete(leaseKey, {
+          runId, candidates: matchRefreshResult.candidates || 0,
+          applicationsQueued: matchRefreshResult.applicationsQueued || 0
+        });
+        console.log(`Employment candidate matching refresh: ${JSON.stringify(matchRefreshResult)}`);
+        return matchRefreshResult;
+      } catch (error) {
+        try { await lease.abandon(leaseKey); } catch {}
+        throw error;
+      }
+    } });
+    tasks.push(employment_match_refreshTask);
+
     const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
       // The scheduled state machine and stale-submission recovery are Core-owned.
       // Existing Worker employment records remain in DB and every write is fenced
