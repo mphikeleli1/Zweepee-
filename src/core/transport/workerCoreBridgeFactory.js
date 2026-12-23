@@ -292,6 +292,8 @@ export function createWorkerCoreBridge({
   async function handoverEmploymentJourney(input = {}) {
     const { identity, inboundClaim, sourcePayload, sourceVersion, coreJourney,
       employmentOnboarding, messageHash, now = Date.now() } = input;
+    const legacySource = coreJourney?.data?.legacySource;
+    const onboardingState = coreJourney?.data?.onboardingState;
     let checkpoint;
     try { checkpoint = typeof sourcePayload === 'string' ? JSON.parse(sourcePayload) : null; }
     catch (_) { checkpoint = null; }
@@ -306,8 +308,14 @@ export function createWorkerCoreBridge({
         pendingValue(checkpoint.pendingApplicationPack) ||
         pendingValue(checkpoint.cvAwaiting) ||
         employmentOnboarding?.source !== 'job_onboard_kv' ||
-        typeof employmentOnboarding.sourceHash !== 'string' ||
-        employmentOnboarding.sourceHash !== coreJourney.data?.legacySource?.sourceHash ||
+        !/^[a-f0-9]{64}$/.test(employmentOnboarding.sourceHash || '') ||
+        employmentOnboarding.sourceHash !== legacySource?.sourceHash ||
+        legacySource?.source !== 'job_onboard_kv' ||
+        legacySource?.verifiedPhone !== senderPhoneNumber ||
+        legacySource?.provider !== identity.provider ||
+        legacySource?.identityVersion !== identity.identityVersion ||
+        legacySource?.step !== onboardingState?.step ||
+        onboardingState?.isPaused === true ||
         coreJourney.data?.adapter !== 'employment.job_seeker_onboarding' ||
         coreJourney.actorId !== identity.actorId) {
       return { ok:false, code:'EMPLOYMENT_HANDOVER_INPUT_INVALID' };
