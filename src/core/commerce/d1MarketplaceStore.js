@@ -63,9 +63,12 @@ export function createD1MarketplaceStore(db, approvalStore) {
       if (current.status === 'PUBLISHED') return {ok:true,listing:current,replay:true};
       if (current.status !== 'DRAFT' || current.version !== expectedVersion) return fail('MARKETPLACE_LISTING_VERSION_CONFLICT');
       const approval = await approvalStore.get(actorId,approvalId);
-      const expectedAction = 'marketplace.publish:' + listingId;
+      const expectedAction = 'MARKETPLACE:LISTING:PUBLISH';
+      const expectedTarget = JSON.stringify({ provider: 'MARKETPLACE', domain: 'LISTING', accountId: listingId });
       if (!approval || approval.status !== 'CONSUMED' || approval.taskId !== current.source_task_id ||
-          approval.actionId !== expectedAction || approval.expiresAt <= now) return fail('MARKETPLACE_PUBLICATION_APPROVAL_MISMATCH');
+          approval.actionId !== expectedAction || approval.targetRef !== expectedTarget ||
+          approval.stateVersion !== current.version || !Number.isSafeInteger(approval.consumedAt) ||
+          approval.consumedAt > now || approval.expiresAt <= now) return fail('MARKETPLACE_PUBLICATION_APPROVAL_MISMATCH');
       const saved = await db.prepare(`UPDATE core_v2_marketplace_listings
         SET status='PUBLISHED',seller_contact_consent=1,publication_approval_id=?,
           publication_approval_action_id=?,version=version+1,published_at=?,updated_at=?,
