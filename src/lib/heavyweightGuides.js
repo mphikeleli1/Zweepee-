@@ -64,19 +64,6 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
     nextStep: 'Use CIPC BizPortal or eServices for current filings. CIPC APIVerse currently documents a read-only Companies API; its Filing API is marked Coming Soon. mrAI must use an authorised filing channel and must not claim a filing is lodged until CIPC confirms it.'
   },
-  TENDERS: {
-    steps: [
-      { key: 'category', question: 'What goods or services does your business supply?' },
-      { key: 'province', question: 'Which province can you deliver or provide services in?' },
-      { key: 'business', question: 'Is your business registered and on the Central Supplier Database (CSD)? Reply yes, no or not sure.' },
-      { key: 'tenderRef', question: 'Do you have a tender reference already, or are you looking for suitable opportunities? Do not send passwords or banking details.' }
-    ],
-    officialUrl: 'https://www.etenders.gov.za/',
-    prompt: 'Are you looking for tenders, checking eligibility, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
-    checklist: ['Goods/services category and delivery province', 'Business registration and CSD status (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
-    nextStep: 'Use the National Treasury eTenders portal to verify the live notice, closing date, documents and amendments before preparing a bid.'
-  }
-  ,
   CCMA: {
     steps: [
       { key: 'province', question: 'Which province is the workplace in, and where did you work?' },
