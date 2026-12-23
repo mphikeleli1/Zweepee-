@@ -25,6 +25,7 @@ import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessio
 import { shouldUseManagedGovernmentPortalHandoff } from './governmentPortalHandoffPolicy.js';
 import { getSaPublicServiceExecutionPolicy, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
 import { SA_GOVERNMENT_SUBMISSION_PARTNER_PROVIDER } from '../../commerce/submissionPartnerAdapter.js';
+import { renderTenderCoreResponse } from '../procurement/tenderResponse.js';
 
 const browserCloseAccepted = result => result === 'closing' || result === 'closed' ||
   result?.status === 'closing' || result?.status === 'closed' ||
@@ -1134,6 +1135,35 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{
             now:typeof input.now === 'function' ? input.now() : Date.now()
           });
+        }
+      }
+      const tenderResult = typeof result?.startedTask?.outcome === 'string' && result.startedTask.outcome.startsWith('TENDER_')
+        ? result.startedTask
+        : typeof result?.outcome === 'string' && result.outcome.startsWith('TENDER_') ? result : null;
+      const tenderResponseText = result?.ok && tenderResult ? renderTenderCoreResponse(tenderResult) : null;
+      if (tenderResponseText && tenderResult?.task?.taskId && !previewOnly &&
+          responseDispatcher && runtime.responseOutbox && typeof input.eventId === 'string' && input.eventId) {
+        try {
+          await assertWriteOwnership();
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId: identity.actorId, provider: input.provider, inboundEventId: input.eventId,
+            taskId: tenderResult.task.taskId,
+            executionId: 'public-tender-response:' + tenderResult.task.taskId + ':' + tenderResult.outcome,
+            recipient: identity.address.replace(/@c\\.us$/, ''), responseText: tenderResponseText
+          }, typeof input.now === 'function' ? input.now() : Date.now());
+          if (!queued?.ok) {
+            return { ...result, tenderResponseDelivery: { ok: false, code: queued.code || 'TENDER_RESPONSE_QUEUE_FAILED' } };
+          }
+          const delivery = await responseDispatcher.deliverPending(identity.actorId, {
+            now: typeof input.now === 'function' ? input.now() : Date.now()
+          });
+          return { ...result, tenderResponseDelivery: {
+            ok: delivery?.ok === true,
+            status: delivery?.ok === true ? 'SENT_OR_QUEUED' : 'QUEUED_PENDING',
+            result: delivery
+          } };
+        } catch (_) {
+          return { ...result, tenderResponseDelivery: { ok: false, code: 'TENDER_RESPONSE_DELIVERY_PENDING', retrySafe: true } };
         }
       }
       const saPreparation = result?.startedTask?.outcome === 'SA_SERVICE_PACK_PREPARED'
