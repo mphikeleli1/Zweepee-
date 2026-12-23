@@ -1571,16 +1571,21 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           let bridge;
           let identity;
           let mediaResolver = null;
+          let providerMediaRef = null;
           try {
             bridge = createWorkerCoreBridge({
               env, senderLock, senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
               executionService: null, capabilityAdapters: {}, modalityAdapters: {},
               previewOnly: false,
               modalityAdapterContext: {
-                resolveDocumentMedia: async ({ provider, eventId, mediaRef }) =>
-                  mediaResolver
-                    ? mediaResolver.resolve({ provider, eventId, mediaRef, expectedType: 'DOCUMENT' })
-                    : { ok: false, code: 'TENDER_DOCUMENT_MEDIA_RESOLVER_UNAVAILABLE' }
+                resolveDocumentMedia: async ({ provider, eventId, mediaRef }) => {
+                  if (!mediaResolver || !providerMediaRef || mediaRef !== pending.mediaRef) {
+                    return { ok: false, code: 'TENDER_DOCUMENT_MEDIA_REFERENCE_MISMATCH' };
+                  }
+                  return mediaResolver.resolve({
+                    provider, eventId, mediaRef: providerMediaRef, expectedType: 'DOCUMENT'
+                  });
+                }
               }
             });
             identity = await bridge.resolveActor({
@@ -1599,17 +1604,21 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           mediaResolver = createGreenApiMediaReferenceRegistry({
             fetchImpl: globalThis.fetch, maxBytes: 10 * 1024 * 1024, timeoutMs: 12000
           });
-          const mediaRef = mediaResolver.register({
+          providerMediaRef = mediaResolver.register({
             provider: pending.provider, eventId: pending.mediaEventId,
             url: pending.mediaUrl, fileName: pending.fileName
           });
-          if (!mediaRef) return await rejectTenderButton('TENDER_DOCUMENT_MEDIA_REFERENCE_INVALID', true);
+          if (!providerMediaRef || typeof pending.mediaRef !== 'string' ||
+              pending.mediaRef !== 'tender-media:' + token) {
+            mediaResolver.clear();
+            return await rejectTenderButton('TENDER_DOCUMENT_MEDIA_REFERENCE_INVALID', true);
+          }
           let attached;
           try {
             attached = await bridge.runtime.approveAndAttachTenderDocument({
               actorId: identity.actorId, taskId: pending.taskId,
               provider: pending.provider, eventId: pending.mediaEventId,
-              mediaRef, mimeType: pending.mimeType, fileName: pending.fileName,
+              mediaRef: pending.mediaRef, mimeType: pending.mimeType, fileName: pending.fileName,
               now: Date.now()
             });
           } catch (_) { attached = { ok: false, code: 'TENDER_DOCUMENT_ATTACHMENT_FAILED', retrySafe: true }; }
@@ -1904,7 +1913,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 schemaVersion: 1, token, status: 'AWAITING_EXACT_BUTTON',
                 actorId: tenderIdentity.actorId, senderPhone: normalizeVerifiedWhatsAppSender(sender),
                 taskId: tenderDocumentTask.taskId, provider: 'GREEN_API',
-                mediaEventId, mediaUrl, mimeType: mediaMime, fileName,
+                mediaEventId, mediaUrl, mediaRef: 'tender-media:' + token, mimeType: mediaMime, fileName,
                 expiresAt: Date.now() + 10 * 60 * 1000
               };
               const encryptedPending = await encryptInboundPayload(pending, vaultKey);
