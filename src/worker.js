@@ -2697,8 +2697,15 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
           const pdfToken = [...crypto.getRandomValues(new Uint8Array(32))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
           const docxToken = [...crypto.getRandomValues(new Uint8Array(32))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
-          const pdfBinary = btoa(String.fromCharCode(...pdfBytes));
-          const docxBinary = btoa(String.fromCharCode(...docxBytes));
+          const encodeBinary = bytes => {
+            let binary = '';
+            for (let offset=0;offset<bytes.length;offset+=0x8000) {
+              binary += String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+            }
+            return btoa(binary);
+          };
+          const pdfBinary = encodeBinary(pdfBytes);
+          const docxBinary = encodeBinary(docxBytes);
           const pdfKey = 'generated-cv/' + pdfToken;
           const docxKey = 'generated-cv-docx/' + docxToken;
           const assertDeliveryOwnership = async () => {
@@ -2906,6 +2913,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               env, senderLock,
               senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
               deliverApplicationPack:deliverCoreApplicationPack,
+              deliverCandidateCv:deliverCoreCandidateCv,
               executionService: sessionEngine.universalExecution?.service || null,
               capabilityAdapters: {}, modalityAdapters: {},
               previewOnly: false,
