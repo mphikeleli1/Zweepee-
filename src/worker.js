@@ -5323,79 +5323,51 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
-      const order = await env.DB.prepare(
-        'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
-      ).bind(orderId).first();
-      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
-        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-      });
-      const accountCode = accountRole === 'platform' ? 'none' :
-        accountRole === 'restaurant' ? order.paystack_restaurant_subaccount_code :
-          order.paystack_courier_subaccount_code;
-      if (order.payment_status !== 'PAID' || !accountCode) {
-        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'PAID_ORDER_AND_SAVED_ACCOUNT_REQUIRED' }), {
-          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-        });
-      }
       const checkedAt = Date.now();
-      const evidence = await fetchFoodSettlementEvidence({
-        secretKey: env.PAYSTACK_SECRET_KEY, order, accountRole, accountCode
+      const claimKey = 'food_settlement_reconcile_'+orderId+'_'+Math.floor(checkedAt/60000);
+      const lease = new IdempotencyManager(env.DB,env.SESSIONS_KV);
+      let claim;
+      try { claim = await lease.checkAndLock(claimKey); }
+      catch (_) { return new Response(JSON.stringify({error:'Settlement reconciliation ownership unavailable'}),{
+        status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+      }); }
+      if (claim.isDuplicate) return new Response(JSON.stringify({error:'Settlement reconciliation for this order is already processing or was completed in this time window'}),{
+        status:409,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
       });
-      const accountState = evidence.scanComplete ? evidence.state : 'UNKNOWN';
-      for (const match of evidence.matches) {
-        await env.DB.prepare(`INSERT INTO food_order_settlement_evidence
-          (order_id, account_role, settlement_id, settlement_status, transaction_status,
-           transaction_id, transaction_reference, settlement_date, currency, checked_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(order_id, account_role, settlement_id) DO UPDATE SET
-            settlement_status=excluded.settlement_status,
-            transaction_status=excluded.transaction_status,
-            transaction_id=excluded.transaction_id,
-            transaction_reference=excluded.transaction_reference,
-            settlement_date=excluded.settlement_date,
-            currency=excluded.currency,
-            checked_at=excluded.checked_at`)
-          .bind(orderId, accountRole, match.settlementId, match.settlementStatus,
-            match.transactionStatus, match.transactionId, match.transactionReference,
-            match.settlementDate, match.currency, checkedAt).run();
-      }
-      await env.DB.prepare(`INSERT INTO food_order_settlement_checks
-        (order_id, account_role, account_code, state, scan_complete, match_count, checked_at, reason)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(order_id, account_role) DO UPDATE SET
-          account_code=excluded.account_code, state=excluded.state,
-          scan_complete=excluded.scan_complete, match_count=excluded.match_count,
-          checked_at=excluded.checked_at, reason=excluded.reason`)
-        .bind(orderId, accountRole, accountCode, accountState, evidence.scanComplete ? 1 : 0,
-          evidence.matches.length, checkedAt, evidence.reason || null).run();
-
-      const stored = await env.DB.prepare(
-        'SELECT account_role, state, scan_complete, match_count FROM food_order_settlement_checks WHERE order_id=?'
-      ).bind(orderId).all();
-      const checks = stored.results || [];
-      const byRole = new Map(checks.map(item => [item.account_role, item]));
-      const roles = ['restaurant', 'courier', 'platform'];
-      const allSettled = roles.every(role => {
-        const item = byRole.get(role);
-        return item && item.state === 'SETTLED' && Number(item.scan_complete) === 1 &&
-          Number(item.match_count) === 1;
-      });
-      const anyUnknown = checks.some(item => item.state === 'UNKNOWN' || Number(item.scan_complete) !== 1);
-      const anySettled = checks.some(item => item.state === 'SETTLED');
-      const anyFailed = checks.some(item => item.state === 'FAILED');
-      const aggregateState = allSettled ? 'SETTLED' :
-        anyUnknown ? 'UNKNOWN' :
-          anySettled ? 'PARTIALLY_SETTLED' :
-            anyFailed ? 'FAILED' :
-              checks.length ? 'PENDING' : 'NOT_CHECKED';
-      const reasons = checks.filter(item => item.state === 'UNKNOWN').map(item => item.account_role);
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET settlement_reconciliation_state=?, settlement_reconciliation_checked_at=?,
-            settlement_reconciliation_error=?
-        WHERE order_id=? AND payment_status='PAID' AND paystack_transaction_id=?`)
-        .bind(aggregateState, checkedAt, reasons.length ? `REVIEW_REQUIRED:${reasons.join(',')}` : null,
-          orderId, order.paystack_transaction_id).run();
-
+      const assertSettlementOwnership = () => lease.assertOwned(claimKey);
+      try {
+        const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertSettlementOwnership);
+        const order = await guardedFoodDb.prepare(
+          'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
+        ).bind(orderId).first();
+        if (!order) {
+          await lease.abandon(claimKey);
+          return new Response(JSON.stringify({status:'not_found'}),{
+            status:404,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
+        const accountCode = accountRole === 'platform' ? 'none' :
+          accountRole === 'restaurant' ? order.paystack_restaurant_subaccount_code :
+            order.paystack_courier_subaccount_code;
+        if (order.payment_status !== 'PAID' || !accountCode) {
+          await lease.abandon(claimKey);
+          return new Response(JSON.stringify({status:'not_eligible',reason:'PAID_ORDER_AND_SAVED_ACCOUNT_REQUIRED'}),{
+            status:409,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
+        const evidence = await fetchFoodSettlementEvidence({
+          secretKey:env.PAYSTACK_SECRET_KEY,order,accountRole,accountCode
+        });
+        const accountState = evidence.scanComplete ? evidence.state : 'UNKNOWN';
+        const coreRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertSettlementOwnership});
+        const recorded = await coreRuntime.recordLegacyFoodSettlementReconciliation({
+          orderId,accountRole,accountCode,accountState,scanComplete:evidence.scanComplete,
+          matches:evidence.matches,checkedAt,reason:evidence.reason||null,
+          transactionId:String(order.paystack_transaction_id||'')
+        });
+        if (!recorded?.ok) throw new Error(recorded?.code||'CORE_FOOD_SETTLEMENT_RECONCILIATION_FAILED');
+        await lease.complete(claimKey,{orderId,accountRole,aggregateState:recorded.aggregateState,checkedAt});
+        const aggregateState = recorded.aggregateState;
       return new Response(JSON.stringify({
         status: aggregateState,
         account: accountRole,
@@ -5411,6 +5383,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         checkedAt
       }), { status: evidence.scanComplete ? 200 : 202,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        try { await lease.abandon(claimKey); } catch (_) {}
+        console.error('[food-settlement-reconcile] Core write failed safely:',error?.message||'unknown');
+        return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:'CORE_FOOD_SETTLEMENT_RECONCILIATION_FAILED'}),{
+          status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'60'}
+        });
+      }
     }
 
     if (path === '/api/v25/food/operations/review/resolve' && method === 'POST') {
