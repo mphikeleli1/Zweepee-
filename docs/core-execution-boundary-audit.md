@@ -119,3 +119,6 @@ Remaining cutover gates:
 - `assertOwned()` now rejects a claim whose last durable renewal is at least 120 seconds old. A later worker can reclaim only through the existing compare-and-set on the exact observed timestamp and previous lock token.
 - Operator recovery abandons unresolved claims on rejected, safe-retry, and exception exits. Scheduled courier recovery completes only after a confirmed booking; otherwise it abandons the lease for stale-window recovery. This prevents returned requests from continuing to renew abandoned work indefinitely.
 - Added tests for stale-claim rejection, abandoned-claim persistence, concurrent D1 claim exclusion, ambiguous courier lookup (no rebooking), definitive not-found (one booking), and provider-found recovery (persist without resubmission). Tests have not been run.
+
+- Scheduled courier recovery no longer bulk-rewrites stale legacy `PROCESSING` booking rows to `UNCERTAIN` in Worker code. It selects stale attempts by `courier_booking_attempted_at`, claims each order, then lets Core import the ambiguous state as `BOOKING_PENDING` and perform provider-lookup-first reconciliation under the same operation lease.
+- Stale WhatsApp notice-state bookkeeping is still performed by the scheduled Worker path and remains a separate migration item; it is not treated as courier booking evidence.
