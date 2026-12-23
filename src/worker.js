@@ -6111,11 +6111,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         await queueFoodNotice({orderId:notice.order_id,kind:'restaurant-order-request',phone:notice.owner_phone,text:message});
       }
       await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
-        WHERE status='PAID' AND courier_booking_state='PROCESSING'
-          AND courier_booking_attempted_at<? AND courier_booking_id IS NULL`)
-        .bind(now, now - 5 * 60 * 1000).run();
-      await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
@@ -6131,15 +6126,17 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         actual_restaurant_share_cents,actual_courier_share_cents,actual_integration_share_cents,
         actual_paystack_share_cents,paystack_fee_cents,
         courier_provider,courier_quote_id,quote_expires_at,courier_booking_id,courier_tracking_url,delivery_status,
-        courier_booking_state,courier_booking_customer_notice_state,courier_booking_owner_notice_state,
+        courier_booking_state,courier_booking_attempted_at,courier_booking_customer_notice_state,courier_booking_owner_notice_state,
         courier_failure_customer_notice_state,courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status IN ('PAID','COURIER_BOOKED','DELIVERED') AND payment_status='PAID'
           AND payment_split_state='VERIFIED'
-          AND ((courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-            AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING'))
+          AND ((courier_booking_id IS NULL AND (
+              (courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
+                AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING'))
+              OR (courier_booking_state='PROCESSING' AND courier_booking_attempted_at<?)))
             OR (courier_booking_id IS NOT NULL AND
               (courier_booking_customer_notice_state='PENDING' OR courier_booking_owner_notice_state='PENDING')))
-        ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+        ORDER BY paid_at ASC LIMIT 20`).bind(now,now-5*60*1000).all();
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
