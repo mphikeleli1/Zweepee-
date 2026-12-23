@@ -57,15 +57,16 @@ export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurant
       source:'PAYSTACK_WEBHOOK', eventId:String(eventId)
     });
     if (!settlement?.ok) {
-      const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
-        eventId:String(eventId),paymentReference:String(paymentData.reference),amountCents,
-        status:'NEEDS_RECONCILIATION',
-        resolutionNote:'Shared settlement coordinator rejected payment: ' + String(settlement?.reason || 'unknown').slice(0,300),
-        now:Date.now()
-      });
-      if (!recorded?.ok) return { ok:false, reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE', fulfillmentStarted:false };
-      return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
-        fulfillmentStarted:false, reason:settlement.reason };
+      // Do not acknowledge the provider webhook merely because a secondary
+      // reconciliation note could be written. A failed settlement may mean
+      // the authoritative split ledger or paid-order CAS was not committed.
+      // Leave the event retryable; the settlement path is transaction-id
+      // idempotent and re-reads durable order state before fulfilment.
+      return {
+        ok:false,
+        reason:settlement?.reason || 'CORE_FOOD_PAYMENT_SETTLEMENT_FAILED',
+        fulfillmentStarted:false
+      };
     }
     return { ...settlement, orderId:String(order.order_id) };
 }
