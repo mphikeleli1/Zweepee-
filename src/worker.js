@@ -1591,6 +1591,20 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (!coreResult?.ok) {
             return await rejectApprovalHandoff(coreResult?.code || 'CORE_APPROVAL_HANDOFF_FAILED', coreResult?.retrySafe === true);
           }
+          let marketplaceConfirmation = null;
+          if (coreResult.outcome === 'MARKETPLACE_LISTING_PUBLISHED' && coreResult.replayed !== true) {
+            try {
+              await assertInboundSenderOwnership(senderLock);
+              const sent = await transportAdapter.sendMessage(sender, {
+                text: 'Your Marketplace listing is now published. Buyers can find it in Marketplace. Your WhatsApp number and personal contact details remain private. No payment or sale has taken place.'
+              });
+              marketplaceConfirmation = sent?.success === true
+                ? {status:'SENT',messageId:sent.messageId || null}
+                : {status:'DELIVERY_UNCONFIRMED'};
+            } catch (_) {
+              marketplaceConfirmation = {status:'DELIVERY_UNCERTAIN'};
+            }
+          }
           let delivery;
           try {
             const identity = await coreBridge.resolveActor({
@@ -1608,6 +1622,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             success: true,
             handled: 'core-typed-button',
             coreResult,
+            ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
             responseDelivery: delivery
           }), { headers: { 'Content-Type': 'application/json' } });
         }
