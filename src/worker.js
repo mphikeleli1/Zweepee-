@@ -4623,8 +4623,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   actorId: foundOrder.order.actor_id
                 });
                 if (linked?.ok && linked.provider === 'GREEN_API' && typeof linked.address === 'string') {
-                  const phone = linked.address.replace(/@c\\.us$/,'');
-                  if (/^\\d{7,15}$/.test(phone)) {
+                  const phone = linked.address.replace(/@c\.us$/,'');
+                  if (/^\d{7,15}$/.test(phone)) {
                     const queued = await paymentRuntime.responseOutbox.enqueue({
                       actorId: foundOrder.order.actor_id, provider: 'GREEN_API',
                       inboundEventId: 'paystack-payment:' + paymentReference,
