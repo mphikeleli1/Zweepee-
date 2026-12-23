@@ -1,5 +1,6 @@
 -- Core-owned payment and refund evidence for universal merchant orders.
 -- This migration is for the isolated Core D1 only. Never apply to Worker DB.
+ALTER TABLE core_v2_merchant_orders ADD COLUMN customer_email TEXT;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_checkout_url TEXT;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_expires_at INTEGER;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_transaction_id TEXT;
