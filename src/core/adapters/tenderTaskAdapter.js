@@ -113,8 +113,9 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       sourceFailure: sourceFailure ? { code: sourceFailure.code, retrySafe: true } : null,
       sourceSearch,
       sourceLookup,
-      listingVerification: sourceLookup?.found === false ? 'REFERENCE_NOT_FOUND_IN_TREASURY_FEED'
-        : 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
+      listingVerification: sourceFailure ? 'SOURCE_UNAVAILABLE'
+        : sourceLookup?.found === false ? 'REFERENCE_NOT_FOUND_IN_TREASURY_FEED'
+          : 'OFFICIAL_NOTICE_REVIEW_REQUIRED',
       statusVerification: task.intent === 'PUBLIC_TENDER_STATUS'
         ? (sourceFailure ? 'SOURCE_UNAVAILABLE' : sourceLookup?.found === true ? 'SOURCE_SNAPSHOT_ONLY' : 'NOT_FOUND_IN_TREASURY_FEED')
         : 'NOT_REQUESTED',
@@ -130,7 +131,7 @@ export function createTenderTaskAdapter({ taskStore, journeyStore, tenderSearchC
       }
     }, now);
     return saved.ok
-      ? { ok: true, outcome: sourceFailure ? 'TENDER_SOURCE_UNAVAILABLE'
+      ? { ok: true, outcome: sourceFailure ? sourceFailure.code
           : preparedActionRef.preparationStatus === 'REFERENCE_REQUIRES_OFFICIAL_VERIFICATION'
           ? 'TENDER_REFERENCE_REQUIRES_OFFICIAL_VERIFICATION'
           : task.intent === 'PUBLIC_TENDER_STATUS' && sourceLookup?.found !== true
