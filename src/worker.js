@@ -3017,8 +3017,16 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                       ...imported.journeyInput,schemaVersion:1,status:'ACTIVE',version:1,
                       createdAt:now,updatedAt:now
                     };
+                    const coreMessageText = String(incomingForIntent || messageText || '').trim();
+                    const coreMessagePayload = {
+                      schemaVersion:'2.0',
+                      content:{type:'TEXT',text:coreMessageText},
+                      correlationId:null
+                    };
                     const messageDigest = await crypto.subtle.digest(
-                      'SHA-256',new TextEncoder().encode(String(incomingForIntent || messageText || ''))
+                      'SHA-256',new TextEncoder().encode(JSON.stringify({
+                        message:coreMessageText,payload:coreMessagePayload
+                      }))
                     );
                     const messageHash = [...new Uint8Array(messageDigest)]
                       .map(byte=>byte.toString(16).padStart(2,'0')).join('');
