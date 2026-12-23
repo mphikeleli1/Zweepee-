@@ -9,7 +9,7 @@ const fail = (code, extra = {}) => ({ok:false,code,...extra});
 function readApprovalId(buttonId) {
   if (typeof buttonId !== 'string' || !buttonId.startsWith(PREFIX)) return null;
   const id = buttonId.slice(PREFIX.length);
-  return /^mplpub-[A-Za-z0-9._:-]{3,140}-[1-9][0-9]*$/.test(id) ? id : null;
+  return /^mplpub-[A-Za-z0-9._:-]{3,180}$/.test(id) ? id : null;
 }
 
 export function createMarketplacePublicationButtonAdapter({ approveMarketplacePublication } = {}) {
