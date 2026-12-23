@@ -47,6 +47,7 @@ import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
 import { createUniversalMerchantOrderStore } from './commerce/universalMerchantOrderStore.js';
+import { createD1MarketplaceStore } from './commerce/d1MarketplaceStore.js';
 import { createUniversalMerchantOrderApprovalAdapter } from './transport/universalMerchantOrderApprovalAdapter.js';
 import { createUniversalMerchantCollectionConfirmationAdapter } from './transport/universalMerchantCollectionConfirmationAdapter.js';
 import { createUniversalMerchantPaymentCoordinator } from './commerce/universalMerchantPaymentCoordinator.js';
@@ -235,7 +236,8 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
-  const marketplacePreparation = createMarketplacePreparationTaskAdapter({ taskStore, journeyStore });
+  const marketplaceStore = createD1MarketplaceStore(db, approvalStore);
+  const marketplacePreparation = createMarketplacePreparationTaskAdapter({ taskStore, journeyStore, marketplaceStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
   const travelPreparation = createTravelPreparationTaskAdapter({ taskStore, journeyStore });
   const healthNavigation = createHealthNavigationTaskAdapter({ taskStore, journeyStore });
