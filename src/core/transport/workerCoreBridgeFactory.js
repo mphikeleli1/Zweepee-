@@ -1135,9 +1135,66 @@ export function createWorkerCoreBridge({
     async requestUniversalMerchantRefund({ orderId, idempotencyKey, amountCents, reason, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
       if (!identity?.ok) return identity;
-      return runtime.requestUniversalMerchantRefund({
+      const requested = await runtime.requestUniversalMerchantRefund({
         actorId: identity.actorId, orderId, idempotencyKey, amountCents, reason
       }, now);
+      if (!requested?.ok) return requested;
+      const reviewerList = await runtime.getUniversalMerchantRefundReviewers(orderId, now);
+      if (!reviewerList?.ok || !reviewerList.reviewers?.length) {
+        return { ...requested, reviewerNotifications: [], reviewStatus: 'NO_ACTIVE_REVIEWERS_CONFIGURED' };
+      }
+      const refundResult = await runtime.getUniversalMerchantRefund(requested.refundId);
+      if (!refundResult?.ok) return { ...requested, reviewerNotifications: [], reviewStatus: 'REFUND_LOOKUP_FAILED' };
+      const notifications = [];
+      for (const reviewer of reviewerList.reviewers) {
+        const target = await actorLinkStore.resolveRecipient({ actorId: reviewer.actor_id, now });
+        if (!target?.ok || !['GREEN_API','META_WEBHOOK'].includes(target.provider) ||
+            typeof target.address !== 'string') {
+          notifications.push({ role: reviewer.role, status: 'RECIPIENT_NOT_VERIFIED' });
+          continue;
+        }
+        const phone = target.address.replace(/@c\\.us$/,'');
+        if (!/^\\d{7,15}$/.test(phone)) {
+          notifications.push({ role: reviewer.role, status: 'RECIPIENT_INVALID' });
+          continue;
+        }
+        const queued = await runtime.responseOutbox.enqueue({
+          actorId: reviewer.actor_id, provider: target.provider, inboundEventId: eventId,
+          taskId: requested.refundId,
+          executionId: 'merchant-refund-review:' + requested.refundId + ':' + reviewer.role,
+          recipient: phone,
+          responseText: 'A customer has requested a mrAI merchant refund of R' +
+            (Number(refundResult.refund.amount_cents) / 100).toFixed(2) +
+            '. Review the request and use the secure approval button that follows. A second, independent reviewer is required. No refund has been submitted.'
+        }, now);
+        if (!queued?.ok) {
+          notifications.push({ role: reviewer.role, status: 'OUTBOX_REJECTED' });
+          continue;
+        }
+        const delivery = responseDispatcher
+          ? await responseDispatcher.deliverPending(reviewer.actor_id, { now })
+          : { ok: false };
+        const sent = delivery?.outcomes?.some(item => item.ok && item.status === 'SENT') === true;
+        if (!sent || typeof sendInteractiveApproval !== 'function') {
+          notifications.push({ role: reviewer.role, status: 'NOTICE_QUEUED_NO_BUTTON' });
+          continue;
+        }
+        try {
+          await assertWriteOwnership();
+          const button = await sendInteractiveApproval(phone, {
+            text: 'Authorise this refund review step. Your identity and role are checked by Core; one person cannot approve both stages.',
+            buttons: [{
+              buttonId: 'core:v1:merchant-refund-review:' + requested.refundId + ':' + reviewer.role,
+              buttonText: reviewer.role === 'MERCHANT_REFUND_APPROVER' ? 'Approve refund' : 'Independent review'
+            }]
+          });
+          notifications.push({ role: reviewer.role, status: button?.success === true ? 'BUTTON_SENT' : 'BUTTON_DELIVERY_UNCERTAIN' });
+        } catch {
+          notifications.push({ role: reviewer.role, status: 'BUTTON_DELIVERY_UNCERTAIN' });
+        }
+      }
+      return { ...requested, reviewerNotifications: notifications,
+        reviewStatus: notifications.every(item => item.status === 'BUTTON_SENT') ? 'REVIEWERS_NOTIFIED' : 'REVIEW_NOTIFICATION_INCOMPLETE' };
     },
     async approveAndSubmitUniversalMerchantRefund({ refundId, role, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
