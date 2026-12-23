@@ -168,6 +168,29 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   ].filter(([file, pattern]) => pattern.test(get(file))).map(([file]) => file);
 
   const employmentHandoverChecks = {
+    activeEmploymentOnboardingTransferUsesExistingConverter:
+      worker.includes("import { inspectLegacyEmploymentOnboardingState }") &&
+      worker.includes('inspectLegacyEmploymentOnboardingState({') &&
+      worker.includes("snapshot:{ok:true,source:'job_onboard_kv'") &&
+      worker.includes("employmentOnboarding:{source:'job_onboard_kv',sourceHash:imported.sourceHash}"),
+    activeEmploymentTransferUsesOneCrossDatabaseOwnerProtocol:
+      coreBridgeFactory.includes('async function readLegacyJourneyCheckpoint()') &&
+      coreBridgeFactory.includes('async function handoverEmploymentJourney(input = {})') &&
+      coreBridgeFactory.includes("employmentOnboarding?.source !== 'job_onboard_kv'") &&
+      coreBridgeFactory.includes("checkpoint.jobOnboardingActive !== true") &&
+      worker.includes('handoverBridge.readLegacyJourneyCheckpoint()') &&
+      worker.includes('handoverBridge.handoverEmploymentJourney({') &&
+      worker.includes("employmentOwnerState = {owner:'UNAVAILABLE'}"),
+    activeEmploymentTransferBindsExactCoreInboundFingerprint:
+      worker.includes("schemaVersion:'2.0'") &&
+      worker.includes("content:{type:'TEXT',text:coreMessageText}") &&
+      worker.includes('message:coreMessageText,payload:coreMessagePayload'),
+    employmentContinuityPolicyUsesDomainRevalidation:
+      continuityPolicy.includes("jobOnboardingActive: 'revalidate'") &&
+      continuityPolicy.includes("parkedJobOnboarding: 'revalidate'") &&
+      continuityPolicy.includes("pendingLeverQuestions: 'revalidate'") &&
+      continuityPolicy.includes("pendingApplicationPack: 'revalidate'") &&
+      continuityPolicy.includes("cvAwaiting: 'revalidate'"),
     bridgeOwnsCombinedHandover: coreBridgeFactory.includes('async function handoverEmploymentJourney') &&
       coreBridgeFactory.includes('async function recoverEmploymentOwnerState') &&
       coreBridgeFactory.includes('async function recoverEmploymentHandover'),
@@ -246,8 +269,10 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     durableObjectCommitIsReplaySafe: personalAgent.includes("current.owner === 'CORE' && current.actorId === actorId") &&
       personalAgent.includes("replay: true"),
     pendingEmploymentReviewStateRequiresDomainReview:
-      continuityPolicy.includes("pendingLeverQuestions: 'manual_review'") &&
-      continuityPolicy.includes("cvAwaiting: 'manual_review'"),
+      continuityPolicy.includes("pendingLeverQuestions: 'revalidate'") &&
+      continuityPolicy.includes("cvAwaiting: 'revalidate'") &&
+      coreBridgeFactory.includes('pendingValue(checkpoint.pendingLeverQuestions)') &&
+      coreBridgeFactory.includes('pendingValue(checkpoint.cvAwaiting)'),
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
       worker.includes("env?.CORE_V2_WHATSAPP_ENABLED === 'true'") &&
       worker.includes("env?.CORE_DB?.prepare"),
