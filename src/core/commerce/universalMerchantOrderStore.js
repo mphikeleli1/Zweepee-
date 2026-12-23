@@ -180,7 +180,58 @@ export function createUniversalMerchantOrderStore(db) {
       if (!saved || saved.actor_id !== input.actorId ||
           saved.payment_reference !== reference || saved.payment_transaction_id !== transactionId ||
           saved.payload_hash !== input.payloadHash) return fail('LEGACY_FOOD_ORDER_IMPORT_CONFLICT');
-      return { ok:true, order:saved, replay:Number(result?.meta?.changes || 0) !== 1 };
+      const split = {
+        restaurantCode:String(input.paystackRestaurantSubaccountCode || ''),
+        courierCode:String(input.paystackCourierSubaccountCode || ''),
+        expectedRestaurant:Number(input.expectedRestaurantShareCents),
+        expectedCourier:Number(input.expectedCourierShareCents),
+        expectedPlatform:Number(input.expectedPlatformShareCents),
+        actualRestaurant:Number(input.actualRestaurantShareCents),
+        actualCourier:Number(input.actualCourierShareCents),
+        actualIntegration:Number(input.actualIntegrationShareCents),
+        actualPaystack:Number(input.actualPaystackShareCents),
+        paystackFee:input.paystackFeeCents === null || input.paystackFeeCents === undefined
+          ? null : Number(input.paystackFeeCents)
+      };
+      if (!/^ACCT_[A-Za-z0-9]{6,}$/.test(split.restaurantCode) ||
+          !/^ACCT_[A-Za-z0-9]{6,}$/.test(split.courierCode) ||
+          split.restaurantCode === split.courierCode ||
+          !cents(split.expectedRestaurant) || !cents(split.expectedCourier) ||
+          !cents(split.expectedPlatform,true) ||
+          split.expectedRestaurant + split.expectedCourier + split.expectedPlatform !== total ||
+          !cents(split.actualRestaurant) || !cents(split.actualCourier) ||
+          !cents(split.actualIntegration,true) || !cents(split.actualPaystack,true) ||
+          split.actualRestaurant !== split.expectedRestaurant ||
+          split.actualCourier !== split.expectedCourier ||
+          split.actualIntegration + split.actualPaystack !== split.expectedPlatform ||
+          split.actualRestaurant + split.actualCourier + split.actualIntegration + split.actualPaystack !== total ||
+          (split.paystackFee !== null && !cents(split.paystackFee,true))) {
+        return fail('LEGACY_FOOD_PAYMENT_SPLIT_EVIDENCE_INVALID');
+      }
+      await db.prepare(`INSERT OR IGNORE INTO core_v2_food_payment_split_evidence
+        (order_id,payment_provider,payment_reference,payment_transaction_id,currency,
+         restaurant_subaccount_code,courier_subaccount_code,
+         expected_restaurant_share_cents,expected_courier_share_cents,expected_platform_share_cents,
+         actual_restaurant_share_cents,actual_courier_share_cents,actual_integration_share_cents,
+         actual_paystack_share_cents,paystack_fee_cents,split_state,recorded_at)
+        VALUES (?,'PAYSTACK',?,?,'ZAR',?,?,?,?,?,?,?,?,?,?,'VERIFIED',?)`)
+        .bind(orderId,reference,transactionId,split.restaurantCode,split.courierCode,
+          split.expectedRestaurant,split.expectedCourier,split.expectedPlatform,
+          split.actualRestaurant,split.actualCourier,split.actualIntegration,
+          split.actualPaystack,split.paystackFee,now).run();
+      const splitSaved = await db.prepare(`SELECT * FROM core_v2_food_payment_split_evidence
+        WHERE order_id=? LIMIT 1`).bind(orderId).first();
+      if (!splitSaved || splitSaved.payment_reference !== reference ||
+          splitSaved.payment_transaction_id !== transactionId ||
+          splitSaved.restaurant_subaccount_code !== split.restaurantCode ||
+          splitSaved.courier_subaccount_code !== split.courierCode ||
+          Number(splitSaved.actual_restaurant_share_cents) !== split.actualRestaurant ||
+          Number(splitSaved.actual_courier_share_cents) !== split.actualCourier ||
+          Number(splitSaved.actual_integration_share_cents) !== split.actualIntegration ||
+          Number(splitSaved.actual_paystack_share_cents) !== split.actualPaystack) {
+        return fail('LEGACY_FOOD_PAYMENT_SPLIT_CORE_CONFLICT');
+      }
+      return { ok:true, order:saved, paymentSplit:splitSaved, replay:Number(result?.meta?.changes || 0) !== 1 };
     },
 
     async getOwnedOrder(actorId, orderId) {
