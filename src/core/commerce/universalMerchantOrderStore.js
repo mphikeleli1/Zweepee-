@@ -105,7 +105,7 @@ export function createUniversalMerchantOrderStore(db) {
       if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
           !transitions[fromStatus]?.has(toStatus)) return fail('MERCHANT_ORDER_TRANSITION_INVALID');
       const allowed = new Set(['approval_id','approval_payload_hash','payment_provider','payment_reference',
-        'payment_status','payment_transaction_id','merchant_order_reference','merchant_status','courier_booking_id',
+        'payment_status','payment_transaction_id','payment_paid_at','merchant_order_reference','merchant_status','courier_booking_id',
         'courier_tracking_url','delivery_status']);
       const entries = Object.entries(patch);
       if (entries.some(([key]) => !allowed.has(key))) return fail('MERCHANT_ORDER_PATCH_REJECTED');
@@ -158,8 +158,12 @@ export function createUniversalMerchantOrderStore(db) {
       const found = await this.getOwnedOrder(actorId, orderId);
       if (!found.ok) return found;
       const order = found.order;
+      const paidAt = Number(order.payment_paid_at);
+      const refundWindowStart = now - 365 * 24 * 60 * 60 * 1000;
       if (order.payment_status !== 'PAID' || !order.payment_reference ||
-          !order.payment_provider || !['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
+          !order.payment_provider || !Number.isSafeInteger(paidAt) ||
+          paidAt < refundWindowStart || paidAt > now + 60 * 1000 ||
+          !['MERCHANT_PENDING','READY_FOR_COLLECTION','READY_FOR_COURIER','IN_DELIVERY','COMPLETED'].includes(order.lifecycle_status)) {
         return fail('MERCHANT_ORDER_NOT_REFUND_ELIGIBLE');
       }
       const totals = await db.prepare(`SELECT
