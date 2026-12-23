@@ -33,7 +33,9 @@ const SAFE_FAILURE_MESSAGES = Object.freeze({
   CAPABILITY_INTENT_UNSUPPORTED: "I understand the request, but that operation is not enabled yet. Nothing has been actioned.",
   CORE_V2_DEPENDENCY_UNAVAILABLE: "The assistant is temporarily unable to access its task service. Nothing has been actioned; please try again shortly.",
   INTERPRETATION_FAILED_CLOSED: "I couldn't safely understand that request. Nothing has been actioned. Please rephrase it.",
-  INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice."
+  INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice.",
+  SA_SERVICE_DESTINATION_NOT_RECOGNISED: "Which South African service do you need: Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA?",
+  SA_SERVICE_ANSWER_REJECTED: "I couldn't use that answer. Please reply to the current question with a short text answer."
 });
 
 function merchantOrderSummary(result) {
@@ -495,7 +497,8 @@ export function renderWhatsAppCoreOutcome(result) {
       'PUBLIC_CLICK_COLLECT_JOURNEY_STARTED', 'PUBLIC_CLICK_COLLECT_JOURNEY_ADVANCED',
       'ANSWER_ARRIVED_AFTER_QUESTION_CHANGED', 'STALE_MESSAGE_CLARIFICATION_REQUIRED',
       'PROFESSIONAL_WORK_DISCOVERY_REQUIRED', 'PROFESSIONAL_WORK_PLAN_PREPARED',
-      'PROFESSIONAL_WORK_CLARIFICATION_REQUIRED'
+      'PROFESSIONAL_WORK_CLARIFICATION_REQUIRED', 'SA_SERVICE_INFORMATION_REQUIRED',
+      'SA_SERVICE_PREPARATION_RESUMED'
     ].includes(outcome)) {
       return { text: detail, handled: true, outcome, retrySafe: false };
     }
