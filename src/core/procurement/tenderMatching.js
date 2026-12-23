@@ -5,19 +5,21 @@
  * legal compliance, or whether a bid should be submitted.
  */
 const GENERIC_TERMS = new Set(['the', 'and', 'for', 'with', 'from', 'supply', 'delivery', 'goods', 'services', 'service', 'work', 'works', 'business', 'company', 'looking']);
-const words = (value) => typeof value === 'string'
-  ? [...new Set(value.toLowerCase().split(/[^a-z0-9]+/)
-      .filter((word) => word.length >= 3 && !GENERIC_TERMS.has(word)))]
-  : [];
+export function tenderTerms(value) {
+  return typeof value === 'string'
+    ? [...new Set(value.toLowerCase().split(/[^a-z0-9]+/)
+        .filter((word) => word.length >= 3 && !GENERIC_TERMS.has(word)))]
+    : [];
+}
 
 export function rankTenderMatches(results, profile = {}) {
   if (!Array.isArray(results)) return [];
-  const scope = words(profile.workScope);
-  const category = words(profile.industryCategory);
+  const scope = tenderTerms(profile.workScope);
+  const category = tenderTerms(profile.industryCategory);
   const location = typeof profile.operatingLocation === 'string'
     ? profile.operatingLocation.trim().toLowerCase() : '';
   return results.map((notice) => {
-    const haystack = words([
+    const haystack = tenderTerms([
       notice?.title, notice?.description, notice?.category, notice?.procuringEntity,
       ...(Array.isArray(notice?.additionalCategories) ? notice.additionalCategories : [])
     ].join(' '));
