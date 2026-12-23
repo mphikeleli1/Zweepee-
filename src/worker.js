@@ -1485,6 +1485,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           const employmentRuntime = getEmploymentCoreRuntime();
           employmentCoordinatorFacade = new Proxy({}, {
             get(_target, property) {
+              if (property === 'jobSeekerOnboarding') return employmentRuntime.jobSeekerOnboarding;
               if (property === 'dispatchQueuedWork') return async (input = {}) => {
                 const result = await employmentRuntime.dispatchEmploymentApplications(input);
                 return { ...result, success:result?.ok===true, submitted:result?.applicationsSubmitted||0 };
@@ -1501,7 +1502,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
         const coreExecutionRuntime = createUniversalExecutionRuntime(env);
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env, coreExecutionRuntime, employmentCoordinatorFacade);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env, coreExecutionRuntime, employmentCoordinatorFacade, employmentCoordinatorFacade.jobSeekerOnboarding);
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
@@ -1859,7 +1860,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               }),{headers:{'Content-Type':'application/json'}});
             }
           }
-          const vaultCvEngine = new CoreJobSeekerOnboardingCoordinator(env.USERS_KV);
+          const vaultCvEngine = getEmploymentCoreRuntime().jobSeekerOnboarding;
           const vaultCvState = await vaultCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = greenMessage.media.kind !== 'image' && vaultCvState.step === 'AWAITING_CV_UPLOAD';
           if (!awaitingExistingCv) {
@@ -1979,7 +1980,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new CoreJobSeekerOnboardingCoordinator(env.USERS_KV);
+          const jobCvEngine = getEmploymentCoreRuntime().jobSeekerOnboarding;
           const jobCvState = await jobCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
           const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
@@ -2030,7 +2031,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
         const savedEmploymentEngine = env?.USERS_KV
-          ? new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)
+          ? getEmploymentCoreRuntime().jobSeekerOnboarding
           : null;
         const savedEmploymentState = savedEmploymentEngine && sender && employmentOwnerState.owner === 'LEGACY'
           ? await savedEmploymentEngine.getOnboardingState(sender)
@@ -2532,7 +2533,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new CoreJobSeekerOnboardingCoordinator(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
+              await getEmploymentCoreRuntime().jobSeekerOnboarding.saveOnboardingState(sender, savedEmploymentState);
               console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
             }
           } catch (error) {
@@ -3713,7 +3714,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
           };
-          const jobOnboarding = new CoreJobSeekerOnboardingCoordinator(env?.USERS_KV);
+          const jobOnboarding = getEmploymentCoreRuntime().jobSeekerOnboarding;
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
