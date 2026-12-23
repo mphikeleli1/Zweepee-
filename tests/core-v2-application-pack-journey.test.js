@@ -318,6 +318,34 @@ test('Core refuses application-specific CV approval if the stored PDF changed af
   assert.equal(saved.cvApproval,undefined);
 });
 
+test('candidate can explicitly decline the application at the separate CV approval step', async () => {
+  const store = stores();
+  store.tasks.set('wa:27820000000:task-application-1',plannedTask());
+  const db = makeDb({questions:[]});
+  const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
+    db,...store,
+    applicationEngine:{
+      async declineApplication(actorId,ref) {
+        const row=[...db.applications.values()].find(item=>item.application_ref===ref);
+        row.status='DECLINED';row.approval_status='DECLINED';
+        return {success:true,applicationRef:ref};
+      }
+    },
+    async resolveCandidateProfile(){return profile;}
+  });
+  const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
+  const delivered = await adapter.advance({actorId:'wa:27820000000',journey:started.journey,answer:'yes',now:200});
+  const declined = await adapter.advance({
+    actorId:'wa:27820000000',journey:delivered.journey,
+    answer:'DECLINE CV '+delivered.journey.data.applicationRef,now:250
+  });
+  assert.equal(declined.ok,true);
+  assert.equal(declined.outcome,'APPLICATION_DECLINED');
+  assert.equal(declined.task.status,'CANCELLED');
+  assert.equal([...db.applications.values()][0].approval_status,'DECLINED');
+});
+
 test('Core rejects CV approval when the candidate profile changed after pack generation', async () => {
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1',plannedTask());
