@@ -254,7 +254,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     ? createLegacyFoodOrderStore(fencedLegacyStateDb)
     : null;
   const employment = createEmploymentTaskAdapter({
-    db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
+    db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, assertWriteOwnership, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
   });
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
   // Core task/journey/approval state remains exclusively in CORE_DB.
@@ -1891,7 +1891,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       assertWriteOwnership
     }) : null;
     const candidateCvReviewButtonAdapter = createCandidateCvReviewButtonAdapter({
-      approvalStore, taskStore, assertWriteOwnership
+      db:employmentDomainDb, approvalStore, taskStore, assertWriteOwnership
     });
     const marketplacePublicationButtonAdapter = createMarketplacePublicationButtonAdapter({
       approveMarketplacePublication: (input) => runtime.approveMarketplacePublication(input)
