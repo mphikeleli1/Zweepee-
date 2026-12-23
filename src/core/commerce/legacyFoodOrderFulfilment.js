@@ -32,10 +32,13 @@ export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurant
         fulfillmentStarted:false, reason:'UNMATCHED_PAYMENT' };
     }
     const providerTransactionId = transactionId;
+    // A repeated webhook is idempotent only when the provider transaction
+    // itself matches the transaction already recorded on this paid order.
+    // Matching event IDs alone are not proof of the same payment transaction.
     const sameVerifiedPayment = Number(order.customer_total_cents) === amountCents &&
       order.payment_status === 'PAID' && order.payment_split_state === 'VERIFIED' &&
-      ((providerTransactionId && String(order.paystack_transaction_id || '') === providerTransactionId) ||
-        String(order.payment_event_id || '') === String(eventId));
+      providerTransactionId !== '' &&
+      String(order.paystack_transaction_id || '') === providerTransactionId;
     if (Number(order.customer_total_cents) !== amountCents ||
         (!sameVerifiedPayment && (order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING'))) {
       const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
