@@ -63,6 +63,8 @@ const personalAgent = get('src/agents/personalAgent.js');
   const coreRuntime = get('src/core/runtime.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
+  const employmentJourney = get('src/employment/journeyEngine.js');
+  const leverApplicationAdapter = get('src/employment/leverApplicationAdapter.js');
   const legacyEmploymentOnboarding = get('src/core/compatibility/legacyEmploymentOnboarding.js');
   const employmentOnboardingJourney = get('src/core/adapters/employmentOnboardingJourney.js');
   const whatsappIntentBridge = get('src/core/compatibility/whatsappIntentBridge.js');
@@ -285,6 +287,16 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       candidateCvReviewAdapter.includes('consumeApproval(approvalStore') &&
       candidateCvReviewAdapter.includes("approvalStatus:'APPROVED'") &&
       candidateCvReviewAdapter.includes('candidateApprovedCvSha256:approval.payloadHash'),
+    employerApplicationApprovalBindsExactCvFileHash:
+      worker.includes('approvedCvSha256 =') &&
+      worker.includes('sha256: approvedCvSha256') &&
+      worker.includes('cvSha256: record.cvApprovedSha256') &&
+      employmentJourney.includes("approvedSnapshot.cvSha256 || ''") &&
+      employmentJourney.includes("applicationCvDocuments?.[ref]?.sha256 !== approvedSnapshot.cvSha256") &&
+      employmentJourney.includes("applicationCvDocuments?.[row.application_ref]?.sha256 !== approvedSnapshot.cvSha256") &&
+      leverApplicationAdapter.includes('CANDIDATE_DOCUMENT_HASH_REQUIRED') &&
+      leverApplicationAdapter.includes('CANDIDATE_DOCUMENT_HASH_MISMATCH') &&
+      leverApplicationAdapter.includes('actualSha256 !== document.sha256'),
     candidateCvApprovalRequiresLiveSenderFence:
       candidateCvReviewAdapter.includes("typeof assertWriteOwnership !== 'function'") &&
       candidateCvReviewAdapter.includes('Revalidate the sender fence after all lookups') &&
