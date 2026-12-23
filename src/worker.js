@@ -586,7 +586,8 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       paidAt:Number(order.paid_at) || Date.now(),collectionAddress:String(order.pickup_address || ''),
       deliveryAddress:String(order.delivery_address || ''),existingCourierBookingId:order.courier_booking_id || null,
       existingCourierTrackingUrl:order.courier_tracking_url || null,
-      existingDeliveryStatus:String(order.delivery_status || order.status || ''),now:Date.now()
+      existingDeliveryStatus:String(order.delivery_status || order.status || ''),
+      legacyCourierBookingState:String(order.courier_booking_state || 'NOT_STARTED'),now:Date.now()
     });
     if (!imported?.ok) return { booking:{success:false,errorCode:imported?.code || 'CORE_FOOD_ORDER_IMPORT_FAILED'} };
     const courier = imported.courier || {};
@@ -6071,8 +6072,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-        item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        restaurant_name,item_name,item_price_cents,items_json,pickup_address,delivery_address,customer_email,
+        customer_total_cents,payment_reference,paystack_transaction_id,paid_at,payment_split_state,
+        expected_restaurant_share_cents,expected_courier_share_cents,expected_platform_share_cents,
+        courier_provider,courier_quote_id,quote_expires_at,courier_booking_id,courier_tracking_url,delivery_status,
+        courier_booking_state,courier_failure_customer_notice_state,courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
           AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
@@ -6125,80 +6129,49 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }
       }
       for (const order of pendingCourierOrders.results || []) {
+        const result = await fulfillVerifiedFoodOrder({
+          env,restaurantOrders:menuService,order,paymentReference:order.payment_reference
+        });
+        if (result?.booking?.success === true) continue;
+
         const quoteExpired = Number(order.quote_expires_at) <= now;
-        if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
-          if (!await menuService.claimCourierBooking(order.order_id)) continue;
-          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+        if (quoteExpired && order.courier_booking_state === 'NOT_STARTED') {
+          await menuService.markCourierBookingRejected(order.order_id,'COURIER_QUOTE_EXPIRED');
           order.courier_booking_state = 'REJECTED';
         }
         if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
           const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
             .bind(order.restaurant_id).first();
           const customerMessage = quoteExpired
-            ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+            ? 'Your payment is confirmed, but the delivery quote expired before a courier booking could be confirmed. A new delivery arrangement is required.'
+            : 'Your payment is confirmed, but the courier booking needs reconciliation. mrAI will not submit another booking until the provider confirms the previous outcome.';
           if (order.courier_failure_customer_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
+              await menuService.claimCourierFailureNotice(order.order_id,'customer')) {
             try {
-              await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
+              await whatsapp.sendMessage(order.customer_phone,{text:customerMessage});
+              await menuService.finishCourierFailureNotice(order.order_id,'customer','SENT');
             } catch (error) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-              console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
+              await menuService.finishCourierFailureNotice(order.order_id,'customer','UNCERTAIN','WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-courier-alert] customer outcome uncertain:',error?.message || 'unknown');
             }
           }
           if (order.courier_failure_owner_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
+              await menuService.claimCourierFailureNotice(order.order_id,'owner')) {
             if (!owner?.owner_phone) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+              await menuService.finishCourierFailureNotice(order.order_id,'owner','REJECTED','OWNER_CONTACT_MISSING');
             } else {
               try {
-                await whatsapp.sendMessage(owner.owner_phone, { text: quoteExpired
-                  ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
-                  : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
+                await whatsapp.sendMessage(owner.owner_phone,{text:quoteExpired
+                  ? 'Paid order '+order.order_id+' has no courier booking because its quote expired. Do not hand over the order until a new delivery arrangement is confirmed.'
+                  : 'Paid order '+order.order_id+' has an uncertain courier outcome. Do not hand over the order until support reconciles the provider record.'});
+                await menuService.finishCourierFailureNotice(order.order_id,'owner','SENT');
               } catch (error) {
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-                console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
+                await menuService.finishCourierFailureNotice(order.order_id,'owner','UNCERTAIN','WHATSAPP_SEND_OUTCOME_UNKNOWN');
+                console.error('[food-order-courier-alert] restaurant outcome uncertain:',error?.message || 'unknown');
               }
             }
           }
-          continue;
         }
-        if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
-        const booking = await courier.bookLiveDelivery({
-          orderId: order.order_id, providerId: order.courier_provider,
-          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
-          dropoffLocation: order.delivery_address,
-          items: getFoodOrderItems(order)
-        });
-        if (!booking?.success) {
-          if (isRetryableCourierBookingFailure(booking)) {
-            const reset = await menuService.releaseCourierBookingForSafeRetry(order.order_id);
-            if (!reset) {
-              const attempts = await menuService.getCourierBookingAttemptCount(order.order_id);
-              if (attempts === 3) await menuService.markCourierBookingRetryExhausted(order.order_id);
-              else await menuService.markCourierBookingUncertain(order.order_id, 'SAFE_RETRY_STATE_RESET_FAILED');
-            }
-          } else if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
-            await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
-          } else {
-            await menuService.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
-          }
-          continue;
-        }
-        const saved = await menuService.recordCourierBooking({
-          orderId: order.order_id, bookingId: booking.bookingId,
-          trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-        });
-        if (!saved.updated) {
-          // The provider may already have booked the courier. Leave PROCESSING locked
-          // for reconciliation; never submit the same delivery again automatically.
-          continue;
-        }
-        // Confirmation delivery is handled only by the durable notice outbox
-        // on the next scheduled pass. Sending inline here would leave the outbox
-        // PENDING and cause duplicate WhatsApp confirmations.
       }
     } });
     tasks.push(courier_retryTask);
