@@ -5443,18 +5443,45 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const reconciliationId = crypto.randomUUID();
       let audit, update;
       if (subjectType === 'FOOD_ORDER') {
-        audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
-          (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
-          SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
-          FROM restaurant_orders WHERE order_id=? AND (
-            restaurant_notification_state='UNCERTAIN' OR
-            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
-          .bind(reconciliationId, resolution, reviewer, evidence, now, subjectId, now - 5 * 60 * 1000);
-        update = env.DB.prepare(`UPDATE restaurant_orders SET restaurant_notification_state=?,
-          restaurant_notification_error=NULL, updated_at=?
-          WHERE order_id=? AND (restaurant_notification_state='UNCERTAIN' OR
-            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
-          .bind(resolution, now, subjectId, now - 5 * 60 * 1000);
+        const claimKey = 'food_notice_operator_resolution_' + subjectId + '_' + resolution;
+        const lease = new IdempotencyManager(env.DB,env.SESSIONS_KV);
+        let claim;
+        try { claim = await lease.checkAndLock(claimKey); }
+        catch (_) {
+          return new Response(JSON.stringify({error:'Operator resolution ownership unavailable'}),{
+            status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
+        if (claim.isDuplicate) return new Response(JSON.stringify({error:'This notification resolution is already processing or completed'}),{
+          status:409,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+        });
+        const assertResolutionOwnership = () => lease.assertOwned(claimKey);
+        try {
+          const coreRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertResolutionOwnership});
+          const resolved = await coreRuntime.resolveLegacyFoodRestaurantNotification({
+            reconciliationId,orderId:subjectId,resolution,reviewer,evidenceReference:evidence,
+            now,staleBefore:now-5*60*1000
+          });
+          if (!resolved?.ok || resolved.changes!==1 || resolved.auditChanges!==1) {
+            await lease.abandon(claimKey);
+            return new Response(JSON.stringify({error:resolved?.code || 'Notification is no longer unresolved'}),{
+              status:resolved?.code==='LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'?503:409,
+              headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+            });
+          }
+          await lease.complete(claimKey,{orderId:subjectId,resolution,reconciliationId});
+          return new Response(JSON.stringify({
+            status:'resolved',subjectType,subjectId,resolution,reconciliationId,reviewer,evidenceRecorded:true,
+            warning:resolution==='REJECTED'
+              ? 'The notification is confirmed not sent. Contact the restaurant through an alternate channel; this endpoint does not resend it.'
+              : null
+          }),{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+        } catch (error) {
+          try { await lease.abandon(claimKey); } catch (_) {}
+          return new Response(JSON.stringify({error:'Core notification resolution failed safely'}),{
+            status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}
+          });
+        }
       } else {
         const parts = subjectId.split(':');
         if (parts.length !== 2 || !['GREEN_API','META_WEBHOOK'].includes(parts[0]) || !parts[1]) {
