@@ -68,7 +68,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
         !HASH.test(messageHash || '') || !timeOk(now) ||
         coreJourney?.schemaVersion !== 1 || coreJourney.actorId !== identity.actorId ||
         coreJourney.status !== 'ACTIVE' || !ID.test(coreJourney.journeyId || '') ||
-        !ID.test(coreJourney.taskId || '') || coreJourney.version !== 1 ||
+        !ID.test(coreJourney.taskId || '') || !Number.isSafeInteger(coreJourney.version) || coreJourney.version < 1 ||
         coreJourney.createdAt !== now || coreJourney.updatedAt !== now) {
       return {ok:false,code:'CROSS_DB_HANDOVER_INPUT_INVALID'};
     }
@@ -166,7 +166,7 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
         storedCoreRecord.actorId !== intent.actor_id ||
         storedCoreRecord.journeyId !== intent.core_journey_id ||
         storedCoreRecord.taskId !== intent.core_task_id ||
-        storedCoreRecord.status !== 'ACTIVE' || storedCoreRecord.version !== 1 ||
+        storedCoreRecord.status !== 'ACTIVE' || !Number.isSafeInteger(storedCoreRecord.version) || storedCoreRecord.version < 1 ||
         storedCoreRecord.createdAt !== intent.core_created_at ||
         storedCoreRecord.updatedAt !== intent.core_updated_at) {
       return {ok:false,code:'CROSS_DB_CORE_RECORD_CORRUPT'};
@@ -180,9 +180,9 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
       await guardedCoreDb.batch([
         guardedCoreDb.prepare(`INSERT INTO core_v2_journeys
           (journey_id,actor_id,task_id,status,version,record_json,created_at,updated_at)
-          VALUES (?,?,?,'ACTIVE',1,?,?,?)
+          VALUES (?,?,?,'ACTIVE',?,?,?,?)
           ON CONFLICT(actor_id,journey_id) DO NOTHING`)
-          .bind(intent.core_journey_id,intent.actor_id,intent.core_task_id,
+          .bind(intent.core_journey_id,intent.actor_id,intent.core_task_id,storedCoreRecord.version,
             intent.core_record_json,intent.core_created_at,intent.core_updated_at),
         guardedCoreDb.prepare(`INSERT INTO core_v2_legacy_handover_receipts
           (intent_id,actor_id,journey_id,source_version,source_hash,record_hash,committed_at)
