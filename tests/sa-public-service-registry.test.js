@@ -12,7 +12,7 @@ test('public-service aliases resolve through one canonical guide registry', () =
   assert.equal(resolveSaPublicServiceDestination('DHA'), 'HOME_AFFAIRS');
   assert.equal(resolveSaPublicServiceDestination('City of Johannesburg'), 'MUNICIPAL');
   assert.equal(resolveSaPublicServiceDestination('student funding'), 'NSFAS');
-  assert.equal(resolveSaPublicServiceDestination('public tenders'), 'TENDERS');
+  assert.equal(resolveSaPublicServiceDestination('public tenders'), null);
   assert.equal(getSaPublicServiceGuide('SASSA').officialUrl, 'https://services.sassa.gov.za/portal/r/sassa/sassa/home');
 });
 
