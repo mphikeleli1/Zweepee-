@@ -112,6 +112,24 @@ export class IdempotencyManager {
     return { isDuplicate: false, record: initialRecord };
   }
 
+  async assertOwned(idempotencyKey, ownerToken = this.claimTokens.get(String(idempotencyKey))) {
+    const keyValue = String(idempotencyKey || '');
+    if (!this.db?.prepare || !keyValue || typeof ownerToken !== 'string' || !ownerToken) {
+      const error = new Error('A live D1 idempotency claim is required');
+      error.code = 'IDEMPOTENCY_OWNERSHIP_UNAVAILABLE';
+      throw error;
+    }
+    const row = await this.db.prepare(`SELECT status, lock_token FROM idempotency_events
+      WHERE idempotency_key=? LIMIT 1`).bind(keyValue).first();
+    if (row?.status !== 'PROCESSING' || row.lock_token !== ownerToken ||
+        this.leaseLost.get(keyValue)?.() === true) {
+      const error = new Error('Idempotency claim ownership was lost');
+      error.code = 'IDEMPOTENCY_OWNERSHIP_LOST';
+      throw error;
+    }
+    return true;
+  }
+
   async release(idempotencyKey, ownerToken = this.claimTokens.get(String(idempotencyKey))) {
     const keyValue = String(idempotencyKey);
     const key = `idempotency:${keyValue}`;
