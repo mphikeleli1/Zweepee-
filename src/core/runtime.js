@@ -596,7 +596,6 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     'employment.cv': employment,
     'employment.worklife': workLife,
     'procurement.public_tenders': publicTenders,
-    'procurement.public_tenders': publicTenders,
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
@@ -613,6 +612,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
     'employment.worklife': workLife,
+    'procurement.public_tenders': publicTenders,
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
