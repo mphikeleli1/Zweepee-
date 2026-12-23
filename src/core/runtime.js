@@ -17,6 +17,7 @@ import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/tas
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
+import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
@@ -257,6 +258,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     : null;
   const employmentCandidateJourney = fencedLegacyStateDb
     ? new EmploymentCandidateJourneyCoordinator(fencedLegacyStateDb, { aiEnv:env })
+    : null;
+  const jobSeekerOnboarding = env?.USERS_KV
+    ? new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)
     : null;
   const employment = createEmploymentTaskAdapter({
     db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, assertWriteOwnership, verifiedWhatsAppPhone, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
@@ -915,6 +919,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
     employmentCandidateJourney,
+    jobSeekerOnboarding,
     async dispatchEmploymentApplications(input = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       if (!employmentApplicationSubmission) return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_PROVIDER_NOT_CONFIGURED' };
