@@ -145,8 +145,15 @@ export function createUniversalMerchantOrderStore(db) {
         bookingProvider = provider;
         lifecycleStatus = deliveryStatus === 'DELIVERED' ? 'COMPLETED' :
           deliveryStatus === 'FAILED' ? 'RECONCILIATION_REQUIRED' : 'IN_DELIVERY';
-      } else if (lifecycleStatus === 'RECONCILIATION_REQUIRED') {
+      } else if (['PROCESSING','UNCERTAIN'].includes(String(input.legacyCourierBookingState || '').toUpperCase())) {
+        // Recover an ambiguous historical attempt only through the provider's
+        // authoritative lookup; the coordinator never blindly rebooks.
+        deliveryStatus = 'BOOKING_PENDING';
+        lifecycleStatus = 'IN_DELIVERY';
+      } else if (['REJECTED','RETRY_EXHAUSTED'].includes(String(input.legacyCourierBookingState || '').toUpperCase()) ||
+          lifecycleStatus === 'RECONCILIATION_REQUIRED') {
         deliveryStatus = 'UNCERTAIN';
+        lifecycleStatus = 'RECONCILIATION_REQUIRED';
       }
       const result = await db.prepare(\`
         INSERT OR IGNORE INTO core_v2_merchant_orders
