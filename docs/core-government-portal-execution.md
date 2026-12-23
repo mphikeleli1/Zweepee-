@@ -30,9 +30,9 @@ This capability is separate from government API connectors. It does not require 
 
 ## Browser capability boundary in this repository
 
-The existing `CloudflareBrowserRunBridge` is designed for short-lived, read-only public catalogue sessions: it acquires a Browser Run session, executes a script, and closes the session. It does not provide a customer-visible authenticated session handoff, secure applicant authentication, durable portal session continuation, or verified government submission receipts.
+The existing `CloudflareBrowserRunBridge` supports public read-only discovery and now has a separate `startGovernmentPortalHandoff()` path. That method permits only exact official hosts explicitly listed in source, creates a short-lived Live View session, and marks the result as applicant-controlled. It does not fill forms, upload documents, sign declarations or submit applications. The Live View URL is a bearer-sensitive link and must only be delivered through the authenticated actor's private Core outbox; it must never be sent to an AI model or another user.
 
-Therefore it must not be repurposed as a government filing executor by merely changing a script or removing its read-only checks. A separate supported browser-session/handoff mechanism is required before authenticated portal execution can be implemented safely. Browser Run may be used for public, unauthenticated portal discovery only, within the same strict hostname and content controls.
+This is a secure applicant handoff, not autonomous government portal execution. The current method does not persist or resume the browser session in Core and does not prove a government submission. It must not be represented as mrAI applying on the user's behalf. A separate approved browser-session lifecycle, per-authority permission review, deterministic field/document mapping and receipt verification are still required before automated portal operation can be activated.
 
 ## Activation checklist per authority and action
 
