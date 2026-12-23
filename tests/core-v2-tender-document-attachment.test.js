@@ -113,3 +113,28 @@ test('does not resolve or store a document when exact consent is absent', async 
   assert.equal(resolved, false);
   assert.deepEqual(taskStore.current(), task);
 });
+
+test('accepts the provider media resolver MIME contract and preserves its filename', async () => {
+  const taskStore = makeTaskStore(task);
+  const { approvalStore, consentStore } = await evidence();
+  let savedInput;
+  const vaultStore = {
+    async findBySourceEvent() { return null; },
+    async put(owner, input) {
+      savedInput = input;
+      return { ok: true, item: { itemId: 'vault-item-mime', custody: input.custody } };
+    }
+  };
+  const result = await attachTenderDocument({
+    taskStore, approvalStore, consentStore, vaultStore,
+    resolveDocumentMedia: async () => ({
+      ok: true, bytes: new Uint8Array([37, 80, 68, 70]),
+      mimeType: 'application/pdf', fileName: 'provider-verified.pdf'
+    }),
+    vaultOwnerId: 'vault-owner-1', ...request,
+    consentId: 'consent-1', approvalId: 'approval-1', now: 1100
+  });
+  assert.equal(result.outcome, 'TENDER_DOCUMENT_ATTACHED');
+  assert.equal(savedInput.contentType, 'application/pdf');
+  assert.equal(savedInput.fileName, 'provider-verified.pdf');
+});
