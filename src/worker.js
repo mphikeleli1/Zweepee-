@@ -4526,7 +4526,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         if (Array.isArray(screenResponse.outbound)) {
           for (const o of screenResponse.outbound.slice(0, 1)) {
             let note;
-            let foodNotificationClaimed = false;
             try {
               if (o.foodOrderId) {
                 if (!env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
@@ -4567,20 +4566,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               }
               const exists = typeof transportAdapter.checkWhatsapp === 'function' ? await transportAdapter.checkWhatsapp(o.to) : null;
               if (exists === false) {
-                if (foodNotificationClaimed) await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='REJECTED', restaurant_notification_error='OWNER_NUMBER_NOT_ON_WHATSAPP', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-                  .bind(Date.now(), String(o.foodOrderId)).run();
                 note = `⚠️ +${o.to} does not appear to have WhatsApp, so I did *not* send ${o.ref || 'the message'}. Please check the number.`;
               } else {
                 const d = await transportAdapter.sendMessage(o.to, { text: o.text });
-                if (foodNotificationClaimed) await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-                  .bind(Date.now(), String(o.foodOrderId)).run();
                 note = `📤 WhatsApp accepted ${o.ref || 'the message'} for +${o.to}${d && d.messageId ? ` (message id ${d.messageId})` : ''}.${exists === null ? ' I could not confirm that the number has WhatsApp.' : ''} I cannot see if it was delivered or read, so please check with them.`;
               }
             } catch (e) {
-              if (foodNotificationClaimed) {
-                try { await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN', restaurant_notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
-                  .bind(Date.now(), String(o.foodOrderId)).run(); } catch (_) {}
-              }
               console.error('[gate] outbound failed', e && e.message);
               note = `⚠️ I could not confirm delivery of ${o.ref || 'that message'} to +${o.to}. The notification is locked against duplicate sending and needs reconciliation.`;
             }
