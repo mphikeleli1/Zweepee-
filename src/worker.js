@@ -3105,7 +3105,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // A later inbound employment message is the recovery trigger for an
         // interrupted cross-database handover. Recovery is fenced by this
         // sender's current Durable Object lock and never guesses the owner.
-        if (coreHandoffEmploymentTask && employmentOwnerState.owner === 'TRANSFER_PENDING' &&
+        if (coreHandoffEmploymentTask && ['TRANSFER_PENDING','CORE'].includes(employmentOwnerState.owner) &&
             env?.CORE_DB?.prepare && senderLock && inboundEventClaim?.token && inboundMessageId) {
           try {
             const recoveryBridge = createWorkerCoreBridge({
