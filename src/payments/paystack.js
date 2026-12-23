@@ -384,7 +384,7 @@ export class PaystackPaymentGateway {
     }
     return {
       found: true, refundId: Number(refund.id), refundReference: reference,
-      transactionId: normalizePaystackTransactionId(refund.transaction),
+      transactionId: normalizePaystackTransactionId(refund?.transaction?.id ?? refund.transaction),
       transactionReference: String(refund?.transaction?.reference || refund?.transaction_reference || ''),
       amountCents: Number(refund.amount), currency: 'ZAR', status
     };
