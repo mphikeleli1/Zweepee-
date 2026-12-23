@@ -58,6 +58,7 @@ import { createUniversalMerchantPaymentCoordinator } from './commerce/universalM
 import { createUniversalMerchantRefundCoordinator } from './commerce/universalMerchantRefundCoordinator.js';
 import { createUniversalMerchantCheckoutCoordinator } from './commerce/universalMerchantCheckoutCoordinator.js';
 import { createUniversalMerchantCourierCoordinator } from './commerce/universalMerchantCourierCoordinator.js';
+import { settleVerifiedFoodOrder } from '../commerce/foodPaymentSettlement.js';
 import { createD1EducationStore } from '../education/d1EducationStore.js';
 import { validateProfessionalProfile, resolveProfessionalContext, buildProfessionalTaskContext, proposeProfessionalAdaptation } from './profession/professionalContext.js';
 import { createSchoolAdmissionsTaskAdapter, resolveSchoolAdmissionsAnswerSchema } from './adapters/schoolAdmissionsTaskAdapter.js';
@@ -1084,6 +1085,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           ? { ok:true, outcome:courier.outcome, bookingId:courier.bookingId || null, trackingUrl:courier.trackingUrl || null }
           : { ok:false, code:courier?.code || 'MERCHANT_COURIER_BOOKING_PENDING', retrySafe:courier?.retrySafe === true }
       };
+    },
+    settleLegacyFoodPayment(input = {}) {
+      if (previewOnly) return Promise.resolve({ ok: false, reason: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED', fulfillmentStarted: false });
+      return settleVerifiedFoodOrder(input);
     },
     settleUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
