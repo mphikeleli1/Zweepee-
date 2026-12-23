@@ -232,7 +232,10 @@ test('bid preparation records supplier declarations as unverified and builds sou
     entity('tender_reference', 'TND-123'),
     entity('business_name', 'Example Supplies'),
     entity('bid_scope', 'Protective clothing'),
-    entity('supplier_readiness_declaration', 'CSD registration and B-BBEE affidavit available')
+    entity('supplier_csd_status', 'YES'),
+    entity('supplier_tax_status', 'NOT_SURE'),
+    entity('supplier_bbbee_status', 'YES'),
+    entity('supplier_industry_certification_status', 'NO')
   ]));
   const adapter = createTenderTaskAdapter({
     ...stores,
@@ -251,9 +254,9 @@ test('bid preparation records supplier declarations as unverified and builds sou
   const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask(), now: 700 });
   assert.equal(result.ok, true);
   const readiness = result.task.preparedActionRef.supplierReadiness;
-  assert.equal(readiness.state, 'USER_DECLARATION_CAPTURED_UNVERIFIED');
-  assert.equal(readiness.declaration.provenance, 'USER_DECLARED_UNVERIFIED');
-  assert.equal(readiness.checks.find((item) => item.key === 'csd_registration').status, 'NOT_VERIFIED');
+  assert.equal(readiness.state, 'SUPPLIER_DECLARATIONS_CAPTURED_UNVERIFIED');
+  assert.equal(readiness.checks.find((item) => item.key === 'csd_registration').status, 'USER_DECLARED_YES');
+  assert.equal(readiness.checks.find((item) => item.key === 'csd_registration').verified, false);
   assert.equal(readiness.sourceDocumentChecklist[0].mandatory, 'NOT_ASSESSED');
   assert.equal(readiness.eligibility, 'NOT_ASSESSED');
   assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
