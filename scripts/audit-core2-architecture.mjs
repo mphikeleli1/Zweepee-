@@ -298,6 +298,12 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       applicationPackJourney.includes('applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256'),
       applicationPackJourney.includes('verifyStoredApplicationCvArtifact(resumesStore,cvArtifact)') &&
       applicationPackJourney.includes('APPLICATION_CV_ARTIFACT_HASH_MISMATCH') &&
+      applicationPackJourney.includes('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED') &&
+      applicationPackJourney.includes('APPLICATION_APPROVAL_PROFILE_SUPERSEDED') &&
+      applicationPackJourney.includes('candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot') &&
+      employmentJourney.includes('candidate_updated_at') &&
+      employmentJourney.includes('c.updated_at = ?') &&
+      employmentJourney.includes('CANDIDATE_PROFILE_CHANGED') &&
       applicationPackJourney.includes('engine.approveApplication(candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot)') &&
       worker.includes('APPLICATION_ARTIFACT_HASH_MISMATCH') &&
       worker.includes('actualSha256 !== record.sha256') &&
