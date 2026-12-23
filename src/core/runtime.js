@@ -1398,6 +1398,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       if (typeof actorId !== 'string' || !actorId.trim() ||
           typeof taskId !== 'string' || !taskId.trim() ||
+          provider !== 'GREEN_API' || typeof eventId !== 'string' || !eventId.trim() ||
+          typeof mediaRef !== 'string' || !mediaRef.startsWith('tender-media:') ||
+          !Number.isSafeInteger(now) || !vaultStore || !approvalStore || !consentStore ||
           typeof modalityAdapterContext.resolveDocumentMedia !== 'function' ||
           typeof resolveProfessionalVaultOwner !== 'function') {
         return { ok: false, code: 'TENDER_DOCUMENT_ATTACHMENT_NOT_CONFIGURED', retrySafe: true };
