@@ -201,3 +201,14 @@ The Worker-to-Core source paths now have these explicit boundaries:
 | Location shares | Parsed and validated by the Worker, but not connected to a Core workflow | No active Core task/location evidence contract exists; do not fabricate one |
 
 The source-level handoff is not a production cutover. Core remains disabled until the Worker and Core D1 IDs are verified as distinct and the operator isolation attestation is set in Cloudflare. The Worker feature flags must remain off until that gate is completed. Migration 0093 and the separate Core migration chain remain unapplied. No tests/builds/deployments were run.
+
+## Marketplace Core integration
+
+- Added `src/core/adapters/marketplacePreparationTaskAdapter.js` and registered it in the Core task and journey adapter maps.
+- Canonical `SELL_ITEM` and `BUY_USED_ITEM` tasks now enter the same Core task/journey lifecycle as other Core capabilities; no Marketplace phrase parser or parallel session flow was added.
+- The adapter captures item, condition, asking price or buyer budget, and suburb/town into the actor-owned Core task record, with durable journey checkpoints and reconciliation.
+- Scope is explicitly preparation-only. It does **not** publish seller listings, perform live listing discovery, expose buyer/seller contact details, create enquiries or conversations, take payment, or arrange delivery.
+- Existing `src/trust/p2pFeatures.js` uses in-memory trust/escrow state and is not a safe durable Marketplace transaction service. It is not wired into Core, and its escrow behaviour is not activated.
+- The current branch contains no durable Marketplace listing/enquiry store or Marketplace-specific migration. Those are still required before real listing publication, discovery, and buyer-seller inbox/conversations can be connected.
+- Retail shopping remains mapped to the existing `commerce.retail` capability; it is not folded into the second-hand Marketplace capability.
+- No tests, builds, migrations, merges, or deployments were run as part of this source integration.
