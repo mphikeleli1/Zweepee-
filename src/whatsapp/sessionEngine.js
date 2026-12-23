@@ -19,10 +19,8 @@ import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
-import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
-import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
 import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
@@ -139,11 +137,15 @@ export class WhatsAppSessionEngine {
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
     this.saStack = new SAApiStackManager();
-    // Only explicitly configured destinations receive the authorised partner adapter.
-    this.executionEngine = new AgentExecutionEngine(db, {
-      adapters: createSubmissionPartnerAdapters(env),
-      selfAwareness: this.selfAwareness
-    });
+    // Submission lifecycle is owned by Core's single execution service.
+    // Missing Core storage/configuration fails closed; no legacy engine fallback exists.
+    this.executionEngine = this.universalExecution.service || {
+      prepare: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
+      get: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
+      executeApproved: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED', executed: false }),
+      beginPortalHandoff: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' }),
+      recordUserReportedSubmission: async () => ({ success: false, status: 'CORE_EXECUTION_STORE_NOT_CONFIGURED' })
+    };
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
