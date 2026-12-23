@@ -829,7 +829,7 @@ export function createWorkerCoreBridge({
             'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
               ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
               : 'Review the information and documents requested by the official portal.')
-          ].join('\\n\\n');
+          ].join('\n\n');
           const queued = await runtime.responseOutbox.enqueue({
             actorId: identity.actorId, provider: 'GREEN_API', inboundEventId: input.eventId,
             taskId: saPreparation.task.taskId,
