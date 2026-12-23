@@ -58,7 +58,7 @@ export function createUniversalMerchantRefundCoordinator({
     if (String(requested.refund.actor_id).toLowerCase() === reviewerId.toLowerCase()) return fail('MERCHANT_REFUND_REQUESTER_CANNOT_APPROVE');
     try {
       const authorized = await authorizeRefundReview({
-        actorId: requested.refund.actor_id, refundId, reviewerId, role
+        actorId: requested.refund.actor_id, refundId, reviewerId, role, now
       });
       if (authorized !== true) return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_REJECTED', { sideEffects: false });
     } catch { return fail('MERCHANT_REFUND_REVIEW_AUTHORITY_UNAVAILABLE', { sideEffects: false }); }
