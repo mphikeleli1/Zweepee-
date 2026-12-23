@@ -44,7 +44,9 @@ export function createUniversalMerchantRefundCoordinator({
     if (!validId(actorId) || !validId(refundId) ||
         typeof approvedBy !== 'string' || !approvedBy.trim() ||
         typeof reviewedBy !== 'string' || !reviewedBy.trim() ||
-        approvedBy.trim().toLowerCase() === reviewedBy.trim().toLowerCase()) {
+        approvedBy.trim().toLowerCase() === reviewedBy.trim().toLowerCase() ||
+        approvedBy.trim().toLowerCase() === actorId.trim().toLowerCase() ||
+        reviewedBy.trim().toLowerCase() === actorId.trim().toLowerCase()) {
       return fail('MERCHANT_REFUND_APPROVAL_INVALID');
     }
     if (!paymentAdapter || typeof paymentAdapter.createRefund !== 'function' ||
