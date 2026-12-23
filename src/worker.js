@@ -6644,7 +6644,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       if (claimed.isDuplicate) return { success: true, skipped: true, reason: 'EMPLOYMENT_MATCH_REFRESH_ALREADY_CLAIMED' };
       const assertLeaseOwnership = () => lease.assertOwned(leaseKey);
       try {
-        const guardedDb = createOwnershipGuardedD1(env.DB, assertLeaseOwnership);
         const employmentCore = createCoreV2Runtime({env,assertWriteOwnership:assertLeaseOwnership});
         if (!employmentCore.employmentCandidateJourney) throw new Error('CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE');
         const matchRefreshResult = await employmentCore.employmentCandidateJourney.refreshAuthorisedCampaigns();
