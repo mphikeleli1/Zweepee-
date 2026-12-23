@@ -247,3 +247,6 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - The Core feature catalogue now reflects the publication approval capability and the dedicated Marketplace store/button adapter.
 - **Still outstanding:** buyer-facing search result presentation and enquiry initiation/replies in WhatsApp; seller/buyer inbox notifications; withdrawal and sold-state interaction in WhatsApp; payment-provider handoff, settlement, collection and delivery. No money is held by mrAI.
 - This remains source-level work only. The Core D1 migration has not been applied; the separate Core database binding is still required. No tests/builds, migrations, merge or deployment were run.
+
+
+- Follow-up hardening: the pending publication approval reference is now bound onto the seller-owned draft with a version-checked update. Retries reuse the same pending/consumed approval, while an expired or revoked approval can be replaced without leaving the listing permanently blocked. Publication remains bound to the listing version and private-contact setting.
