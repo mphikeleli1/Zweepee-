@@ -52,5 +52,5 @@ export async function reconcileAttempt({ store, attempt, adapter }) {
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   return store.completeVerified({attemptId:attempt.attemptId,actorId:attempt.actorId,
-    providerReference:verified.providerReference,receipt:result.receipt});
+    providerReference:verified.providerReference,receipt:result.receipt,leaseToken:attempt.leaseToken??null});
 }

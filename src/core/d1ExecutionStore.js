@@ -63,6 +63,33 @@ export class D1ExecutionStore {
     return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
   }
 
+  async claimRecovery({ limit=10, leaseMs=60000 } = {}) {
+    const now=this.clock();
+    const rows=await this.db.prepare(`SELECT e.attempt_id,e.actor_id,e.task_id,e.plan_id,e.idempotency_key,
+      e.provider_key,e.provider_reference,e.recovery_attempt_count,p.action,p.target,p.payload_json,
+      p.payload_hash,p.state_version FROM mrai_execution_attempts e
+      JOIN mrai_action_plans p ON p.plan_id=e.plan_id
+      WHERE e.status IN ('UNCERTAIN','RECONCILING')
+        AND (e.recovery_lease_expires_at IS NULL OR e.recovery_lease_expires_at<=?)
+      ORDER BY e.updated_at ASC LIMIT ?`).bind(now,Math.max(1,Math.min(100,limit))).all();
+    const claimed=[];
+    for(const row of rows.results??[]) {
+      const leaseToken=this.id();
+      const result=await this.db.prepare(`UPDATE mrai_execution_attempts
+        SET status='RECONCILING',recovery_lease_token=?,recovery_lease_expires_at=?,
+            recovery_attempt_count=recovery_attempt_count+1,updated_at=?
+        WHERE attempt_id=? AND status IN ('UNCERTAIN','RECONCILING')
+          AND (recovery_lease_expires_at IS NULL OR recovery_lease_expires_at<=?)`)
+        .bind(leaseToken,now+leaseMs,now,row.attempt_id,now).run();
+      if(result.meta?.changes!==1)continue;
+      claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
+        idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
+        action:row.action,target:row.target,payload:JSON.parse(row.payload_json),payloadHash:row.payload_hash,
+        stateVersion:row.state_version,recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
+    }
+    return claimed;
+  }
+
   async releaseRecovery({ attemptId, actorId, leaseToken }) {
     required([attemptId,actorId,leaseToken], "RECOVERY_LEASE_REQUIRED");
     const result=await this.db.prepare(`UPDATE mrai_execution_attempts
@@ -104,7 +131,7 @@ export class D1ExecutionStore {
     return {status:"FAILED",attemptId};
   }
 
-  async completeVerified({ attemptId, actorId, providerReference, receipt }) {
+  async completeVerified({ attemptId, actorId, providerReference, receipt, leaseToken=null }) {
     required([attemptId,actorId,providerReference,receipt], "VERIFIED_RECEIPT_INCOMPLETE");
     const now=this.clock(), receiptId=this.id();
     const attempt=await this.db.prepare("SELECT task_id,provider_key FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
