@@ -265,11 +265,51 @@ export function createWorkerCoreBridge({
       : activated;
   }
 
+  async function readLegacyJourneyCheckpoint() {
+    try { await assertWriteOwnership(); }
+    catch (_) { return {ok:false,code:'LEGACY_CHECKPOINT_SENDER_FENCE_INVALID',retrySafe:true}; }
+    try {
+      const row = await guardedWorkerDb.prepare(
+        'SELECT state_json,updated_at,journey_owner FROM mrai_journey_state WHERE phone_number=? LIMIT 1'
+      ).bind(senderPhoneNumber).first();
+      if (!row || typeof row.state_json !== 'string' ||
+          !Number.isSafeInteger(Number(row.updated_at)) ||
+          !['LEGACY','TRANSFER_PENDING','CORE'].includes(row.journey_owner)) {
+        return {ok:false,code:'LEGACY_CHECKPOINT_NOT_FOUND_OR_INVALID'};
+      }
+      let state;
+      try { state = JSON.parse(row.state_json); } catch (_) {
+        return {ok:false,code:'LEGACY_CHECKPOINT_PAYLOAD_INVALID'};
+      }
+      if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        return {ok:false,code:'LEGACY_CHECKPOINT_PAYLOAD_INVALID'};
+      }
+      return {ok:true,sourcePayload:row.state_json,sourceVersion:Number(row.updated_at),
+        owner:row.journey_owner,state};
+    } catch (_) { return {ok:false,code:'LEGACY_CHECKPOINT_READ_FAILED',retrySafe:true}; }
+  }
+
   async function handoverEmploymentJourney(input = {}) {
     const { identity, inboundClaim, sourcePayload, sourceVersion, coreJourney,
-      messageHash, now = Date.now() } = input;
+      employmentOnboarding, messageHash, now = Date.now() } = input;
+    let checkpoint;
+    try { checkpoint = typeof sourcePayload === 'string' ? JSON.parse(sourcePayload) : null; }
+    catch (_) { checkpoint = null; }
+    const pendingValue = value => value !== undefined && value !== null && value !== false &&
+      !(Array.isArray(value) && value.length === 0) &&
+      !(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0);
     if (typeof sourcePayload !== 'string' || !Number.isSafeInteger(sourceVersion) ||
-        !identity?.actorId || !coreJourney || !Number.isSafeInteger(now)) {
+        !identity?.actorId || !coreJourney || !Number.isSafeInteger(now) ||
+        !checkpoint || checkpoint.jobOnboardingActive !== true ||
+        pendingValue(checkpoint.parkedJobOnboarding) ||
+        pendingValue(checkpoint.pendingLeverQuestions) ||
+        pendingValue(checkpoint.pendingApplicationPack) ||
+        pendingValue(checkpoint.cvAwaiting) ||
+        employmentOnboarding?.source !== 'job_onboard_kv' ||
+        typeof employmentOnboarding.sourceHash !== 'string' ||
+        employmentOnboarding.sourceHash !== coreJourney.data?.legacySource?.sourceHash ||
+        coreJourney.data?.adapter !== 'employment.job_seeker_onboarding' ||
+        coreJourney.actorId !== identity.actorId) {
       return { ok:false, code:'EMPLOYMENT_HANDOVER_INPUT_INVALID' };
     }
     let sourceHash;
@@ -1634,6 +1674,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
   return Object.freeze({
     runtime,
     legacyHandover,
+    readLegacyJourneyCheckpoint,
     handoverEmploymentJourney,
     activateCoreForCleanEmploymentState,
     recoverEmploymentHandover,
