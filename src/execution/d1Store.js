@@ -165,6 +165,18 @@ export class D1ExecutionStore {
     };
   }
 
+  async listOperationalReviewQueue(staleBefore) {
+    const [universal, legacy] = await Promise.all([
+      this.db.prepare(
+        "SELECT id AS execution_id, user_id AS actor_id, provider, domain AS destination, action, state AS status, error_code, created_at, updated_at FROM mrai_executions WHERE state='UNKNOWN' ORDER BY updated_at ASC LIMIT 100"
+      ).all(),
+      this.db.prepare(
+        "SELECT execution_id, actor_id, destination, action, status, provider_reference, created_at, updated_at FROM agent_executions WHERE status='EXECUTION_UNCERTAIN' OR (status='EXECUTING' AND updated_at<=?) ORDER BY updated_at ASC LIMIT 100"
+      ).bind(staleBefore).all()
+    ]);
+    return { universal: universal.results || [], legacy: legacy.results || [] };
+  }
+
   async reconcileLegacyExecution({ executionId, resolution, reviewer, evidenceReference, now, staleCutoff }) {
     const legacy = await this.db.prepare(
       "SELECT status, updated_at FROM agent_executions WHERE execution_id=?"
