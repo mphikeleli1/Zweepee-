@@ -233,3 +233,12 @@ Remaining cutover gates:
 - Added a regression test for a split-ledger write failure; it has not been run. This is source-level correction only, not runtime verification.
 
 - The Worker now releases the exact owned Paystack webhook claim before returning 503 for a failed Core settlement, allowing provider retries to re-enter immediately instead of waiting for the stale-lease window. The release is token-scoped by the existing idempotency manager.
+
+### Candidate CV exact-version approval
+- Candidate CV drafts now create an immutable approval record in the existing Core core_v2_approvals store, bound to actor, task, action candidate.cv.approve, private PDF object key, SHA-256 content hash, preview hash, state version and seven-day expiry.
+- The Worker sends a separate structured WhatsApp approval button only after both PDF and DOCX delivery receipts are confirmed. The button-delivery state is persisted as SENDING/SENT/UNCERTAIN under the existing sender fence; ambiguous delivery is quarantined and never blindly resent.
+- Core resolves the button through an actor-scoped adapter, consumes the shared one-shot approval, verifies the exact CV hash and object key against the task, and records candidate approval against that same hash using task-version compare-and-swap.
+- Replayed approval is idempotent only for the same approved CV hash. An approval cannot silently transfer to a regenerated or changed CV.
+- A Core response-outbox confirmation tells the candidate that approval applies only to the reviewed version and does not share the CV with an employer or submit an application.
+- Added focused source tests for actor isolation, exact-hash binding and idempotent approval replay. Tests and the static architecture audit have not been run.
+- This implements the explicit approval step only. Candidate-requested corrections and regeneration into a new review version remain outstanding; no CV is shared or submitted by this approval.
