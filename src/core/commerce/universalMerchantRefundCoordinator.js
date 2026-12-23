@@ -55,7 +55,7 @@ export function createUniversalMerchantRefundCoordinator({
     }
     const requested = await orderStore.getRefundById(refundId);
     if (!requested.ok) return requested;
-    if (requested.refund.actor_id === reviewerId) return fail('MERCHANT_REFUND_REQUESTER_CANNOT_APPROVE');
+    if (String(requested.refund.actor_id).toLowerCase() === reviewerId.toLowerCase()) return fail('MERCHANT_REFUND_REQUESTER_CANNOT_APPROVE');
     try {
       const authorized = await authorizeRefundReview({
         actorId: requested.refund.actor_id, refundId, reviewerId, role
