@@ -215,8 +215,9 @@ export function createEmploymentApplicationSubmissionCoordinator({
             WHERE v.vacancy_id=employment_applications.vacancy_id AND v.status='ACTIVE'
               AND v.source_verified=1 AND (v.expires_at IS NULL OR v.expires_at>?)
               AND ((v.source_name NOT LIKE 'Lever public job board — %'
-                AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at>?))`)
-        .bind(claimedAt,row.application_id,claimedAt,claimedAt-LEVER_SOURCE_FRESHNESS_MS).run();
+                AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at>?))
+          AND approved_snapshot_hash=?`)
+        .bind(claimedAt,row.application_id,claimedAt,claimedAt-LEVER_SOURCE_FRESHNESS_MS,row.approved_snapshot_hash).run();
       if (changed(claim) !== 1) {
         const current = await db.prepare(`SELECT c.application_mandate,c.consent_revoked_at,v.status,v.source_verified,v.expires_at,v.source_name,v.updated_at
           FROM employment_applications a JOIN employment_candidates c ON c.candidate_id=a.candidate_id
