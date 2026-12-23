@@ -177,7 +177,10 @@ const personalAgent = get('src/agents/personalAgent.js');
       worker.includes("employmentOwnerState.owner === 'TRANSFER_PENDING'"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
-      worker.includes("const employment = new EmploymentJourneyEngine")
+      worker.includes("const employment = new EmploymentJourneyEngine"),
+    employmentDomainDataUsesSingleFencedLegacyBoundary:
+      coreRuntime.includes('const employmentDomainDb = fencedLegacyStateDb || db') &&
+      coreRuntime.includes('db:employmentDomainDb')
   };
 
   const report = {
