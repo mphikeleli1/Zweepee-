@@ -188,3 +188,38 @@ test('source exceptions park a complete tender request in a durable retry-requir
   assert.equal(result.task.preparedActionRef.sourceFailure.code, 'TENDER_SOURCE_UNAVAILABLE');
   assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
 });
+
+
+test('discovery attaches conservative relevance evidence without claiming supplier eligibility', async () => {
+  const stores = makeStores(plannedTask('PUBLIC_TENDER_DISCOVERY', [
+    entity('work_scope', 'Protective clothing'),
+    entity('operating_location', 'Gauteng'),
+    entity('industry_category', 'Workwear')
+  ]));
+  const adapter = createTenderTaskAdapter({
+    ...stores,
+    tenderSearchClient: {
+      async search() {
+        return {
+          ok: true,
+          source: 'NATIONAL_TREASURY_ETENDERS_OCDS',
+          results: [{
+            sourceId: 'ocds-match-1',
+            title: 'Protective clothing and workwear supply',
+            matchEvidence: { operatingLocation: 'NOT_STATED_BY_SOURCE' }
+          }],
+          sideEffects: false
+        };
+      }
+    }
+  });
+  const result = await adapter.start({
+    actorId: 'actor:one', task: stores.currentTask(), now: 500
+  });
+  assert.equal(result.ok, true);
+  const match = result.task.preparedActionRef.sourceSearch.results[0].businessMatch;
+  assert.equal(match.relevanceScore, 100);
+  assert.equal(match.locationEvidence, 'NOT_CONFIRMED_BY_SOURCE');
+  assert.equal(match.eligibility, 'NOT_ASSESSED');
+  assert.equal(match.compliance, 'NOT_VERIFIED');
+});
