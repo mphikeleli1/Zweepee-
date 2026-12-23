@@ -58,7 +58,8 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       catch { return { found: false, definitive: false }; }
       let payload;
       try { payload = await readJson(response); } catch { return { found: false, definitive: false }; }
-      if (response.status === 404 && payload.status === false) {
+      if ((response.status === 404 || response.status === 400) && payload.status === false &&
+          /transaction reference not found/i.test(String(payload.message || ''))) {
         return { found: false, definitive: true, reference: stable };
       }
       if (!response.ok || payload.status !== true || !payload.data ||
