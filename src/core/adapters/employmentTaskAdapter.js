@@ -64,7 +64,7 @@ export async function applyCandidateCvCorrection({ db, profile, actorId, taskId,
     }
     return {ok:true,replay:true,profile:{...nextProfile,candidateId:profile.candidateId,
       identityId:profile.identityId,fullName:String(candidate.full_name),name:String(candidate.full_name),
-      phone:'+'+phone,targetRole:String(candidate.target_role||''),location:String(candidate.location||''),
+      phone:nextProfile.phone || ('+'+phone),targetRole:String(candidate.target_role||''),location:String(candidate.location||''),
       profileUpdatedAt:Number(candidate.updated_at)}};
   }
   if (sectionKey === 'WORK_EXPERIENCE') {
@@ -102,7 +102,7 @@ export async function applyCandidateCvCorrection({ db, profile, actorId, taskId,
     }
   } catch (_) { return fail('CANDIDATE_CV_CORRECTION_SAVE_FAILED',{retrySafe:true}); }
   return {ok:true,profile:{...nextProfile,candidateId:profile.candidateId,identityId:profile.identityId,
-    fullName,name:fullName,phone:'+'+phone,targetRole,location,profileUpdatedAt:now}};
+    fullName,name:fullName,phone:nextProfile.phone || ('+'+phone),targetRole,location,profileUpdatedAt:now}};
 }
 
 async function setTaskWaiting(taskStore, actorId, taskId, question) {
