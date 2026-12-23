@@ -1,0 +1,223 @@
+/**
+ * Core 2.0 public tender intake adapter.
+ *
+ * Owns no parallel task, journey, approval, vault, execution or provider engine.
+ * Uses the shared Core task/journey stores and remains preparation-only until
+ * official source and submission connectors are independently verified.
+ */
+import { createJourney, getJourney, advanceJourney, resumeJourney } from '../journeys/journeyManager.js';
+import { getTask, transitionTask } from '../tasks/taskManager.js';
+import { TENDER_INTENT_STEPS, isTenderIntent } from '../procurement/tenderOperations.js';
+
+const ADAPTER = 'core.public-tenders.v1';
+const MAX_ANSWER = 1800;
+const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
+
+function initialAnswers(task, steps) {
+  const answers = {};
+  for (const step of steps) {
+    const entity = (Array.isArray(task?.entities) ? task.entities : []).find((item) =>
+      String(item?.type || '').toLowerCase() === step.key.toLowerCase());
+    const value = typeof entity?.value === 'string' ? entity.value.trim() : '';
+    if (value && value.length <= MAX_ANSWER) answers[step.key] = value;
+  }
+  return answers;
+}
+const nextMissing = (steps, answers) => steps.findIndex((step) => !answers[step.key]);
+const questionFor = (intent, step) => ({
+  questionId: 'tenders:' + intent.toLowerCase() + ':' + step.key,
+  text: step.question,
+  answerContract: { type: 'free_text', maxLength: MAX_ANSWER }
+});
+
+export function resolveTenderAnswerSchema(journey) {
+  if (journey?.capability !== 'procurement.public_tenders' ||
+      journey.data?.adapter !== ADAPTER || !journey.currentQuestion) return null;
+  const contract = journey.currentQuestion.answerContract;
+  return {
+    contract,
+    validate(answer) {
+      return typeof answer === 'string' && answer.trim().length > 0 &&
+        answer.trim().length <= (contract?.maxLength || MAX_ANSWER);
+    }
+  };
+}
+
+export function createTenderTaskAdapter({ taskStore, journeyStore } = {}) {
+  if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
+
+  async function syncTaskQuestion(actorId, taskId, question, now) {
+    const found = await getTask(taskStore, actorId, taskId);
+    if (!found.ok) return found;
+    if (found.task.status === 'WAITING_FOR_USER_INPUT' &&
+        JSON.stringify(found.task.pendingQuestion) === JSON.stringify(question)) {
+      return { ok: true, task: found.task, replay: true };
+    }
+    if (!['PLANNED', 'WAITING_FOR_USER_INPUT'].includes(found.task.status)) {
+      return fail('TENDER_TASK_STATE_CONFLICT');
+    }
+    return transitionTask(taskStore, {
+      actorId, taskId, expectedVersion: found.task.version,
+      nextStatus: 'WAITING_FOR_USER_INPUT', patch: { pendingQuestion: question }
+    }, now);
+  }
+
+  async function prepare(actorId, task, answers, now) {
+    const found = await getTask(taskStore, actorId, task.taskId);
+    if (!found.ok) return found;
+    if (found.task.status === 'PREPARED' &&
+        found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_PREPARATION') {
+      return { ok: true, outcome: 'TENDER_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
+    }
+    const preparedActionRef = {
+      kind: 'PUBLIC_TENDER_PREPARATION',
+      version: 1,
+      intent: task.intent,
+      capabilityId: this.capabilityId,
+      sourceTaskId: task.taskId,
+      answers,
+      preparationStatus: 'PREPARED',
+      sourceState: 'NOT_CONNECTED',
+      listingVerification: 'NOT_ASSESSED',
+      submissionStatus: 'NOT_SUBMITTED',
+      createdAt: now
+    };
+    const saved = await transitionTask(taskStore, {
+      actorId, taskId: task.taskId, expectedVersion: found.task.version,
+      nextStatus: 'PREPARED',
+      patch: {
+        preparedActionRef,
+        confirmedInputs: Object.entries(answers).map(([key, value]) => ({ key, value }))
+      }
+    }, now);
+    return saved.ok
+      ? { ok: true, outcome: 'TENDER_REQUEST_PREPARED', task: saved.task, preparedActionRef }
+      : fail('TENDER_PREPARATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
+  }
+
+  return Object.freeze({
+    capabilityId: 'procurement.public_tenders',
+    supportedIntents: Object.freeze(Object.keys(TENDER_INTENT_STEPS)),
+
+    async start({ actorId, task, now = Date.now() } = {}) {
+      if (!actorId || task?.actorId !== actorId ||
+          task.capabilityId !== this.capabilityId ||
+          !this.supportedIntents.includes(task.intent) || !isTenderIntent(task.intent)) {
+        return fail('INVALID_TENDER_TASK');
+      }
+      const found = await getTask(taskStore, actorId, task.taskId);
+      if (!found.ok) return found;
+      if (found.task.status === 'PREPARED' &&
+          found.task.preparedActionRef?.kind === 'PUBLIC_TENDER_PREPARATION') {
+        return { ok: true, outcome: 'TENDER_REQUEST_ALREADY_PREPARED', task: found.task, replay: true };
+      }
+      const journeyId = 'tender-' + task.taskId;
+      const existing = await getJourney(journeyStore, actorId, journeyId);
+      if (!existing.ok && existing.code !== 'JOURNEY_NOT_FOUND') {
+        return fail('TENDER_JOURNEY_LOOKUP_PENDING', { reason: existing.code, retrySafe: true });
+      }
+      if (existing.ok) {
+        const journey = existing.journey;
+        if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
+            journey.data?.adapter !== ADAPTER) return fail('TENDER_JOURNEY_IDENTITY_CONFLICT');
+        if (journey.status === 'PARKED') {
+          if (typeof journeyStore.listByActor !== 'function') return fail('TENDER_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
+          let actorJourneys;
+          try { actorJourneys = await journeyStore.listByActor(actorId); }
+          catch (_) { return fail('TENDER_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
+          if (!Array.isArray(actorJourneys) ||
+              actorJourneys.some((item) => item.actorId === actorId && item.status === 'ACTIVE')) {
+            return fail('TENDER_ANOTHER_JOURNEY_ACTIVE', { retrySafe: true });
+          }
+          const resumed = await resumeJourney(journeyStore, {
+            actorId, journeyId, resumingTaskId: journey.interruptedByTaskId
+          }, now);
+          if (!resumed.ok) return resumed;
+          const synced = await syncTaskQuestion(actorId, task.taskId, resumed.journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'TENDER_INTAKE_RESUMED', task: synced.task, journey: resumed.journey, replay: true }
+            : fail('TENDER_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+        }
+        if (journey.status !== 'ACTIVE') return fail('TENDER_JOURNEY_NOT_ACTIVE');
+        const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TENDER_INTAKE_RESUMED', task: synced.task, journey, replay: true }
+          : fail('TENDER_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      const steps = TENDER_INTENT_STEPS[task.intent];
+      const answers = initialAnswers(task, steps);
+      const index = nextMissing(steps, answers);
+      if (index < 0) return prepare(actorId, found.task, answers, now);
+      const question = questionFor(task.intent, steps[index]);
+      const created = await createJourney(journeyStore, {
+        actorId, journeyId, taskId: task.taskId, capability: this.capabilityId,
+        currentQuestion: question,
+        data: { adapter: ADAPTER, intent: task.intent, stepIndex: index, answers }
+      }, now);
+      if (!created.ok) return created;
+      const synced = await syncTaskQuestion(actorId, task.taskId, question, now);
+      return synced.ok
+        ? { ok: true, outcome: 'TENDER_INFORMATION_REQUIRED', task: synced.task, journey: created.journey }
+        : fail('TENDER_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+    },
+
+    async advance({ actorId, journey, answer, inboundEventId, now = Date.now() } = {}) {
+      if (!journey || journey.capability !== this.capabilityId ||
+          journey.data?.adapter !== ADAPTER || journey.status !== 'ACTIVE') {
+        return fail('TENDER_JOURNEY_NOT_OWNED_BY_ADAPTER');
+      }
+      const taskResult = await getTask(taskStore, actorId, journey.taskId);
+      if (!taskResult.ok) return taskResult;
+      const schema = resolveTenderAnswerSchema(journey);
+      if (!schema || !schema.validate(answer)) return fail('TENDER_ANSWER_REJECTED');
+      const steps = TENDER_INTENT_STEPS[journey.data.intent];
+      const index = journey.data.stepIndex;
+      const step = steps?.[index];
+      if (!step) return fail('TENDER_STEP_NOT_FOUND');
+      const answers = { ...journey.data.answers, [step.key]: String(answer).trim() };
+      const nextIndex = nextMissing(steps, answers);
+      const nextQuestion = nextIndex < 0 ? null : questionFor(journey.data.intent, steps[nextIndex]);
+      const advanced = await advanceJourney(journeyStore, {
+        actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+        questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
+        inboundEventId, validateAnswer: schema.validate, nextQuestion,
+        nextData: { adapter: ADAPTER, intent: journey.data.intent,
+          stepIndex: nextIndex < 0 ? steps.length : nextIndex, answers }
+      }, now);
+      if (!advanced.ok) return advanced;
+      if (advanced.journey?.status === 'ACTIVE' && advanced.journey.currentQuestion) {
+        const synced = await syncTaskQuestion(actorId, journey.taskId, advanced.journey.currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TENDER_INFORMATION_REQUIRED', journey: advanced.journey, task: synced.task, replay: advanced.replay === true }
+          : fail('TENDER_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      if (advanced.journey?.status === 'COMPLETED') {
+        const savedAnswers = advanced.journey.data?.answers;
+        if (!savedAnswers || typeof savedAnswers !== 'object') return fail('TENDER_RECONCILIATION_EVIDENCE_UNAVAILABLE', { retrySafe: true });
+        return prepare(actorId, taskResult.task, savedAnswers, now);
+      }
+      return fail('TENDER_JOURNEY_STATE_UNEXPECTED', { retrySafe: true });
+    },
+
+    async reconcile({ actorId, journeyId, now = Date.now() } = {}) {
+      const found = await getJourney(journeyStore, actorId, journeyId);
+      if (!found.ok) return found;
+      const journey = found.journey;
+      if (journey.capability !== this.capabilityId || journey.data?.adapter !== ADAPTER) {
+        return fail('TENDER_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+      }
+      if (journey.status === 'ACTIVE') {
+        const synced = await syncTaskQuestion(actorId, journey.taskId, journey.currentQuestion, now);
+        return synced.ok
+          ? { ok: true, outcome: 'TENDER_TASK_STATE_RECONCILED', task: synced.task }
+          : fail('TENDER_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+      }
+      if (journey.status === 'COMPLETED' && journey.data?.answers) {
+        const task = await getTask(taskStore, actorId, journey.taskId);
+        if (!task.ok) return task;
+        return prepare(actorId, task.task, journey.data.answers, now);
+      }
+      return fail('TENDER_RECONCILIATION_EVIDENCE_UNAVAILABLE');
+    }
+  });
+}
