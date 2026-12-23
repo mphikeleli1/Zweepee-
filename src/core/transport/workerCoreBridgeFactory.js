@@ -954,6 +954,7 @@ export function createWorkerCoreBridge({
           let revokeControl = null;
           if (liveSessionRecordId && delivery?.ok === true && typeof sendInteractiveApproval === 'function') {
             try {
+              await assertWriteOwnership();
               const sent = await sendInteractiveApproval(senderPhoneNumber, {
                 text: "Your official portal session is active. When you finish, use this button to close it and revoke mrAI's access to the session.",
                 buttons: [{
