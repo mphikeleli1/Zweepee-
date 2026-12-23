@@ -222,6 +222,45 @@ export function createWorkerCoreBridge({
       : { ok:false, code:result?.error || 'EMPLOYMENT_OWNER_ACTION_FAILED', retrySafe:true };
   }
 
+  async function activateCoreForCleanEmploymentState({ actorId, proof } = {}) {
+    if (typeof actorId !== 'string' || !actorId.trim() ||
+        !proof || proof.schemaVersion !== 1 ||
+        proof.senderPhoneNumber !== senderPhoneNumber ||
+        typeof proof.eventId !== 'string' || !proof.eventId.trim() ||
+        proof.legacyOnboardingLookupCompleted !== true ||
+        proof.noActiveOnboarding !== true ||
+        proof.noPendingApplicationPack !== true ||
+        proof.noPendingEmployerQuestions !== true ||
+        proof.noPendingCvDocuments !== true ||
+        proof.candidateProfileLookupCompleted !== true ||
+        typeof proof.candidateProfileExists !== 'boolean') {
+      return { ok:false, code:'EMPLOYMENT_CLEAN_ACTIVATION_PROOF_INVALID' };
+    }
+    let sourceHash;
+    let reservationId;
+    try {
+      const canonical = JSON.stringify({
+        schemaVersion:1, senderPhoneNumber, actorId, eventId:proof.eventId,
+        legacyOnboardingLookupCompleted:true,
+        noActiveOnboarding:true,
+        noPendingApplicationPack:true,
+        noPendingEmployerQuestions:true,
+        noPendingCvDocuments:true,
+        candidateProfileLookupCompleted:true,
+        candidateProfileExists:proof.candidateProfileExists
+      });
+      const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));
+      sourceHash = [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+      reservationId = crypto.randomUUID();
+    } catch (_) {
+      return { ok:false, code:'EMPLOYMENT_CLEAN_ACTIVATION_HASH_UNAVAILABLE', retrySafe:true };
+    }
+    const activated = await employmentOwnerAction('activate-core',{actorId,sourceHash,reservationId});
+    return activated.ok
+      ? { ok:true, status:'CORE', actorId, sourceHash, reservationId, replay:activated.replay===true }
+      : activated;
+  }
+
   async function handoverEmploymentJourney(input = {}) {
     const { identity, inboundClaim, sourcePayload, sourceVersion, coreJourney,
       messageHash, now = Date.now() } = input;
@@ -1576,6 +1615,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
     runtime,
     legacyHandover,
     handoverEmploymentJourney,
+    activateCoreForCleanEmploymentState,
     recoverEmploymentHandover,
     recoverPendingEmploymentHandovers,
     recoverEmploymentOwnerState,
