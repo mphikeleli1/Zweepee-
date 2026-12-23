@@ -60,6 +60,7 @@ import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBr
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createCoreV2Runtime } from './core/runtime.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
+import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
@@ -4542,9 +4543,43 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             provider: 'PAYSTACK', rawPayload: rawBody, signature: sig,
             refundReference: coreRefundReference
           });
+          let customerNotice = 'NOT_QUEUED';
+          if (reconciled?.ok && reconciled.refund?.actor_id && reconciled.refund?.order_id) {
+            try {
+              const order = await refundRuntime.universalMerchantOrders.getOwnedOrder(
+                reconciled.refund.actor_id, reconciled.refund.order_id
+              );
+              const linked = await createD1WhatsAppActorLinkStore(env.DB).resolveRecipient({
+                actorId: reconciled.refund.actor_id
+              });
+              if (order?.ok && linked?.ok && linked.provider === 'GREEN_API' &&
+                  typeof linked.address === 'string') {
+                const phone = linked.address.replace(/@c\\.us$/,'');
+                const status = reconciled.refund.status;
+                const statusText = status === 'PROCESSED'
+                  ? 'Paystack reports that your refund has been processed. Your bank may take up to 10 business days to credit the account.'
+                  : status === 'FAILED'
+                    ? 'Paystack reports that the refund failed. The refund is not complete; mrAI has recorded the provider result for review.'
+                    : status === 'NEEDS_ATTENTION'
+                      ? 'Paystack needs additional information before it can continue your refund. No bank details have been collected by mrAI; support review is required.'
+                      : 'Your refund is being processed by Paystack. It is not complete yet; mrAI will update you when the provider confirms the next status.';
+                if (/^\\d{7,15}$/.test(phone)) {
+                  const queued = await refundRuntime.responseOutbox.enqueue({
+                    actorId: reconciled.refund.actor_id, provider: 'GREEN_API',
+                    inboundEventId: 'paystack-refund:' + coreRefundReference + ':' + status,
+                    taskId: order.order.task_id,
+                    executionId: 'merchant-refund-status:' + reconciled.refund.refund_id + ':' + status,
+                    recipient: phone, responseText: statusText
+                  });
+                  customerNotice = queued?.ok ? 'QUEUED' : 'QUEUE_REJECTED';
+                }
+              }
+            } catch { customerNotice = 'QUEUE_FAILED'; }
+          }
           return new Response(JSON.stringify({
             status: reconciled?.ok ? 'core_refund_status_reconciled' : 'core_refund_not_reconciled',
             refundRecorded: reconciled?.ok === true,
+            customerNotice,
             reason: reconciled?.code || null
           }), {
             status: reconciled?.ok ? 200 : reconciled?.retrySafe ? 503 : 200,
