@@ -102,7 +102,7 @@ export function createD1MarketplaceStore(db, approvalStore) {
           !validId(approvalId) || actionId !== 'MARKETPLACE:LISTING:PUBLISH' ||
           (previousApprovalId !== null && !validId(previousApprovalId))) return fail('MARKETPLACE_APPROVAL_BINDING_INVALID');
       const saved = await db.prepare(`UPDATE core_v2_marketplace_listings
-        SET publication_approval_id=?,publication_approval_action_id=?,updated_at=updated_at
+        SET publication_approval_id=?,publication_approval_action_id=?
         WHERE seller_actor_id=? AND listing_id=? AND status='DRAFT' AND version=?
           AND COALESCE(publication_approval_id,'')=?`)
         .bind(approvalId,actionId,actorId,listingId,expectedVersion,previousApprovalId || '').run();
