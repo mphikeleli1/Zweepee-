@@ -1114,8 +1114,8 @@ export function createWorkerCoreBridge({
           typeof recipient.address !== 'string') {
         return {ok:false,code:'MARKETPLACE_SELLER_WHATSAPP_NOT_VERIFIED'};
       }
-      const phone = recipient.address.replace(/@c\\.us$/,'');
-      if (!/^\\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_SELLER_RECIPIENT_INVALID'};
+      const phone = recipient.address.replace(/@c\.us$/,'');
+      if (!/^\d{7,15}$/.test(phone)) return {ok:false,code:'MARKETPLACE_SELLER_RECIPIENT_INVALID'};
       const responseText = [
         'New enquiry on your mrAI Marketplace listing: '+String(listingTitle || 'your listing').slice(0,160),
         'Buyer message: '+String(buyerMessage || 'I am interested in this listing. Is it still available?').slice(0,1000),
