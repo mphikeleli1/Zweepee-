@@ -27,7 +27,7 @@ The Core read-only source client calls the National Treasury eTenders OCDS API d
 - Public notice portal: `https://www.etenders.gov.za/`
 - Transparency and publication policy: `https://data.etenders.gov.za/Home/LearnMore`
 
-The client uses the documented `PageNumber`, `PageSize`, `dateFrom` and `dateTo` query parameters. It validates the release package, maps only source-provided fields, retains the OCID/release identifiers, source timestamps and official document links, bounds page size/page count, deduplicates by OCID, and excludes records with an explicitly expired closing date. It also extracts source-stated delivery regions/localities and labels whether the requested operating area matches, is not stated, or cannot be confirmed at the source's location granularity. An uncertain location is shown as uncertain rather than silently treated as a mismatch. It does not invent missing dates, eligibility, values, location or supplier status.
+The client uses the documented `PageNumber`, `PageSize`, `dateFrom` and `dateTo` query parameters. It validates the release package, maps only source-provided fields, retains the OCID/release identifiers, source timestamps and official document links, bounds page size/page count, deduplicates by OCID, and excludes records with an explicitly expired closing date. It compares the requested operating area only against the notice title, description and procuring-entity text. A text match is labelled as such; otherwise the location is marked not stated by source. The current public OCDS TenderItem schema does not expose a reliable delivery-location field, so mrAI must not claim geographic eligibility from this feed. It does not invent missing dates, eligibility, values, location or supplier status.
 
 The National Treasury publication policy says the data is only the procurement information shared with Treasury; it is not a complete record of every South African procurement process. The portal also labels the data beta and warns that completeness, accuracy and timeliness are not guaranteed. Therefore:
 - absence from this feed never means no tender exists;
@@ -44,11 +44,11 @@ The National Treasury publication policy says the data is only the procurement i
 5. Discovery calls the direct read-only OCDS source after intake and stores the source result/provenance in the encrypted Core task record.
 6. The response remains a discovery/preparation result. It is not a verified eligibility decision, official application, bid submission or award.
 
-Bid preparation and status intents currently collect the tender reference and issuer context only. They do not access CSD accounts, verify supplier registration, create or upload a bid, sign declarations, pay fees, submit to an authority or claim a status update.
+Bid preparation and status intents currently collect the tender reference and issuer context only. They do not access CSD accounts, verify supplier registration, create or upload a bid, sign declarations, pay fees, submit to an authority or claim a status update. CSD supplier self-registration requires the supplier to complete its own identity/business details, activate by email and enter an SMS OTP; mrAI must hand the user to the official CSD portal for those steps and must never collect credentials or OTPs in WhatsApp. CSD access and reuse of supplier information are governed by CSD user categories and terms; no public third-party supplier lookup or mrAI API permission has been verified.
 
 ## Explicitly not implemented
 
-- CSD supplier profile/registration verification or authorised CSD API access.
+- CSD supplier profile/registration verification or authorised CSD API access. Official self-registration: https://secure.csd.gov.za/Account/RegistrationProcess. Supplier terms: https://secure.csd.gov.za/Home/Terms.
 - A comprehensive feed for municipal, SOE, university, public entity and authority portals that do not publish to National Treasury.
 - Official amendment/change notifications, durable feed cursoring, scheduled refresh, user alert consent and status reconciliation.
 - Tender document retrieval, virus scanning, secure document pack assembly and field-by-field bid validation.
