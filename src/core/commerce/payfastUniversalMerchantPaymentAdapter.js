@@ -87,15 +87,26 @@ export function createPayFastUniversalMerchantPaymentAdapter({
         orderHint:validReference(p.custom_str1)&&validReference(p.custom_str2)
           ? {order_id:p.custom_str1,actor_id:p.custom_str2}:null};
     },
-    async createRefund({transactionReference,refundReference,amountCents,expectedPaymentAmountCents,customerNote}={}) {
-      if(!validReference(transactionReference)||!validReference(refundReference)||
+    async createRefund({paymentTransactionId,refundReference,amountCents,expectedPaymentAmountCents}={}) {
+      if(!/^[0-9]{1,20}$/.test(String(paymentTransactionId||''))||
+         !validReference(refundReference)||
          !Number.isSafeInteger(expectedPaymentAmountCents)||expectedPaymentAmountCents<=0||
          !Number.isSafeInteger(amountCents)||amountCents<=0||amountCents>expectedPaymentAmountCents) {
         throw new Error('PAYFAST_REFUND_INPUT_INVALID');
       }
-      throw new Error('PAYFAST_REFUND_PAYMENT_ID_LOOKUP_REQUIRED');
+      // PayFast's refund API has no documented mrAI refund-reference or
+      // idempotency field. A payment ID alone cannot prove whether this exact
+      // refund was already submitted, so never issue a potentially duplicate POST.
+      throw new Error('PAYFAST_REFUND_TRACEABILITY_REQUIRED');
     },
-    async lookupRefund() { throw new Error('PAYFAST_REFUND_LOOKUP_NOT_IMPLEMENTED'); },
+    async lookupRefund({paymentTransactionId}={}) {
+      if(!/^[0-9]{1,20}$/.test(String(paymentTransactionId||''))) {
+        throw new Error('PAYFAST_REFUND_PAYMENT_ID_REQUIRED');
+      }
+      // The PayFast history endpoint exposes transactions but not a unique
+      // mapping to mrAI's refund reference. It is not definitive reconciliation.
+      throw new Error('PAYFAST_REFUND_TRACEABILITY_REQUIRED');
+    },
     async verifyHandoffToken(token){return verifyHandoffToken(token);},
     async renderHostedCheckout({token,order}={}) {
       const verified=await verifyHandoffToken(token);
