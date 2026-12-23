@@ -1014,7 +1014,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       }
       return this.prepareUniversalMerchantOrder({
         actorId: input.actorId, taskId: input.taskId,
-        basket: journey.data.selectedBasket,
+        basket: journey.data.selectedBasket, customerEmail: journey.data.customerEmail,
         orderId: input.orderId, idempotencyKey: input.idempotencyKey,
         now: input.now
       });
