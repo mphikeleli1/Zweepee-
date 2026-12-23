@@ -125,6 +125,9 @@ export function createWorkLifeTaskAdapter({ taskStore, journeyStore } = {}) {
 
       const journeyId = 'worklife-' + task.taskId;
       const existing = await getJourney(journeyStore, actorId, journeyId);
+      if (!existing.ok && existing.code !== 'JOURNEY_NOT_FOUND') {
+        return fail('WORKLIFE_JOURNEY_LOOKUP_PENDING', { reason: existing.code, retrySafe: true });
+      }
       if (existing.ok) {
         const journey = existing.journey;
         if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
