@@ -25,6 +25,7 @@ export function createUniversalMerchantCourierAdapter({ env, fetchImpl = globalT
       const booking = result.booking || {};
       return {
         found: true,
+        success: true,
         provider: providerId,
         bookingId: booking.bookingId,
         trackingUrl: booking.trackingUrl,
