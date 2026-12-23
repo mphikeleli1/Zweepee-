@@ -49,9 +49,11 @@ export function createPayFastUniversalMerchantPaymentAdapter({
   return Object.freeze({
     providerId:'PAYFAST',
     async createSession({idempotencyKey,orderId,actorId,amountCents,currency,customerEmail,merchantName,description}={}) {
-      if(!validReference(orderId)||!validReference(actorId)||!validEmail(customerEmail)||
+      if(!gateway.merchantId||!gateway.merchantKey||!gateway.passphrase||
+         !validReference(orderId)||!validReference(actorId)||!validEmail(customerEmail)||
          !Number.isSafeInteger(amountCents)||amountCents<500||currency!=='ZAR'||
-         !String(idempotencyKey||'').trim()||!/^https:\/\//.test(gateway.notifyUrl)) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
+         !String(idempotencyKey||'').trim()||!/^https:\/\//.test(gateway.notifyUrl)||
+         !/^https:\/\//.test(gateway.returnUrl)||!/^https:\/\//.test(gateway.cancelUrl)) throw new TypeError('PAYFAST_MERCHANT_CHECKOUT_INPUT_INVALID');
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(idempotencyKey)));
       const reference='MRAI'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').slice(0,56);
       const expiresAt=now()+30*60*1000;
