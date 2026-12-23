@@ -296,7 +296,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 8);
+  assert.equal(approvalUpdateArgs.length, 10);
   assert.ok(approvalUpdateSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
@@ -352,6 +352,31 @@ test('application approval rejects a CV object whose hash differs from the revie
   const result = await engine.approveApplication('27820000004','MR-HASH-MISMATCH',snapshot);
   assert.equal(result.success,false);
   assert.equal(result.status,'APPROVED_SNAPSHOT_INVALID');
+  assert.equal(writes,0);
+});
+
+test('application approval rejects a candidate profile revision changed after pack review', async () => {
+  let writes = 0;
+  const db = {
+    prepare(sql) {
+      return {bind(){return {
+        first:async()=>({
+          application_id:'app_profile_revision',vacancy_id:'vac_profile_revision',
+          status:'AWAITING_APPROVAL',application_ref:'MR-PROFILE-REVISION',
+          candidate_id:'candidate_profile_revision',candidate_updated_at:22,
+          vacancy_status:'ACTIVE',source_verified:1,expires_at:Date.now()+86400000,
+          title:'Driver',company_name:'Example'
+        }),
+        run:async()=>{writes++;return {meta:{changes:1}};}
+      };}};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const snapshot = {...approvedSnapshotFor('vac_profile_revision','candidate_profile_revision'),applicationRef:'MR-PROFILE-REVISION'};
+  snapshot.candidateProfile.profileUpdatedAt = 21;
+  const result = await engine.approveApplication('27820000004','MR-PROFILE-REVISION',snapshot);
+  assert.equal(result.success,false);
+  assert.equal(result.status,'CANDIDATE_PROFILE_CHANGED');
   assert.equal(writes,0);
 });
 
