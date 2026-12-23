@@ -1105,6 +1105,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
       return legacyFoodOrderStore.quarantineStaleNoticeClaims(input);
     },
+    recordLegacyFoodSettlementReconciliation(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
+      return legacyFoodOrderStore.recordFoodSettlementReconciliation(input);
+    },
     resolveLegacyFoodRestaurantNotification(input = {}) {
       if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
