@@ -45,7 +45,7 @@ import { createLegacyFoodStateStore } from './compatibility/legacyFoodStateStore
 import { createLegacyFoodOrderStore } from './compatibility/legacyFoodOrderStore.js';
 import { inventoryLegacySnapshot } from './compatibility/legacyStateInventory.js';
 import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator.js';
-import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
+import { createOwnershipGuardedD1, createOwnershipGuardedKV } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createCandidateCvReviewButtonAdapter } from './transport/candidateCvReviewButtonAdapter.js';
 import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
@@ -259,8 +259,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const employmentCandidateJourney = fencedLegacyStateDb
     ? new EmploymentCandidateJourneyCoordinator(fencedLegacyStateDb, { aiEnv:env })
     : null;
-  const jobSeekerOnboarding = env?.USERS_KV
-    ? new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)
+  const guardedEmploymentUsersKv = env?.USERS_KV && assertWriteOwnership
+    ? createOwnershipGuardedKV(env.USERS_KV, assertWriteOwnership)
+    : null;
+  const jobSeekerOnboarding = guardedEmploymentUsersKv
+    ? new CoreJobSeekerOnboardingCoordinator(guardedEmploymentUsersKv)
     : null;
   const employment = createEmploymentTaskAdapter({
     db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, assertWriteOwnership, verifiedWhatsAppPhone, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
