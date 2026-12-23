@@ -6006,27 +6006,27 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       // provider outcomes are never replayed; expired quotes are escalated.
       if (!env?.DB?.prepare || !env?.CORE_DB?.prepare || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') throw new Error('FOOD_CORE_DATABASE_NOT_CONFIGURED');
       const now = Date.now();
+      const noticeRecoveryKey = 'food_scheduled_notice_recovery_' + runId;
+      const noticeRecoveryLease = new IdempotencyManager(env.DB,env.SESSIONS_KV);
+      const noticeRecoveryClaim = await noticeRecoveryLease.checkAndLock(noticeRecoveryKey);
+      if (noticeRecoveryClaim.isDuplicate) return {skipped:true,reason:'NOTICE_RECOVERY_ALREADY_CLAIMED'};
+      const assertNoticeRecoveryOwnership = () => noticeRecoveryLease.assertOwned(noticeRecoveryKey);
+      const guardedFoodDb = createOwnershipGuardedD1(env.DB,assertNoticeRecoveryOwnership);
+      const foodCoreRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertNoticeRecoveryOwnership});
+      try {
+      const staleBefore = now - 5 * 60 * 1000;
+      const staleNotices = await foodCoreRuntime.quarantineLegacyFoodNoticeClaims({now,staleBefore});
+      if (!staleNotices?.ok) throw new Error(staleNotices?.code || 'CORE_FOOD_NOTICE_RECOVERY_UNAVAILABLE');
       // A crash during Paystack session initialization is ambiguous. Quarantine
       // stale claims rather than creating a second checkout session.
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET payment_initialization_state='UNCERTAIN',
-            payment_initialization_error='STALE_PAYSTACK_INITIALIZATION_CLAIM',
-            updated_at=?
-        WHERE payment_initialization_state='PROCESSING' AND updated_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
+
       // Recover order requests that were persisted before the WhatsApp send path
       // ran. A stale PROCESSING claim is quarantined, never resent blindly.
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET restaurant_notification_state='UNCERTAIN',
-            restaurant_notification_error='STALE_NOTIFICATION_CLAIM',
-            updated_at=?
-        WHERE restaurant_notification_state='PROCESSING'
-          AND restaurant_notification_attempted_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
+
 
       // All food-domain notices are queued through Core's durable response
       // outbox and sent only to freshly verified actor-linked recipients.
-      const menuService = new RestaurantMenuService(env.DB);
+      const menuService = new RestaurantMenuService(guardedFoodDb);
       const coreFoodRuntime = createCoreV2Runtime({env});
       const coreFoodActorLinks = createD1WhatsAppActorLinkStore(env.DB);
       const queueFoodNotice = async ({orderId,kind,phone,text}) => {
@@ -6048,10 +6048,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           executionId,recipient:actualPhone,responseText:text
         },Date.now());
         if (queued?.ok === true && kind === 'restaurant-order-request') {
-          await env.DB.prepare(`UPDATE restaurant_orders
-            SET core_notification_queued_at=COALESCE(core_notification_queued_at,?),
-                core_notification_outbox_id=COALESCE(core_notification_outbox_id,?)
-            WHERE order_id=?`).bind(Date.now(),queued.outboxId,String(orderId)).run();
+          const recorded = await foodCoreRuntime.recordLegacyFoodNotificationQueued({
+            orderId:String(orderId),outboxId:String(queued.outboxId),now:Date.now()
+          });
+          if (!recorded?.ok) throw new Error(recorded?.code || 'CORE_FOOD_NOTIFICATION_RECORD_FAILED');
         }
         return queued?.ok === true;
       };
@@ -6060,16 +6060,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       // flight or uncertain. A possibly-created checkout is never invalidated
       // locally because the customer may still complete payment remotely.
       await menuService.expireUnpaidOrders(now);
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET food_expiry_customer_notice_state='UNCERTAIN',
-            food_expiry_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE food_expiry_customer_notice_state='PROCESSING' AND updated_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET food_expiry_owner_notice_state='UNCERTAIN',
-            food_expiry_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE food_expiry_owner_notice_state='PROCESSING' AND updated_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
+
 
       const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.payment_status,o.food_expiry_customer_notice_state,o.food_expiry_owner_notice_state,m.owner_phone
@@ -6110,14 +6101,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           '. Do not prepare until payment and courier booking are confirmed.';
         await queueFoodNotice({orderId:notice.order_id,kind:'restaurant-order-request',phone:notice.owner_phone,text:message});
       }
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
-          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_failure_owner_notice_state='UNCERTAIN', courier_failure_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
-          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         restaurant_name,item_name,item_price_cents,items_json,pickup_address,delivery_address,customer_email,
         customer_total_cents,payment_reference,paystack_transaction_id,paid_at,payment_split_state,
@@ -6140,14 +6124,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_customer_notice_state='UNCERTAIN', courier_booking_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE courier_booking_customer_notice_state='PROCESSING' AND updated_at<?
-          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_owner_notice_state='UNCERTAIN', courier_booking_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
-        WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<?
-          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
+
       for (const order of pendingCourierOrders.results || []) {
         // A durable per-order lease fences every Core/legacy write. A failed or
         // ambiguous attempt is left PROCESSING; after lease expiry, Core's
@@ -6178,6 +6155,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         } catch (_) {
           try { await recoveryIdempotency.abandon(recoveryClaimKey); } catch (_) {}
         }
+      }
+      await noticeRecoveryLease.complete(noticeRecoveryKey,{runId,staleNoticeClaimsQuarantined:staleNotices.updated});
+      } catch (error) {
+        try { await noticeRecoveryLease.abandon(noticeRecoveryKey); } catch (_) {}
+        throw error;
       }
     } });
     tasks.push(courier_retryTask);
