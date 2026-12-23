@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { renderTenderCoreResponse } from '../src/core/procurement/tenderResponse.js';
+
+test('renders a Core-owned tender intake question without exposing credentials', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INFORMATION_REQUIRED',
+    task: { pendingQuestion: { text: 'Which province can your business serve?' } }
+  });
+  assert.match(result, /Which province/);
+  assert.match(result, /do not send passwords, OTPs or CSD login details/i);
+});
+
+test('renders only source-backed discovery matches and clearly labels coverage', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_CAPTURED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_DISCOVERY',
+      sourceSearch: {
+        ok: true,
+        checkedAt: '2026-12-23T10:00:00Z',
+        results: [{
+          title: 'Supply of protective clothing',
+          tenderReference: 'TND-123',
+          procuringEntity: 'Example Department',
+          status: 'active',
+          closingAt: '2027-01-20T10:00:00Z',
+          officialUrl: 'https://www.etenders.gov.za/notice/123',
+          matchEvidence: { operatingLocation: 'NOT_STATED_BY_SOURCE' }
+        }],
+        coverageWarning: 'This feed is not a complete list.'
+      }
+    }
+  });
+  assert.match(result, /Supply of protective clothing/);
+  assert.match(result, /TND-123/);
+  assert.match(result, /operating area could not be confirmed/i);
+  assert.match(result, /not a complete list/i);
+  assert.match(result, /Nothing has been submitted/i);
+});
+
+test('does not treat a missing tender reference as proof that no tender exists', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_REFERENCE_NOT_FOUND_IN_FEED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_STATUS',
+      sourceLookup: {
+        ok: true,
+        found: false,
+        coverageWarning: 'The feed is incomplete.'
+      }
+    }
+  });
+  assert.match(result, /does not prove the tender does not exist/i);
+  assert.match(result, /https:\/\/www\.etenders\.gov\.za\//);
+  assert.match(result, /No bid has been prepared or submitted/i);
+});
+
+test('renders a source snapshot without presenting it as verified final status', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_CAPTURED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_STATUS',
+      sourceLookup: {
+        ok: true,
+        found: true,
+        tender: {
+          title: 'Road maintenance tender',
+          tenderReference: 'TND-456',
+          status: 'active',
+          officialUrl: 'https://www.etenders.gov.za/notice/456'
+        },
+        coverageWarning: 'Verify with issuer.'
+      }
+    }
+  });
+  assert.match(result, /latest record returned by the National Treasury feed/i);
+  assert.match(result, /not a verified eligibility decision or official status confirmation/i);
+});
