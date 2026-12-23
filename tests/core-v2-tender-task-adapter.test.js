@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTenderTaskAdapter } from '../src/core/adapters/tenderTaskAdapter.js';
+import { createTenderTaskAdapter, resolveTenderAnswerSchema } from '../src/core/adapters/tenderTaskAdapter.js';
 
 function makeStores(initialTask) {
   let task = structuredClone(initialTask);
@@ -264,4 +264,19 @@ test('bid preparation records supplier declarations as unverified and builds sou
   assert.equal(readiness.sourceDocumentChecklist[0].mandatory, 'NOT_ASSESSED');
   assert.equal(readiness.eligibility, 'NOT_ASSESSED');
   assert.equal(result.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
+});
+
+
+test('supplier readiness questions accept only structured yes/no/not-sure choices', () => {
+  const schema = resolveTenderAnswerSchema({
+    capability: 'procurement.public_tenders',
+    data: { adapter: 'core.public-tenders.v1' },
+    currentQuestion: {
+      answerContract: { type: 'choice', allowedValues: ['YES', 'NO', 'NOT_SURE'] }
+    }
+  });
+  assert.equal(schema.validate('yes'), true);
+  assert.equal(schema.validate('NOT_SURE'), true);
+  assert.equal(schema.validate('maybe'), false);
+  assert.equal(schema.validate(''), false);
 });
