@@ -69,8 +69,8 @@ export function resolvePublicClickCollectOperation(task) {
 
 export function resolvePublicClickCollectAnswerSchema(journey) {
   if (!journey || !['commerce.food', 'commerce.retail'].includes(journey.capability) ||
-      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate', 'basket', 'fulfilment'].includes(journey.data?.awaiting)) return null;
-  const max = journey.data.awaiting === 'merchant' || journey.data.awaiting === 'item' ? 160 : 240;
+      journey.data?.adapter !== ADAPTER || !['merchant', 'area', 'address', 'item', 'candidate', 'basket', 'fulfilment', 'customer_email'].includes(journey.data?.awaiting)) return null;
+  const max = journey.data.awaiting === 'merchant' || journey.data.awaiting === 'item' ? 160 : journey.data.awaiting === 'customer_email' ? 254 : 240;
   return Object.freeze({
     contract: journey.currentQuestion?.answerContract,
     validate(answer) {
@@ -78,6 +78,7 @@ export function resolvePublicClickCollectAnswerSchema(journey) {
       if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
       if (journey.data.awaiting === 'fulfilment') return Boolean(normaliseFulfilment(answer));
       if (journey.data.awaiting === 'basket') return answer.trim().length <= 500;
+      if (journey.data.awaiting === 'customer_email') return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer.trim()) && answer.trim().length <= 254;
       return answer.trim().length <= max;
     }
   });
@@ -267,12 +268,13 @@ export function createPublicClickCollectTaskAdapter({
     } catch (_) { return fail('MERCHANT_DISCOVERY_PENDING', { retrySafe: true }); }
   }
 
-  async function prepareOrder({ actorId, taskId, basket, orderId, idempotencyKey, now = Date.now() } = {}) {
+  async function prepareOrder({ actorId, taskId, basket, customerEmail, orderId, idempotencyKey, now = Date.now() } = {}) {
     if (!universalMerchantOrders || typeof universalMerchantOrders.createPreparedOrder !== 'function') {
       return fail('UNIVERSAL_MERCHANT_ORDER_STORE_UNAVAILABLE');
     }
     if (typeof actorId !== 'string' || !actorId.trim() || typeof taskId !== 'string' || !taskId.trim() ||
-        !Array.isArray(basket) || basket.length < 1 || basket.length > 100) {
+        !Array.isArray(basket) || basket.length < 1 || basket.length > 100 ||
+        typeof customerEmail !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail.trim()) || customerEmail.trim().length > 254) {
       return fail('MERCHANT_ORDER_SELECTION_INVALID');
     }
     const found = await getTask(taskStore, actorId, taskId);
@@ -338,7 +340,7 @@ export function createPublicClickCollectTaskAdapter({
       collectionAddress: discoveryRecord.collectionAddress,
       deliveryAddress: isDelivery ? delivery.deliveryAddress : null,
       fulfilmentMethod,
-      basket: normalisedBasket, goodsSubtotalCents,
+      basket: normalisedBasket, customerEmail: customerEmail.trim().toLowerCase(), goodsSubtotalCents,
       courierProviderId: isDelivery ? quote.providerId : null,
       courierQuoteId: isDelivery ? quote.providerQuoteId : null,
       courierAmountCents, courierQuoteExpiresAt: isDelivery ? Date.parse(quote.expiresAt) : null,
@@ -465,20 +467,33 @@ export function createPublicClickCollectTaskAdapter({
           actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
           questionId: journey.currentQuestion.questionId, answer: String(answer).trim(),
           inboundEventId, validateAnswer: schema.validate,
-          nextQuestion: null, nextData: { ...journey.data, awaiting: null, selectedBasket: selection.basket }
+          nextQuestion: { questionId: 'merchant-customer-email', text: 'What email address should we use for your secure payment receipt? Paystack requires it. Nothing will be charged by providing it.', answerContract: { type: 'email', maxLength: 254 } },
+          nextData: { ...journey.data, awaiting: 'customer_email', selectedBasket: selection.basket }
         }, now);
         if (!completed.ok) return completed;
         return {
-          ok: true, outcome: 'UNIVERSAL_MERCHANT_BASKET_SELECTED',
-          taskId: task.taskId, journeyId: journey.journeyId, basket: selection.basket,
-          goodsSubtotalCents: selection.subtotalCents, currency: selection.currency,
-          merchantName: journey.data.merchant,
-          nextStep: 'ORDER_APPROVAL_PREPARATION_REQUIRED',
-          orderSubmissionEnabled: false
+          ok: true, outcome: 'MERCHANT_CUSTOMER_EMAIL_REQUIRED',
+          taskId: task.taskId, journeyId: journey.journeyId,
+          question: completed.journey?.currentQuestion || { questionId: 'merchant-customer-email', text: 'What email address should we use for your secure payment receipt? Paystack requires it. Nothing will be charged by providing it.' },
+          nextStep: 'CUSTOMER_EMAIL_CAPTURE', orderSubmissionEnabled: false
         };
       }
       const schema = resolvePublicClickCollectAnswerSchema(journey);
       if (!schema || !schema.validate(answer)) return fail('CLICK_COLLECT_ANSWER_REJECTED');
+      if (journey.data.awaiting === 'customer_email') {
+        const customerEmail = String(answer).trim().toLowerCase();
+        const completed = await advanceJourney(journeyStore, {
+          actorId, journeyId: journey.journeyId, expectedVersion: journey.version,
+          questionId: journey.currentQuestion.questionId, answer: customerEmail,
+          inboundEventId, validateAnswer: schema.validate,
+          nextQuestion: null, nextData: { ...journey.data, awaiting: null, customerEmail }
+        }, now);
+        if (!completed.ok) return completed;
+        return { ok: true, outcome: 'UNIVERSAL_MERCHANT_BASKET_SELECTED',
+          taskId: task.taskId, journeyId: journey.journeyId,
+          basket: journey.data.selectedBasket, customerEmail,
+          nextStep: 'ORDER_APPROVAL_PREPARATION_REQUIRED', orderSubmissionEnabled: false };
+      }
       const data = { ...journey.data, [journey.data.awaiting]: journey.data.awaiting === 'fulfilment' ? normaliseFulfilment(answer) : String(answer).trim() };
       const isFood = journey.capability === 'commerce.food';
       const nextAwaiting = !data.fulfilment ? 'fulfilment' : isFood && !data.item ? 'item' : !data.merchant ? 'merchant' : !data.area ? 'area' : data.fulfilment === 'DELIVERY' && !data.address ? 'address' : null;
