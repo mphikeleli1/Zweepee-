@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../execution/providerAdapterContract.js';
 /**
  * Provider-neutral merchant checkout coordinator.
  * Merchant submission is impossible until payment is durably PAID.
@@ -17,10 +18,7 @@ export function createUniversalMerchantCheckoutCoordinator({
     if (typeof actorId !== 'string' || !actorId.trim() ||
         typeof orderId !== 'string' || !orderId.trim() ||
         !Number.isSafeInteger(now) || now < 0) return fail('INVALID_MERCHANT_CHECKOUT_REQUEST');
-    if (!merchantAdapter || typeof merchantAdapter.providerId !== 'string' ||
-        !/^[A-Z0-9_-]{2,32}$/.test(merchantAdapter.providerId) ||
-        typeof merchantAdapter.lookupOrder !== 'function' ||
-        typeof merchantAdapter.submitOrder !== 'function') {
+    if (!hasProviderAdapterContract(merchantAdapter, ['lookupOrder', 'submitOrder'])) {
       return fail('UNIVERSAL_MERCHANT_CHECKOUT_NOT_CONFIGURED', { sideEffects: false });
     }
     try { await assertWriteOwnership?.(); }
