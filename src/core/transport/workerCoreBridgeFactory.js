@@ -1139,11 +1139,11 @@ export function createWorkerCoreBridge({
         actorId: identity.actorId, orderId, idempotencyKey, amountCents, reason
       }, now);
     },
-    async approveAndSubmitUniversalMerchantRefund({ refundId, approvedBy, reviewedBy, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
+    async approveAndSubmitUniversalMerchantRefund({ refundId, role, provider, eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
       const identity = await resolveActor({ provider, eventId, workerClaimToken, senderAddress, now });
       if (!identity?.ok) return identity;
       return runtime.approveAndSubmitUniversalMerchantRefund({
-        actorId: identity.actorId, refundId, approvedBy, reviewedBy
+        refundId, reviewerId: identity.actorId, role
       }, now);
     },
     async reconcileUniversalMerchantRefund({ refundReference, provider = 'PAYSTACK', eventId, workerClaimToken, senderAddress, now = Date.now() } = {}) {
