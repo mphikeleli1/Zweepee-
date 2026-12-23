@@ -32,7 +32,7 @@ test('preparation uses Core action context and rejects destinations outside the 
     userId: 'actor-1', action: 'SUBMIT_TAX_FILING'
   });
   assert.equal(prepared.operation.destination, 'SARS');
-  assert.equal(prepared.operation.action, 'TAX_RETURN');
+  assert.equal(prepared.operation.action, 'SUBMIT_TAX_FILING');
   assert.equal(prepared.operation.actorId, 'actor-1');
   await assert.rejects(() => adapter.prepare({ destination: 'SASSA', payload: {} }, {
     userId: 'actor-1', action: 'APPLICATION'
@@ -61,7 +61,7 @@ test('execution returns only a signed, matching filing receipt for Core verifica
     } });
   });
   const result = await adapter.execute({
-    destination: 'SARS', action: 'TAX_RETURN', payload: { taxYear: 2026 }, actorId: 'actor-2'
+    destination: 'SARS', action: 'SUBMIT_TAX_FILING', payload: { taxYear: 2026 }, actorId: 'actor-2'
   }, { executionId: 'exec-2', idempotencyKey: 'exec-2' });
   assert.equal(captured.url, 'https://filing-partner.example/v1/submissions');
   assert.equal(captured.options.headers['Idempotency-Key'], 'exec-2');
