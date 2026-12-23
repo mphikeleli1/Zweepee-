@@ -1,11 +1,14 @@
 /**
  * Shared policy for choosing the managed Browser Run transport.
  *
- * The default is always an applicant-operated official URL on the user's own
- * device. A managed browser is an explicit opt-in deployment mode only.
+ * When all secure dependencies exist, the managed applicant-controlled live
+ * view allows the user to authenticate in the official portal while Core
+ * retains the same short-lived browser session for permitted continuation.
+ * A direct official URL remains the fallback. Operators may explicitly disable
+ * managed mode; it is never enabled without every required dependency.
  */
 export function shouldUseManagedGovernmentPortalHandoff({
-  enabled = false,
+  enabled = true,
   officialPortalUrl = null,
   browser = null,
   sessionStore = null,
