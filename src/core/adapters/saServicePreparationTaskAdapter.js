@@ -24,11 +24,47 @@ const entityValue = (task, types) => {
     : null;
   return typeof entity?.value === 'string' ? entity.value.trim().slice(0, 80) : '';
 };
+const normalizeKey = (value) => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+const DESTINATION_ALIASES = Object.freeze({
+  HOME_AFFAIRS: 'HOME_AFFAIRS', DHA: 'HOME_AFFAIRS', EHOMEAFFAIRS: 'HOME_AFFAIRS',
+  SASSA: 'SASSA', SOCIAL_GRANTS: 'SASSA', SOCIAL_GRANT: 'SASSA',
+  NSFAS: 'NSFAS', STUDENT_FUNDING: 'NSFAS',
+  SARS: 'SARS', TAX: 'SARS', TAX_SARS: 'SARS',
+  CIPC: 'CIPC', COMPANY_REGISTRATION: 'CIPC', BUSINESS_REGISTRATION: 'CIPC',
+  MUNICIPAL: 'MUNICIPAL', MUNICIPALITY: 'MUNICIPAL', CITY_OF_JOHANNESBURG: 'MUNICIPAL',
+  CITY_OF_TSHWANE: 'MUNICIPAL', EKURHULENI: 'MUNICIPAL', CITY_POWER: 'MUNICIPAL',
+  CCMA: 'CCMA', LABOUR_DISPUTE: 'CCMA'
+});
 const destinationFromTask = (task) => {
   const explicit = entityValue(task, ['destination', 'destination_id', 'service']);
-  const key = explicit.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  if (DESTINATIONS[key]) return DESTINATIONS[key];
+  const key = normalizeKey(explicit);
+  if (DESTINATION_ALIASES[key]) return DESTINATION_ALIASES[key];
   return DESTINATIONS[task?.intent] || (task?.intent === 'BUSINESS_REGISTRATION' ? DESTINATIONS.CIPC : null);
+};
+const PREFILL_ENTITY_ALIASES = Object.freeze({
+  grant_type: 'grantType', request_type: 'requestType', academic_year: 'academicYear',
+  tax_type: 'taxType', company_type: 'companyType', application_type: 'applicationType'
+});
+const answersFromTask = (task, guide) => {
+  const answers = {};
+  const entities = Array.isArray(task?.entities) ? task.entities : [];
+  for (const step of guide?.steps || []) {
+    const key = step.key;
+    const entity = entities.find((item) => {
+      const type = String(item?.type || '').trim();
+      return type === key || PREFILL_ENTITY_ALIASES[type.toLowerCase()] === key;
+    });
+    const value = typeof entity?.value === 'string' ? entity.value.trim() : '';
+    if (value && value.length <= 1200) answers[key] = value;
+  }
+  return answers;
+};
+const nextUnansweredStep = (guide, answers, fromIndex = 0) => {
+  const steps = guide?.steps || [];
+  for (let index = Math.max(0, fromIndex); index < steps.length; index += 1) {
+    if (!answers[steps[index].key]) return index;
+  }
+  return steps.length;
 };
 const destinationQuestion = {
   questionId: 'sa-service-destination',
