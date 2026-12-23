@@ -159,3 +159,32 @@ test('bid readiness response labels every supplier answer unverified', () => {
   assert.match(result, /csd registration: user declared yes/i);
   assert.match(result, /eligibility: not assessed/i);
 });
+
+
+test('bid-pack response exposes review tasks without implying files were uploaded or bid completed', () => {
+  const result = renderTenderCoreResponse({
+    outcome: 'TENDER_INTAKE_CAPTURED',
+    preparedActionRef: {
+      kind: 'PUBLIC_TENDER_INTAKE',
+      intent: 'PUBLIC_TENDER_BID_PREPARATION',
+      bidPack: {
+        tasks: [
+          { detail: 'Review the complete current notice and every amendment.' },
+          { detail: 'Confirm all mandatory documents from the full notice.' }
+        ],
+        listedDocuments: [{ title: 'Bid specification' }]
+      },
+      supplierReadiness: { checks: [] },
+      sourceLookup: {
+        ok: true, found: true,
+        tender: { title: 'Protective clothing supply', documents: [] },
+        coverageWarning: 'Check the full notice.'
+      }
+    }
+  });
+  assert.match(result, /Bid-pack preparation checklist/i);
+  assert.match(result, /Review the complete current notice/i);
+  assert.match(result, /mandatory status has not been assessed/i);
+  assert.match(result, /files have not been uploaded to the mrAI Vault/i);
+  assert.match(result, /Nothing has been submitted/i);
+});
