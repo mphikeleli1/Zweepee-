@@ -91,6 +91,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
   return Object.freeze({
     async createBatch(records) {
       if (!Array.isArray(records) || records.length === 0) return false;
+      if (!keyRing && records.some((record) => record?.capabilityId === 'employment.worklife')) return false;
       const existing = await Promise.all(records.map((record) => db.prepare(
         `SELECT task_id, actor_id, interpretation_id, inbound_event_id, inbound_message_hash,
           interrupted_journey_id, interrupted_journey_version, journey_disposition, status, version,
@@ -147,6 +148,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
       return (await Promise.all((result?.results || []).map((row) => decode(row, keyRing)))).filter(Boolean);
     },
     async compareAndSwapWithResponse(actorId, taskId, expectedVersion, expectedStatus, nextRecord, response) {
+      if (!keyRing && nextRecord?.capabilityId === 'employment.worklife') return false;
       if (!response || response.actorId !== actorId || typeof response.outboxId !== 'string' || !response.outboxId ||
           typeof response.provider !== 'string' || !['GREEN_API', 'META_WEBHOOK'].includes(response.provider) ||
           typeof response.inboundEventId !== 'string' || !response.inboundEventId ||
@@ -198,6 +200,7 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
       } catch (_) { return false; }
     },
     async compareAndSwap(actorId, taskId, expectedVersion, expectedStatus, nextRecord) {
+      if (!keyRing && nextRecord?.capabilityId === 'employment.worklife') return false;
       const stored = await encode(nextRecord, keyRing);
       const result = await db.prepare(
         `UPDATE ${TABLE}

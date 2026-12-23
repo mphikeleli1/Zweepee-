@@ -47,6 +47,7 @@ export function createD1JourneyStore(db, { keyRing = null } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A D1-compatible database binding is required');
   return Object.freeze({
     async insert(record) {
+      if (!keyRing && record?.capability === 'employment.worklife') return false;
       const stored = await encode(record, keyRing);
       const result = await db.prepare(
         `INSERT INTO ${TABLE}
@@ -62,6 +63,7 @@ export function createD1JourneyStore(db, { keyRing = null } = {}) {
       return decode(row,keyRing);
     },
     async compareAndSwap(actorId, journeyId, expectedVersion, nextRecord) {
+      if (!keyRing && nextRecord?.capability === 'employment.worklife') return false;
       const stored = await encode(nextRecord,keyRing);
       const result = await db.prepare(
         `UPDATE ${TABLE}
