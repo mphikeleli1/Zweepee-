@@ -257,6 +257,27 @@ export function createWorkerCoreBridge({
       sourceHash, journeyId:coreJourney.journeyId };
   }
 
+  async function recoverEmploymentOwnerState(now = Date.now()) {
+    const owner = await employmentOwnerAction('status');
+    if (!owner.ok) return owner;
+    if (owner.owner !== 'TRANSFER_PENDING') return { ok:true, status:owner.owner, recovered:false };
+    if (typeof owner.reservationId !== 'string' || !owner.reservationId) {
+      return { ok:false, code:'EMPLOYMENT_OWNER_RESERVATION_MISSING', retrySafe:true };
+    }
+    let intent;
+    try { intent = await legacyHandover.inspect(owner.reservationId); }
+    catch (_) { return { ok:false, code:'EMPLOYMENT_HANDOVER_STORE_UNAVAILABLE', retrySafe:true }; }
+    if (!intent) {
+      const aborted = await employmentOwnerAction('abort', {
+        actorId:owner.actorId, sourceHash:owner.sourceHash, reservationId:owner.reservationId
+      });
+      return aborted.ok
+        ? { ok:true, status:'LEGACY', recovered:true, action:'ABORTED_ORPHAN_RESERVATION' }
+        : { ok:false, code:'EMPLOYMENT_HANDOVER_ORPHAN_ABORT_PENDING', retrySafe:true };
+    }
+    return recoverEmploymentHandover(owner.reservationId, now);
+  }
+
   async function recoverPendingEmploymentHandovers(now = Date.now(), limit = 10) {
     const listed = await legacyHandover.listRecoverable({ phoneNumber:senderPhoneNumber, limit });
     if (!listed.ok) return listed;
@@ -1531,6 +1552,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
     handoverEmploymentJourney,
     recoverEmploymentHandover,
     recoverPendingEmploymentHandovers,
+    recoverEmploymentOwnerState,
 
     async authorizeProfessionalClientWhatsAppAction({ actorId, workTaskId, clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore?.authorizeMemberAction) {
