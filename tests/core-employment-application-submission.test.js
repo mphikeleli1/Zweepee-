@@ -49,10 +49,15 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
       sql,values,
       bind(...next){return statement(sql,next);},
       async first(){
+        if(sql.includes('SELECT c.candidate_id,a.approved_snapshot_hash FROM employment_candidates')) {
+          return candidate.application_mandate===1 && !candidate.consent_revoked_at && row.status==='SUBMITTING'
+            ? {candidate_id:candidate.candidate_id,approved_snapshot_hash:row.approved_snapshot_hash}:null;
+        }
         if(sql.includes('SELECT candidate_id FROM employment_candidates')) {
           return candidate.application_mandate===1 && !candidate.consent_revoked_at
             ? {candidate_id:candidate.candidate_id}:null;
         }
+        if(sql.includes('FROM employment_vacancies WHERE vacancy_id')) return vacancy;
         if(sql.includes('SELECT candidate_id,profile_json FROM employment_candidates')) {
           return {candidate_id:candidate.candidate_id,profile_json:candidate.profile_json};
         }
