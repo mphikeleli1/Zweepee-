@@ -216,7 +216,8 @@ export function createD1MarketplaceStore(db, approvalStore) {
         return saved ? {
           ok:true,message:{messageId:saved.message_id,enquiryId:saved.enquiry_id,senderRole:saved.sender_actor_id===enquiry.buyer_actor_id?'BUYER':'SELLER',body:saved.body,createdAt:saved.created_at},
           replay:saved.message_id !== messageId,
-          notificationRecipientActorId:saved.sender_actor_id===enquiry.buyer_actor_id?enquiry.seller_actor_id:enquiry.buyer_actor_id
+          notificationRecipientActorId:saved.sender_actor_id===enquiry.buyer_actor_id?enquiry.seller_actor_id:enquiry.buyer_actor_id,
+          notificationRecipientRole:saved.sender_actor_id===enquiry.buyer_actor_id?'SELLER':'BUYER'
         } : fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED');
       } catch (_) { return fail('MARKETPLACE_MESSAGE_PERSISTENCE_FAILED'); }
     },
