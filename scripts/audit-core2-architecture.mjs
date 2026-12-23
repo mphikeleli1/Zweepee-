@@ -405,7 +405,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       !worker.includes('EmploymentJourneyEngine') && !session.includes('EmploymentJourneyEngine') &&
       !worker.includes('JobSeekerOnboardingEngine') && !session.includes('JobSeekerOnboardingEngine'),
     coreOnboardingCoordinatorComposed:
-      coreRuntime.includes('new CoreJobSeekerOnboardingCoordinator(env.USERS_KV)') &&
+      coreRuntime.includes('createOwnershipGuardedKV(env.USERS_KV, assertWriteOwnership)') &&
+      coreRuntime.includes('new CoreJobSeekerOnboardingCoordinator(guardedEmploymentUsersKv)') &&
       coreRuntime.includes('jobSeekerOnboarding,'),
     legacyJobOnboardingModuleRetired:
       !contents.has('src/employment/jobOnboarding.js') &&
