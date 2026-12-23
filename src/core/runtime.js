@@ -1095,6 +1095,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,reason:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED',fulfillmentStarted:false});
       return settleVerifiedFoodOrder({...input,legacyFoodOrderStore});
     },
+    recordLegacyFoodPaymentReconciliation(input = {}) {
+      if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
+      if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
+      return legacyFoodOrderStore.recordPaymentReconciliationEvent(input);
+    },
     recordLegacyFoodCourierProjection(input = {}) {
       if (previewOnly) return Promise.resolve({ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED'});
       if (!legacyFoodOrderStore) return Promise.resolve({ok:false,code:'LEGACY_FOOD_ORDER_COMPATIBILITY_STORE_NOT_CONFIGURED'});
