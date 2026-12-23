@@ -1,12 +1,19 @@
 # Core 2.0 shared sensitive persistence design
 
-Status: design decision plus an isolated shared cryptographic primitive and tests. Store integration, migration, runtime key configuration and production enablement are NOT implemented.
+Status: design decision, isolated cryptographic primitive and tests, and additive schema migration are present. Task/journey store integration, resumable legacy-row migration, runtime key configuration and production enablement are NOT implemented.
 
 ## Decision
 
 Extend the existing Core 2.0 task and journey stores with an encrypted private-record payload while retaining a small, non-sensitive, queryable index envelope. Reuse the existing Web Crypto AES-GCM approach already present in the shared execution store and encrypted user vault. Do not create a WorkLife-specific database, vault, or persistence engine.
 
-## Implemented foundation (not yet wired into stores)\n\n- Added `src/core/persistence/recordEncryption.js`: AES-GCM encryption with fresh 96-bit IVs, versioned key-ring selection, and authenticated additional data bound to table purpose, actor ID, record ID and schema version.\n- Added `tests/core-v2-record-encryption.test.js` for round-trip, actor/record/table/schema substitution, retained prior-key reads, unavailable keys and tampering.\n- These tests are authored but have NOT been run. The helper is not yet connected to task/journey stores or runtime configuration.\n\n## Why whole-column encryption is unsafe
+## Implemented foundation (not yet wired into stores)
+
+- Added `src/core/persistence/recordEncryption.js`: AES-GCM encryption with fresh 96-bit IVs, versioned key-ring selection, and authenticated additional data bound to table purpose, actor ID, record ID and schema version.
+- Added `tests/core-v2-record-encryption.test.js` for round-trip, actor/record/table/schema substitution, retained prior-key reads, unavailable keys and tampering.
+- Added `migrations/core/0025_core_v2_sensitive_record_ciphertext.sql`: nullable ciphertext and key-version columns plus an explicit crypto-version marker for the shared task and journey tables. Existing rows default to version 0 (plaintext); the migration does not claim to encrypt or sanitise them.
+- These tests and the migration validator have NOT been run. The helper is not yet connected to task/journey stores or runtime configuration.
+
+## Why whole-column encryption is unsafe
 
 The current task store uses `record_json` for more than display:
 - immutable task identity comparison during duplicate inbound-event replay;
@@ -17,7 +24,7 @@ The journey store similarly validates the JSON record against indexed actor, jou
 
 ## Storage shape
 
-Add nullable `record_ciphertext` columns to `core_v2_tasks` and `core_v2_journeys` through a new forward-only Core migration. Keep `record_json` as a deliberately allow-listed index envelope, never a serialized copy of the full record.
+Keep `record_json` as a deliberately allow-listed index envelope, never a serialized copy of the full record. Store the complete authoritative record in `record_ciphertext`.
 
 Task envelope fields: schema version, task ID, actor ID, interpretation ID, inbound event ID/hash, interrupted journey identity/version/disposition, order, intent, capability ID, availability, approval requirement, feature IDs, task status, lifecycle version, execution ID (only where the existing atomic outbox SQL requires it), and timestamps. Review every field against data-minimisation requirements before shipping.
 
@@ -36,15 +43,18 @@ The complete authoritative record is encrypted in `record_ciphertext`. On read, 
 
 ## Migration and existing rows
 
-Do not simply add a column and assume old rows are safe. Existing Core task/journey rows currently contain plaintext JSON. Before enabling WorkLife sensitive journeys:
-1. Take and verify a recoverable D1 backup.
-2. Add the ciphertext columns and a schema/crypto version marker.
-3. Run a bounded, resumable migration that reads each existing row, validates actor and record identity, encrypts with the correct table/record AAD, writes ciphertext using compare-and-swap, and verifies a decrypt round-trip.
-4. Replace the old full `record_json` with its allow-listed envelope only after ciphertext verification.
-5. Reconcile counts, failed rows, duplicate identities and outbox links; retain a secure rollback/recovery plan.
-6. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
+Migration `0025` is additive only. It adds nullable ciphertext/key-version columns and marks all pre-existing records with `record_crypto_version=0`. It does not alter existing record JSON, migrate data, or enable encryption.
 
-The migration must not alter production legacy session tables or unrelated domain tables.
+Before enabling sensitive WorkLife journeys:
+1. Take and verify a recoverable D1 backup.
+2. Apply the additive Core migration to the isolated Core database only.
+3. Configure versioned encryption keys as server-side Worker secrets.
+4. Run a bounded, resumable migration that reads each legacy row, validates actor and record identity, encrypts with the correct table/record AAD, writes ciphertext using compare-and-swap, and verifies a decrypt round-trip.
+5. Replace the old full `record_json` with its allow-listed envelope only after ciphertext verification; set crypto version 2 in the same guarded update.
+6. Reconcile counts, failed rows, duplicate identities and outbox links; retain a secure rollback/recovery plan.
+7. Do not enable sensitive WorkLife journeys while any relevant row remains plaintext, unverified, or unreadable.
+
+The migration must not alter production legacy session tables or unrelated domain tables. Do not apply it to production without explicit owner approval.
 
 ## Atomicity and compatibility
 
