@@ -1,12 +1,12 @@
 # Core 2.0 shared sensitive persistence design
 
-Status: design decision for implementation; not a claim that encryption is implemented or enabled.
+Status: design decision plus an isolated shared cryptographic primitive and tests. Store integration, migration, runtime key configuration and production enablement are NOT implemented.
 
 ## Decision
 
 Extend the existing Core 2.0 task and journey stores with an encrypted private-record payload while retaining a small, non-sensitive, queryable index envelope. Reuse the existing Web Crypto AES-GCM approach already present in the shared execution store and encrypted user vault. Do not create a WorkLife-specific database, vault, or persistence engine.
 
-## Why whole-column encryption is unsafe
+## Implemented foundation (not yet wired into stores)\n\n- Added `src/core/persistence/recordEncryption.js`: AES-GCM encryption with fresh 96-bit IVs, versioned key-ring selection, and authenticated additional data bound to table purpose, actor ID, record ID and schema version.\n- Added `tests/core-v2-record-encryption.test.js` for round-trip, actor/record/table/schema substitution, retained prior-key reads, unavailable keys and tampering.\n- These tests are authored but have NOT been run. The helper is not yet connected to task/journey stores or runtime configuration.\n\n## Why whole-column encryption is unsafe
 
 The current task store uses `record_json` for more than display:
 - immutable task identity comparison during duplicate inbound-event replay;
