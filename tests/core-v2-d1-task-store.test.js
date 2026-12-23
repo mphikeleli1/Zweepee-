@@ -168,3 +168,24 @@ test('D1 task store can recover every actor-owned task from one provider-scoped 
   assert.deepEqual(records, [record]);
   assert.match(sql, /ORDER BY task_order ASC/);
 });
+
+
+test('encrypted task lists fail closed instead of silently hiding unreadable rows', async () => {
+  const { createCoreRecordKeyRing } = await import('../src/core/persistence/recordEncryption.js');
+  const keyRing = createCoreRecordKeyRing({ activeKeyVersion: 'v1', keys: { v1: 'x'.repeat(40) } });
+  const db = {
+    prepare() {
+      return { bind() { return { async all() { return { results: [{
+        task_id: 't-1', actor_id: 'wa:1', interpretation_id: 'i-1',
+        inbound_event_id: null, inbound_message_hash: null, interrupted_journey_id: null,
+        interrupted_journey_version: null, journey_disposition: 'NONE',
+        status: 'PLANNED', version: 1, record_json: JSON.stringify({schemaVersion:1,taskId:'t-1',actorId:'wa:1',interpretationId:'i-1',inboundEventId:null,inboundMessageHash:null,interruptedJourneyId:null,interruptedJourneyVersion:null,journeyDisposition:'NONE',status:'PLANNED',version:1,executionId:null,createdAt:10,updatedAt:10}),
+        record_ciphertext: null, record_key_version: null, record_crypto_version: 2
+      }] }; } }; } };
+    }
+  };
+  await assert.rejects(
+    () => createD1TaskStore(db, { keyRing }).listByActor('wa:1'),
+    /CORE_TASK_PERSISTENCE_RECORD_UNREADABLE/
+  );
+});

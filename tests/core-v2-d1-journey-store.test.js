@@ -80,3 +80,18 @@ test('D1 compare-and-swap reports conflicts instead of claiming a transition', a
 test('D1 journey store rejects missing database bindings', () => {
   assert.throws(() => createD1JourneyStore(null), /D1-compatible database binding/);
 });
+
+
+test('encrypted journey lists fail closed instead of silently hiding unreadable rows', async () => {
+  const { createCoreRecordKeyRing } = await import('../src/core/persistence/recordEncryption.js');
+  const keyRing = createCoreRecordKeyRing({ activeKeyVersion: 'v1', keys: { v1: 'x'.repeat(40) } });
+  const db = fakeDb({ rows: [{
+    actor_id: 'wa:1', journey_id: 'j-1', task_id: 't-1', status: 'ACTIVE', version: 1,
+    record_json: JSON.stringify({schemaVersion:1,actorId:'wa:1',journeyId:'j-1',taskId:'t-1',status:'ACTIVE',version:1,createdAt:10,updatedAt:10}),
+    record_ciphertext: null, record_key_version: null, record_crypto_version: 2
+  }] });
+  await assert.rejects(
+    () => createD1JourneyStore(db, { keyRing }).listByActor('wa:1'),
+    /CORE_JOURNEY_PERSISTENCE_RECORD_UNREADABLE/
+  );
+});

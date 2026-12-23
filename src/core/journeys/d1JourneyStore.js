@@ -124,7 +124,8 @@ export function createD1JourneyStore(db, { keyRing = null } = {}) {
     async listByActor(actorId) {
       const result = await db.prepare(`${SELECT} WHERE actor_id=? ORDER BY updated_at DESC`).bind(actorId).all();
       const records = await Promise.all((result?.results || []).map((row) => decode(row,keyRing)));
-      return records.filter(Boolean);
+      if (records.some((record) => !record)) throw new Error('CORE_JOURNEY_PERSISTENCE_RECORD_UNREADABLE');
+      return records;
     }
   });
 }

@@ -141,11 +141,15 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
     },
     async listByActor(actorId) {
       const result = await db.prepare(`${SELECT} WHERE actor_id = ? ORDER BY created_at ASC, task_order ASC`).bind(actorId).all();
-      return (await Promise.all((result?.results || []).map((row) => decode(row, keyRing)))).filter(Boolean);
+      const records = await Promise.all((result?.results || []).map((row) => decode(row, keyRing)));
+      if (records.some((record) => !record)) throw new Error('CORE_TASK_PERSISTENCE_RECORD_UNREADABLE');
+      return records;
     },
     async listByInboundEvent(actorId, inboundEventId) {
       const result = await db.prepare(`${SELECT} WHERE actor_id = ? AND inbound_event_id = ? ORDER BY task_order ASC`).bind(actorId, inboundEventId).all();
-      return (await Promise.all((result?.results || []).map((row) => decode(row, keyRing)))).filter(Boolean);
+      const records = await Promise.all((result?.results || []).map((row) => decode(row, keyRing)));
+      if (records.some((record) => !record)) throw new Error('CORE_TASK_PERSISTENCE_RECORD_UNREADABLE');
+      return records;
     },
 
     /**
