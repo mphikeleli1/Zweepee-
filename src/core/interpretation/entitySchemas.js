@@ -84,6 +84,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   GOOGLE_GMAIL_TRASH: ['message_reference'],
   INSURANCE: ['type', 'provider', 'location'],
   MONEY_PAYMENTS: ['operation', 'amount', 'currency', 'recipient', 'reference'],
+  MERCHANT_REFUND_REQUEST: ['order_id', 'amount', 'currency', 'reason'],
   COMPLAINT_DISPUTE: ['destination', 'matter', 'reference', 'date'],
   APPLICATION_ANSWER_CORRECTION: ['question_number', 'question_target', 'application_reference', 'vacancy_reference'],
   APPLICATION_PACK_ANSWER: ['question_number', 'answer'],
