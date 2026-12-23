@@ -25,8 +25,8 @@ import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCand
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createD1ConsentEvidenceStore } from './policy/d1ConsentEvidenceStore.js';
-import { recordConsent, verifyConsent, revokeConsent } from './policy/consentEvidence.js';
-import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
+import { recordConsent, getConsent, verifyConsent, revokeConsent } from './policy/consentEvidence.js';
+import { createApproval, getApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
 import { issueVerifiedCompletionEvidence } from './execution/completionEvidence.js';
 import { validateTaskExecutionRequest } from './execution/taskExecutionRequest.js';
@@ -1416,8 +1416,11 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       const payloadHash = await buildTenderDocumentPayloadHash({
         actorId, taskId, provider, eventId, mediaRef, mimeType, fileName
       });
-      const consentId = crypto.randomUUID().replaceAll('-', '');
-      const approvalId = crypto.randomUUID().replaceAll('-', '');
+      // Stable evidence IDs make webhook retries idempotent. The button token
+      // binds the same immutable provider event and file reference each time.
+      const evidenceSuffix = payloadHash.slice(0, 32);
+      const consentId = 'tender-consent-' + evidenceSuffix;
+      const approvalId = 'tender-approval-' + evidenceSuffix;
       const expiresAt = now + 10 * 60 * 1000;
       const consent = await recordConsent(consentStore, {
         consentId, actorId, taskId,
@@ -1426,14 +1429,34 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
         purpose: TENDER_DOCUMENT_ATTACHMENT_PURPOSE,
         confirmationSource: 'EXACT_INTERACTIVE_CONSENT', expiresAt
       }, now);
-      if (!consent.ok) return { ok: false, code: 'TENDER_DOCUMENT_CONSENT_RECORD_FAILED', reason: consent.code, retrySafe: true };
+      if (!consent.ok) {
+        const existingConsent = await verifyConsent(consentStore, {
+          consentId, actorId, taskId,
+          actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION,
+          targetRef: taskId, payloadHash,
+          purpose: TENDER_DOCUMENT_ATTACHMENT_PURPOSE
+        }, now);
+        if (!existingConsent.ok) return { ok: false, code: 'TENDER_DOCUMENT_CONSENT_RECORD_FAILED', reason: consent.code, retrySafe: true };
+      }
       const approval = await createApproval(approvalStore, {
         approvalId, actorId, taskId,
         actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION,
         targetRef: taskId, payloadHash, previewHash: payloadHash,
         stateVersion: found.task.version, expiresAt
       }, now);
-      if (!approval.ok) return { ok: false, code: 'TENDER_DOCUMENT_APPROVAL_RECORD_FAILED', reason: approval.code, retrySafe: true };
+      if (!approval.ok) {
+        const existingApproval = await getApproval(approvalStore, actorId, approvalId);
+        const record = existingApproval?.approval;
+        if (!existingApproval.ok || record.taskId !== taskId ||
+            record.actionId !== TENDER_DOCUMENT_ATTACHMENT_ACTION ||
+            record.targetRef !== taskId || record.payloadHash !== payloadHash ||
+            record.previewHash !== payloadHash || record.stateVersion !== found.task.version ||
+            !['PENDING', 'CONSUMED'].includes(record.status) ||
+            (record.status === 'CONSUMED' && !Number.isSafeInteger(record.consumedAt)) ||
+            now >= record.expiresAt) {
+          return { ok: false, code: 'TENDER_DOCUMENT_APPROVAL_RECORD_FAILED', reason: approval.code, retrySafe: true };
+        }
+      }
       let owner;
       try { owner = await resolveProfessionalVaultOwner({ actorId }); }
       catch (_) { return { ok: false, code: 'TENDER_VAULT_OWNER_UNAVAILABLE', retrySafe: true }; }
