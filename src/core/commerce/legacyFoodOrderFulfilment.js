@@ -22,6 +22,9 @@ export async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, p
       !/^[1-9][0-9]{0,19}$/.test(String(order.paystack_transaction_id || ''))) {
     return { booking:{success:false,errorCode:'CORE_FOOD_FULFILMENT_NOT_CONFIGURED'} };
   }
+  if (!runtime || typeof runtime.recordLegacyFoodCourierProjection !== 'function') {
+    return { booking:{success:false,errorCode:'CORE_FOOD_OPERATION_LEASE_REQUIRED'} };
+  }
   const phone = String(order.customer_phone || '').replace(/@c\.us$/,'');
   if (!/^\d{7,15}$/.test(phone)) {
     return { booking:{success:false,errorCode:'FOOD_CUSTOMER_IDENTITY_INVALID'} };
