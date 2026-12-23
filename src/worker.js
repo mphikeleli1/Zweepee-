@@ -583,12 +583,12 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
     if (booked) {
       const bookingId = imported.order.courier_booking_id || courier.bookingId;
       const trackingUrl = imported.order.courier_tracking_url || courier.trackingUrl;
-      const projection = await env.DB.prepare(\`UPDATE restaurant_orders
+      const projection = await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_booking_id=?,courier_tracking_url=?,delivery_status=?,
             courier_booking_state='BOOKED',status=CASE WHEN ?='DELIVERED' THEN 'DELIVERED' WHEN status='PAID' THEN 'COURIER_BOOKED' ELSE status END,
             updated_at=?
         WHERE order_id=? AND payment_status='PAID' AND payment_split_state='VERIFIED'
-          AND (courier_booking_id IS NULL OR courier_booking_id=?)\`)
+          AND (courier_booking_id IS NULL OR courier_booking_id=?)`)
         .bind(bookingId,trackingUrl,imported.order.delivery_status || 'BOOKED',
           imported.order.delivery_status || 'BOOKED',Date.now(),String(order.order_id),bookingId).run();
       if (Number(projection?.meta?.changes || 0) !== 1) {
