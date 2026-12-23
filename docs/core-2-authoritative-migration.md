@@ -59,3 +59,8 @@ Run `node scripts/audit-core2-architecture.mjs` for a machine-readable source in
 ## Completion criteria
 
 This migration is complete only when all nine requirements in the user-approved Core 2.0 mandate are met, CI proves there is no reachable legacy WhatsApp orchestration, migration reconciliation is clean, full service regression tests pass, and the live Cloudflare deployment reports the approved commit and Core version. Until then status remains **NOT READY**.
+
+
+## Legacy submission execution boundary
+
+The retired `AgentExecutionEngine` is not restored. WhatsApp now calls the Core `ExecutionService` compatibility methods, with `D1ExecutionStore` owning the existing `agent_executions` rows. This is an interim Core-owned compatibility boundary, not a claim that the legacy table has been migrated or removed. Payload-hash approval, actor ownership, single-use claim, direct-provider-first routing, signed provider receipt verification and exact official portal handoff are preserved. Runtime verification remains outstanding.
