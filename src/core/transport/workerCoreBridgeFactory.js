@@ -419,9 +419,43 @@ export function createWorkerCoreBridge({
           senderAddress: input.senderAddress, now
         });
         if (!identity?.ok) return identity;
-        return runtime.approveAndSubmitUniversalMerchantRefund({
+        const decision = await runtime.approveAndSubmitUniversalMerchantRefund({
           refundId: parts[3], reviewerId: identity.actorId, role: parts[4]
         }, now);
+        if (decision?.ok === true && decision.replay !== true) {
+          const refundResult = await runtime.getUniversalMerchantRefund(parts[3]);
+          const refund = refundResult?.ok ? refundResult.refund : null;
+          if (refund && typeof refund.actor_id === 'string') {
+            const customer = await actorLinkStore.resolveRecipient({
+              actorId: refund.actor_id, now
+            });
+            if (customer?.ok && customer.provider === 'GREEN_API' &&
+                typeof customer.address === 'string') {
+              const phone = customer.address.replace(/@c\\.us$/,'');
+              if (/^\\d{7,15}$/.test(phone)) {
+                const message = decision.outcome === 'MERCHANT_REFUND_REVIEW_RECORDED'
+                  ? 'Your mrAI refund request has passed one review step. A separate authorised reviewer must still complete the second step. No refund has been submitted yet.'
+                  : decision.outcome === 'MERCHANT_REFUND_SUBMITTED' ||
+                    decision.outcome === 'MERCHANT_REFUND_PROCESSED'
+                    ? 'Your mrAI refund has been accepted by the payment provider. Status: ' +
+                      String(decision.providerStatus || decision.outcome) +
+                      '. We will update you when the provider confirms the final outcome.'
+                    : 'Your mrAI refund request has been reviewed, but its payment-provider outcome needs reconciliation. We will not submit it again automatically.';
+                const queued = await runtime.responseOutbox.enqueue({
+                  actorId: refund.actor_id, provider: customer.provider,
+                  inboundEventId: input.eventId, taskId: parts[3],
+                  executionId: 'merchant-refund-customer-update:' + parts[3] + ':' +
+                    String(decision.outcome || 'REVIEW'),
+                  recipient: phone, responseText: message
+                }, now);
+                if (queued?.ok && responseDispatcher) {
+                  await responseDispatcher.deliverPending(refund.actor_id, { now });
+                }
+              }
+            }
+          }
+        }
+        return decision;
       }
       const clientMessageTasks = input.validatedInterpretation?.tasks || [];
       if (clientMessageTasks.length === 1 &&
