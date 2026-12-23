@@ -150,7 +150,8 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
         } catch (_) {
           return fail('CANDIDATE_CV_DELIVERY_PENDING', { retrySafe:true });
         }
-        if (!delivery?.ok || typeof delivery.receiptId !== 'string' || !delivery.receiptId) {
+        if (!delivery?.ok || typeof delivery.receiptId !== 'string' || !delivery.receiptId ||
+            delivery.cvSha256 !== cvSha256) {
           return fail('CANDIDATE_CV_DELIVERY_PENDING', {
             retrySafe:delivery?.retrySafe === true,reason:delivery?.code || 'DELIVERY_RECEIPT_REQUIRED'
           });
