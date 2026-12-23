@@ -74,7 +74,7 @@ test('Lever adapter loads encrypted employer key and never falls back across emp
       profile: {
         email: 'a@example.com',
         applicationCvDocuments: {
-          'MR-VAULT-123': { objectKey: 'approved/vault-cv.pdf', approved: true, classification: 'CV' }
+          'MR-VAULT-123': { objectKey: 'approved/vault-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         }
       }
     }
