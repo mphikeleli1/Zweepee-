@@ -262,3 +262,8 @@ The source-level handoff is not a production cutover. Core remains disabled unti
 - The notification uses the existing Core response outbox and its no-auto-replay treatment for uncertain sends.
 - **Still outstanding:** conversational seller replies and buyer replies through the enquiry thread, inbox/listing management buttons, buyer search pagination, withdrawal/sold interactions, and verified sale/collection/delivery integrations. Payment and escrow remain disabled.
 - Source only; no tests/builds, migrations, merge or deployment were run. Separate Core D1 provisioning is still a prerequisite for activation.
+
+
+- Added participant-bound quick replies in both directions for an enquiry thread. Sellers can confirm availability, ask for an offer, or offer more details; buyers can confirm interest, ask about price, or acknowledge. Each button is checked against the authenticated actor's buyer/seller role and the open enquiry record before the message is persisted.
+- Replies are delivered to the other participant through the existing durable response outbox. After a confirmed notification, mrAI sends that participant their own role-specific quick-reply buttons. Neither party's phone number is exposed.
+- These are structured quick replies, not yet unrestricted free-form chat. The AI-gated natural-language reply experience remains a follow-up item.
