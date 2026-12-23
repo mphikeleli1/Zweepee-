@@ -38,7 +38,6 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
-import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, getActiveEmploymentQuestion, EDUCATION_UPDATE_QUESTION, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
@@ -1999,6 +1998,28 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
 
+        // All employment-domain operations enter Core. Existing Worker D1 rows are
+        // retained behind the same verified sender-fence assertion as Core writes.
+        let employmentCoreRuntimeForSender = null;
+        const assertEmploymentSenderOwnership = async () => {
+          if (!senderLock || senderLock.lost) throw new Error('EMPLOYMENT_SENDER_LOCK_LOST');
+          const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify', {
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({token:senderLock.token})
+          });
+          if (!verified.ok) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_LOCK_INVALID'); }
+          const current = await verified.json();
+          if (current?.fence !== senderLock.fence) { senderLock.lost=true; throw new Error('EMPLOYMENT_SENDER_FENCE_MISMATCH'); }
+        };
+        const getEmploymentCoreRuntime = () => {
+          if (!employmentCoreRuntimeForSender) {
+            employmentCoreRuntimeForSender = createCoreV2Runtime({
+              env,assertWriteOwnership:assertEmploymentSenderOwnership
+            });
+          }
+          return employmentCoreRuntimeForSender;
+        };
+
         // Employer follow-up questions live in the candidate's durable D1 profile,
         // not necessarily in the short-lived WhatsApp session. Load the exact
         // outstanding question before intent classification so unrelated requests
@@ -2006,8 +2027,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         let pendingEmployerQuestionContext = null;
         if (env?.DB?.prepare && sender) {
           try {
-            const pendingEngine = new EmploymentJourneyEngine(env.DB);
-            const pendingResult = await pendingEngine.getPendingLeverQuestions(sender);
+            const pendingResult = await getEmploymentCoreRuntime().getPendingEmploymentApplicationQuestions(sender);
             if (pendingResult.pending) {
               const question = pendingResult.pending.questions[pendingResult.pending.index];
               pendingEmployerQuestionContext = {
@@ -2955,8 +2975,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               } catch { onboardingRecordValid = false; }
             }
             const activePackRef = await env.USERS_KV.get('employment_application_pack_active:' + phoneKey);
-            const pendingEmployerState = await new EmploymentJourneyEngine(env.DB)
-              .getPendingLeverQuestions(sender);
+            const pendingEmployerState = await getEmploymentCoreRuntime()
+              .getPendingEmploymentApplicationQuestions(sender);
             const candidateRecord = await env.DB.prepare(
               "SELECT candidate_id FROM employment_candidates WHERE phone_number = ? AND status = 'ACTIVE' LIMIT 1"
             ).bind(phoneKey).first();
@@ -3069,8 +3089,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 if (imported?.ok) {
                   const phone = normalizeVerifiedWhatsAppSender(sender);
                   const activePackRef = await env.USERS_KV.get('employment_application_pack_active:' + phone);
-                  const pendingEmployerState = await new EmploymentJourneyEngine(env.DB)
-                    .getPendingLeverQuestions(sender);
+                  const pendingEmployerState = await getEmploymentCoreRuntime()
+                    .getPendingEmploymentApplicationQuestions(sender);
                   const candidateRecord = await env.DB.prepare(
                     "SELECT candidate_id FROM employment_candidates WHERE phone_number=? AND status='ACTIVE' LIMIT 1"
                   ).bind(phone).first();
@@ -3559,7 +3579,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
-          const employment = new EmploymentJourneyEngine(env.DB, { aiEnv: env });
+          const employmentCoreRuntime = getEmploymentCoreRuntime();
+          const employment = employmentCoreRuntime.employmentCandidateJourney;
+          if (!employment) throw new Error('CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE');
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
@@ -6600,8 +6622,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const assertLeaseOwnership = () => lease.assertOwned(leaseKey);
       try {
         const guardedDb = createOwnershipGuardedD1(env.DB, assertLeaseOwnership);
-        const employmentMatcher = new EmploymentJourneyEngine(guardedDb);
-        const matchRefreshResult = await employmentMatcher.refreshAuthorisedCampaigns();
+        const employmentCore = createCoreV2Runtime({env,assertWriteOwnership:assertLeaseOwnership});
+        if (!employmentCore.employmentCandidateJourney) throw new Error('CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE');
+        const matchRefreshResult = await employmentCore.employmentCandidateJourney.refreshAuthorisedCampaigns();
         await lease.complete(leaseKey, {
           runId, candidates: matchRefreshResult.candidates || 0,
           applicationsQueued: matchRefreshResult.applicationsQueued || 0
