@@ -172,6 +172,9 @@ const personalAgent = get('src/agents/personalAgent.js');
       worker.includes("env?.CORE_DB?.prepare"),
     productionCoreIngressRespectsLegacyEmploymentOwner:
       worker.includes("(!coreHandoffEmploymentTask || employmentOwnerState.owner === 'CORE')"),
+    pendingEmploymentHandoverRecoversOnNextOwnedRequest:
+      worker.includes("recoverEmploymentOwnerState(Date.now())") &&
+      worker.includes("employmentOwnerState.owner === 'TRANSFER_PENDING'"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
       worker.includes("const employment = new EmploymentJourneyEngine")
