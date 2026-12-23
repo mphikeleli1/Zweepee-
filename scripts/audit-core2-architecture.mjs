@@ -301,6 +301,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       applicationPackJourney.includes('APPLICATION_CV_ARTIFACT_HASH_MISMATCH') &&
       applicationPackJourney.includes('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED') &&
       applicationPackJourney.includes('APPLICATION_APPROVAL_PROFILE_SUPERSEDED') &&
+      applicationPackJourney.includes('APPLICATION_PACK_REVIEW_PROFILE_SUPERSEDED') &&
       applicationPackJourney.includes('profileRevisionRequired:true') &&
       employmentJourney.includes('profileRevisionRequired === true') &&
       employmentJourney.includes('candidate_updated_at') &&
