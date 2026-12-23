@@ -79,11 +79,9 @@ export async function inspectLegacyEmploymentOnboardingState({
   if (!sourceHash) return fail('LEGACY_EMPLOYMENT_HASH_UNAVAILABLE');
 
   const onboardingState = structuredClone(state);
-  const questionId = state.step === 'WORK_HISTORY_INTERVIEW'
-    ? 'employment:WORK_HISTORY_INTERVIEW:' +
-      String(state.data.workHistoryInterview?.index || 0) + ':' +
-      String(state.data.workHistoryInterview?.questions?.[state.data.workHistoryInterview?.index || 0]?.field || 'question')
-    : 'employment:' + state.step;
+  const journeyIdentity = legacyWhatsAppJourneyIdentity({
+    type:'employment',step:state.step,question:questionText
+  });
 
   return Object.freeze({
     ok: true,
@@ -94,11 +92,12 @@ export async function inspectLegacyEmploymentOnboardingState({
     taskId,
     journeyInput: Object.freeze({
       actorId: identity.actorId,
-      journeyId: 'employment-' + taskId,
+      journeyId: journeyIdentity.journeyId,
       taskId,
+      version:journeyIdentity.stateVersion,
       capability: 'employment.candidate',
       currentQuestion: Object.freeze({
-        questionId,
+        questionId:journeyIdentity.questionId,
         text: questionText,
         answerContract: structuredClone(contract)
       }),
