@@ -1761,6 +1761,43 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC, DOCX, JPG, JPEG and PNG files. Please send one of those formats.' });
             return await inboundResponse(JSON.stringify({success:true,handled:'unsupported-document-format'}),{headers:{'Content-Type':'application/json'}});
           }
+          if (env.CORE_V2_WHATSAPP_ENABLED === 'true' &&
+              env.APP_ENV !== 'preview' && env.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' &&
+              env.CORE_DB?.prepare && senderLock && inboundEventClaim?.token && inboundMessageId) {
+            let tenderDocumentTask = null;
+            let tenderLookupFailed = false;
+            try {
+              const tenderBridge = createWorkerCoreBridge({
+                env, senderLock,
+                senderPhoneNumber: normalizeVerifiedWhatsAppSender(sender),
+                executionService: null, capabilityAdapters: {}, modalityAdapters: {},
+                previewOnly: false
+              });
+              const identity = await tenderBridge.resolveActor({
+                provider: providerType, eventId: inboundMessageId,
+                workerClaimToken: inboundEventClaim.token, senderAddress: sender
+              });
+              if (!identity?.ok) throw new Error(identity?.code || 'TENDER_DOCUMENT_ACTOR_RESOLUTION_FAILED');
+              const lookup = await tenderBridge.runtime.findActiveTenderDocumentTask({
+                actorId: identity.actorId
+              });
+              if (lookup.ok) tenderDocumentTask = lookup.task;
+              else if (lookup.code !== 'TENDER_DOCUMENT_TASK_NOT_FOUND') throw new Error(lookup.code);
+            } catch (_) {
+              tenderLookupFailed = true;
+            }
+            if (tenderDocumentTask || tenderLookupFailed) {
+              const responseText = tenderDocumentTask
+                ? 'I found your active tender bid-preparation task, but its secure document-approval route is not yet enabled. I have NOT saved or attached this file. Please do not resend it until mrAI confirms the secure upload step is ready.'
+                : 'I could not verify the active tender task securely. I have NOT saved or attached this file. Please try again later.';
+              try { await transportAdapter.sendMessage(sender, { text: responseText }); } catch (_) {}
+              return await inboundResponse(JSON.stringify({
+                success: true, handled: 'core-tender-document-upload-held',
+                reason: tenderDocumentTask ? 'TENDER_DOCUMENT_APPROVAL_ROUTE_NOT_READY' : 'TENDER_DOCUMENT_TASK_LOOKUP_UNAVAILABLE',
+                sideEffects: false
+              }), { headers: { 'Content-Type': 'application/json' } });
+            }
+          }
           if (env.CORE_V2_WHATSAPP_ENABLED === 'true') {
             const clientPhone = normalizeVerifiedWhatsAppSender(sender);
             if (!clientPhone || !senderLock || !inboundEventClaim?.token || !inboundMessageId ||
