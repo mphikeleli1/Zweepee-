@@ -1,4 +1,6 @@
 import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
+import { getSaPublicServiceExecutionPolicy } from '../lib/saPublicServiceRegistry.js';
+import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 
 export const EXECUTION_STATES = Object.freeze({
   PREPARED: 'PREPARED', APPROVED: 'APPROVED', SUBMITTED: 'SUBMITTED',
@@ -75,6 +77,9 @@ export class ExecutionService {
     actorId = requiredString(actorId, 'actorId');
     destination = requiredString(destination, 'destination');
     action = requiredString(action, 'action');
+    const policy = getSaPublicServiceExecutionPolicy(destination);
+    if (!policy?.submissionAction) return { success: false, status: 'DESTINATION_NOT_CONFIGURED' };
+    action = policy.submissionAction;
     record(payload);
     if (typeof this.store.prepareLegacyExecution !== 'function') return { success: false, status: 'LEGACY_COMPATIBILITY_STORE_UNAVAILABLE' };
     const now = this.clock();
@@ -109,9 +114,21 @@ export class ExecutionService {
       await this.store.setLegacyExecutionStatus(executionId, 'AWAITING_APPROVAL', 'REJECTED', this.clock());
       return { success: false, status: 'APPROVAL_PAYLOAD_MISMATCH' };
     }
+    const policy = getSaPublicServiceExecutionPolicy(row.destination);
+    if (!policy?.submissionAction || row.action !== policy.submissionAction) {
+      return { success: false, status: 'DESTINATION_ACTION_NOT_AUTHORISED', executed: false, executionId };
+    }
     let connector;
-    try { connector = this.registry.resolve('sa-government-submissions', 'applications').adapter; }
-    catch { return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId }; }
+    let provider = policy.directProvider;
+    try { connector = this.registry.resolve(provider, 'applications').adapter; }
+    catch {
+      provider = 'sa-government-submissions';
+      try { connector = this.registry.resolve(provider, 'applications').adapter; }
+      catch { return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId }; }
+      if (connector.destinations instanceof Set && !connector.destinations.has(row.destination)) {
+        return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
+      }
+    }
     const claimed = await this.store.claimLegacyExecution(executionId, actorId, approval.approvedAt, this.clock());
     if (!claimed) return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
     try {
@@ -148,7 +165,13 @@ export class ExecutionService {
     actorId = requiredString(actorId, 'actorId');
     let url;
     try { url = new URL(portalUrl); } catch { return { success: false, status: 'INVALID_PORTAL_URL' }; }
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    const owned = await this.store.getLegacyExecution?.(executionId, actorId);
+    const channel = owned ? getSubmissionChannel(owned.destination) : null;
+    const allowed = channel?.portalUrls?.some((candidate) => {
+      try { const expected = new URL(candidate); return expected.origin === url.origin && expected.pathname === url.pathname; }
+      catch { return false; }
+    });
+    if (!allowed || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
       return { success: false, status: 'INVALID_PORTAL_URL' };
     }
     const now = this.clock();
