@@ -46,6 +46,8 @@ Each provider adapter implements:
 The shared service owns lifecycle and policy. Provider adapters own API details. AI intent discovery cannot invent execution parameters. Structural provider validation is centralised in `src/core/execution/providerAdapterContract.js` and reused by typed Core coordinators and the generic connector registry. The registry accepts one registration per provider identity, with all supported domains declared together; duplicate registrations are rejected rather than silently replacing an adapter. Typed payment, refund, merchant checkout, courier, travel, employment and professional-tool workflows retain their domain-specific state transitions and evidence rules, but must not create parallel generic registries or bypass Core ownership, approval, idempotency and reconciliation.
 
 ## Persistence
+The older `src/lib/executionEngine.js` remains only as a compatibility boundary for the existing `agent_executions` records and signed provider-evidence callback. New service actions must use Core's `src/execution` service and task-bound gateway. The legacy table/callback path is not considered consolidated until its active records and callback semantics are migrated with verified continuity; do not add new provider integrations to it.
+
 The production store must provide durable, atomic compare-and-set transitions. The in-memory store shipped with this first implementation is for tests/local development only. Implement the production store with Cloudflare D1 transactions or Durable Objects. Store OAuth secrets in an encrypted token store, not execution rows.
 
 ## Safe recovery of uncertain outcomes
