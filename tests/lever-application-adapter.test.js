@@ -221,6 +221,30 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
   assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
 });
 
+test('Lever adapter refuses an application CV whose stored PDF bytes no longer match its approval hash', async () => {
+  let uploadCalls = 0;
+  const store = { get: async () => btoa('%PDF-1.7\\nchanged') };
+  const adapter = new LeverApplicationAdapter({LEVER_API_KEY:'employer-secret',USERS_KV:store},async (url,options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({data:{
+      personalInformation:[{name:'fullName',required:true},{name:'email',required:true}],
+      customQuestions:[{id:'documents',fields:[{id:'resume',text:'Upload your CV',type:'file-upload',required:true}]}],
+      urls:[]
+    }}),{status:200});
+    if (url.endsWith('/uploads')) uploadCalls++;
+    return new Response(JSON.stringify({data:{applicationId:'must-not-submit'}}),{status:201});
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate:{...candidate,profile:{...candidate.profile,applicationCvDocuments:{
+      'MR-APP-123':{objectKey:'approved/application-cv.pdf',fileName:'approved.pdf',contentType:'application/pdf',
+        classification:'CV',approved:true,sha256:'d7d3fa30a41d7d1fd8c42d5760ebaf1d0f8946cb1e640dc9875a0389ffd11128'}
+    }}}
+  });
+  assert.equal(result.success,false);
+  assert.equal(result.status,'CANDIDATE_DOCUMENT_HASH_MISMATCH');
+  assert.equal(uploadCalls,0);
+});
+
 test('Lever adapter refuses to substitute an older uploaded CV for an unapproved application-specific CV', async () => {
   let calls = 0;
   const store = { get: async () => { calls++; return btoa('%PDF-old'); } };
