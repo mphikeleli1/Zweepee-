@@ -16,6 +16,7 @@ import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
+import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { createD1ApprovalStore } from './policy/d1ApprovalStore.js';
 import { createApproval, consumeApproval, revokeApproval } from './policy/approvalManager.js';
 import { prepareCoreAction, executeCoreAction } from './execution/executionGateway.js';
@@ -253,6 +254,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     : null;
   const legacyFoodOrderStore = fencedLegacyStateDb
     ? createLegacyFoodOrderStore(fencedLegacyStateDb)
+    : null;
+  const employmentCandidateJourney = fencedLegacyStateDb
+    ? new EmploymentCandidateJourneyCoordinator(fencedLegacyStateDb, { aiEnv:env })
     : null;
   const employment = createEmploymentTaskAdapter({
     db:employmentDomainDb, journeyStore, taskStore, env, approvalStore, assertWriteOwnership, verifiedWhatsAppPhone, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton
@@ -910,6 +914,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const runtime = {
     executionMode: previewOnly ? 'PLAN_ONLY' : 'ADAPTERS_ENABLED',
     journeyStore,
+    employmentCandidateJourney,
     async dispatchEmploymentApplications(input = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       if (!employmentApplicationSubmission) return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_PROVIDER_NOT_CONFIGURED' };
@@ -923,28 +928,28 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       catch (_) { return { ok: false, code: 'CORE_EMPLOYMENT_APPLICATION_RECOVERY_FAILED', retrySafe: true }; }
     },
     async getPendingEmploymentApplicationQuestions(phone) {
-      if (previewOnly || !employmentApplicationSubmission) return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_UNAVAILABLE',pending:null };
-      try { return await employmentApplicationSubmission.getPendingLeverQuestions(phone); }
+      if (previewOnly || !employmentCandidateJourney) return { success:false,status:'CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE',pending:null };
+      try { return await employmentCandidateJourney.getPendingLeverQuestions(phone); }
       catch (_) { return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_READ_FAILED',pending:null }; }
     },
     async savePendingEmploymentApplicationQuestions(phone,pending) {
-      if (previewOnly || !employmentApplicationSubmission) return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_UNAVAILABLE' };
-      try { return await employmentApplicationSubmission.savePendingLeverQuestions(phone,pending); }
+      if (previewOnly || !employmentCandidateJourney) return { success:false,status:'CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE' };
+      try { return await employmentCandidateJourney.savePendingLeverQuestions(phone,pending); }
       catch (_) { return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_WRITE_FAILED' }; }
     },
     async saveEmploymentApplicationAnswer(phone,question,answer) {
-      if (previewOnly || !employmentApplicationSubmission) return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_UNAVAILABLE' };
-      try { return await employmentApplicationSubmission.saveCandidateApplicationAnswer(phone,question,answer); }
+      if (previewOnly || !employmentCandidateJourney) return { success:false,status:'CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE' };
+      try { return await employmentCandidateJourney.saveCandidateApplicationAnswer(phone,question,answer); }
       catch (_) { return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_WRITE_FAILED' }; }
     },
     async recordCandidateExternalApplication(phone,applicationRef) {
-      if (previewOnly || !employmentApplicationSubmission) return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_UNAVAILABLE' };
-      try { return await employmentApplicationSubmission.recordCandidateReportedApplication(phone,applicationRef); }
+      if (previewOnly || !employmentCandidateJourney) return { success:false,status:'CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE' };
+      try { return await employmentCandidateJourney.recordCandidateReportedApplication(phone,applicationRef); }
       catch (_) { return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_WRITE_FAILED' }; }
     },
     async recordCandidateEmploymentOutcome(phone,applicationRef,outcome) {
-      if (previewOnly || !employmentApplicationSubmission) return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_UNAVAILABLE' };
-      try { return await employmentApplicationSubmission.recordCandidateReportedOutcome(phone,applicationRef,outcome); }
+      if (previewOnly || !employmentCandidateJourney) return { success:false,status:'CORE_EMPLOYMENT_CANDIDATE_JOURNEY_UNAVAILABLE' };
+      try { return await employmentCandidateJourney.recordCandidateReportedOutcome(phone,applicationRef,outcome); }
       catch (_) { return { success:false,status:'CORE_EMPLOYMENT_APPLICATION_WRITE_FAILED' }; }
     },
     listPendingTradesProviderReviews(input) {
