@@ -5954,7 +5954,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           const store=createD1GovernmentPortalSessionStore({
             db:env.CORE_DB,encryptionSecret:env.GOV_PORTAL_SESSION_ENCRYPTION_KEY
           });
-          return store.expire(scheduledAt);
+          const browserBridge = env?.BROWSER ? new CloudflareBrowserRunBridge(env) : null;
+          return store.expire(scheduledAt, browserBridge
+            ? async (sessionId) => browserBridge.browser.closeSession(sessionId)
+            : null);
         }
       });
       tasks.push(governmentPortalSessionExpiryTask);
