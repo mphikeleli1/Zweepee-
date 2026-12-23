@@ -172,3 +172,16 @@ The Worker now normalizes Meta Cloud API `document` and `image` message objects 
 Meta runtime configuration is intentionally explicit: `META_WHATSAPP_ACCESS_TOKEN` and `META_GRAPH_API_VERSION`. If either is absent or invalid, the upload fails closed and tells the sender that the file was not saved. No token or signed URL is logged or persisted.
 
 This is source integration only. It does not enable the generic Core DOCUMENT/IMAGE modality adapter, does not change Core database isolation, and does not apply migration 0093. Meta upload behavior has not been runtime-tested; verify the Meta app permissions, configured token/version and a real signed webhook in a controlled preview before enabling this route in production. No tests, builds, deployments or migrations were run.
+
+
+### Shared Core protocol-button ingress — 23 December 2026
+
+The Worker now sends every recognised `core:v1:` structured button callback through the same authenticated Core bridge, rather than reserving the Core route for task-approval IDs alone. Core's deterministic button router remains the authority:
+- merchant approval IDs go to the universal merchant approval adapter;
+- merchant collection-confirmation IDs go to the collection adapter;
+- task-approval IDs go to the approval adapter and still require the execution service;
+- unknown or unregistered Core protocol IDs fail closed as unsupported.
+
+This is not a generic approval shortcut. The opaque callback ID is resolved against the matching Core-owned pending record; ordinary text such as "yes" is not converted into a button event. The existing sender lock, Worker inbound claim, event identity and Core DB isolation checks remain in force. Meta button callbacks remain disabled on this path until the transport can provide a confirmed outbound receipt.
+
+The general Core feature flag can enable registered Core protocol buttons; the dedicated approval flag remains sufficient for the task-approval path. This source change does not enable Core in Cloudflare or bypass the separate-database attestation. No tests/builds/deployments/migrations were run.
