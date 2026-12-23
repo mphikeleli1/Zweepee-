@@ -5,7 +5,7 @@
  * It persists the user's working-life request as a normal Core task/journey.
  * Actual filing remains with the shared Core execution and official handoff.
  */
-import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
+import { createJourney, getJourney, advanceJourney, resumeJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 import { WORKLIFE_INTENT_STEPS, isWorkLifeIntent } from '../workLife/workLifeOperations.js';
 
@@ -129,6 +129,24 @@ export function createWorkLifeTaskAdapter({ taskStore, journeyStore } = {}) {
         const journey = existing.journey;
         if (journey.taskId !== task.taskId || journey.capability !== this.capabilityId ||
             journey.data?.adapter !== ADAPTER) return fail('WORKLIFE_JOURNEY_IDENTITY_CONFLICT');
+        if (journey.status === 'PARKED') {
+          if (typeof journeyStore.listByActor !== 'function') return fail('WORKLIFE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
+          let actorJourneys;
+          try { actorJourneys = await journeyStore.listByActor(actorId); }
+          catch (_) { return fail('WORKLIFE_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
+          if (!Array.isArray(actorJourneys) ||
+              actorJourneys.some((item) => item.actorId === actorId && item.status === 'ACTIVE')) {
+            return fail('WORKLIFE_ANOTHER_JOURNEY_ACTIVE', { retrySafe: true });
+          }
+          const resumed = await resumeJourney(journeyStore, {
+            actorId, journeyId, resumingTaskId: journey.interruptedByTaskId
+          }, now);
+          if (!resumed.ok) return resumed;
+          const synced = await syncTaskQuestion(actorId, task.taskId, resumed.journey.currentQuestion, now);
+          return synced.ok
+            ? { ok: true, outcome: 'WORKLIFE_INTAKE_RESUMED', task: synced.task, journey: resumed.journey, replay: true }
+            : fail('WORKLIFE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+        }
         if (journey.status !== 'ACTIVE') return fail('WORKLIFE_JOURNEY_NOT_ACTIVE');
         const synced = await syncTaskQuestion(actorId, task.taskId, journey.currentQuestion, now);
         return synced.ok
