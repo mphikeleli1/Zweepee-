@@ -786,7 +786,7 @@ export function createWorkerCoreBridge({
           return { ...result, ok:false, code:'MERCHANT_CUSTOMER_EMAIL_PROMPT_DELIVERY_NOT_CONFIGURED' };
         }
         const questionText = String(merchantEmailQuestion.question?.text ||
-          'What email address should we use for your secure payment receipt? Paystack requires it. Nothing will be charged by providing it.').slice(0, 500);
+          'What email address should we use for your secure payment receipt? Your payment provider requires it. Nothing will be charged by providing it.').slice(0, 500);
         const queued = await runtime.responseOutbox.enqueue({
           actorId:identity.actorId, provider:'GREEN_API', inboundEventId:input.eventId,
           taskId:merchantEmailQuestion.taskId,
