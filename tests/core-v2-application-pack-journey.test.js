@@ -112,6 +112,16 @@ function makeDb({ verified = 1, questions = ['Do you have a valid driver licence
                 });
                 return { meta: { changes: changed ? 1 : 0 } };
               }
+              if (/UPDATE employment_applications/.test(sql) && sql.includes('SET application_pack_json = ?') &&
+                  sql.includes('application_pack_sha256 = ?') && !sql.includes('application_pack_reviewed_at = ?')) {
+                const [snapshotJson, snapshotSha, updatedAt, applicationId, candidateId, vacancyId, oldSha] = values;
+                const row = applications.get(applicationId);
+                const changed = row && row.candidate_id === candidateId && row.vacancy_id === vacancyId &&
+                  row.application_pack_sha256 === oldSha && row.status === 'AWAITING_APPROVAL' &&
+                  row.approval_status === 'PENDING';
+                if (changed) Object.assign(row,{application_pack_json:snapshotJson,application_pack_sha256:snapshotSha,updated_at:updatedAt});
+                return {meta:{changes:changed?1:0}};
+              }
               if (/UPDATE employment_applications/.test(sql) && sql.includes('application_pack_json')) {
                 const [snapshotJson, snapshotVersion, reviewedAt, snapshotSha, updatedAt, applicationId] = values;
                 const row = applications.get(applicationId);
@@ -191,9 +201,9 @@ test('application-pack journey persists screening answers, review and safe prepa
     actorId: 'wa:27820000000', journey: answered.journey, answer: 'yes', now: 300
   });
   assert.equal(reviewed.ok, true);
-  assert.equal(reviewed.outcome, 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW');
+  assert.equal(reviewed.outcome, 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_CV_APPROVAL');
   assert.equal(reviewed.journey.data.reviewedAt, null);
-  assert.equal(reviewed.journey.data.stage, 'AWAITING_CANDIDATE_PACK_REVIEW');
+  assert.equal(reviewed.journey.data.stage, 'AWAITING_CANDIDATE_CV_APPROVAL');
   const applicationRow = [...db.applications.values()][0];
   assert.equal(applicationRow.application_pack_version, 'core2-application-pack-v1');
   assert.equal(applicationRow.application_pack_reviewed_at, null);
@@ -212,17 +222,33 @@ test('application-pack journey persists screening answers, review and safe prepa
     const hex = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
     assert.equal(hex, artifact.sha256);
   }
-  assert.match(reviewed.journey.currentQuestion.text, new RegExp('PACK REVIEWED ' + reviewed.journey.data.applicationRef));
+  assert.match(reviewed.journey.currentQuestion.text, new RegExp('CV APPROVED ' + reviewed.journey.data.applicationRef));
   assert.equal(reviewed.journey.data.applicationRef.startsWith('MR-'), true);
 
+  const wrongCvApproval = await adapter.advance({
+    actorId:'wa:27820000000',journey:reviewed.journey,answer:'yes',now:350
+  });
+  assert.equal(wrongCvApproval.ok,false);
+  assert.equal(wrongCvApproval.code,'EXACT_APPLICATION_CV_APPROVAL_REQUIRED');
+
+  const cvApproved = await adapter.advance({
+    actorId:'wa:27820000000',journey:reviewed.journey,
+    answer:'CV APPROVED '+reviewed.journey.data.applicationRef,now:360
+  });
+  assert.equal(cvApproved.ok,true);
+  assert.equal(cvApproved.outcome,'APPLICATION_CV_APPROVED_AWAITING_PACK_REVIEW');
+  const cvSnapshot = JSON.parse([...db.applications.values()][0].application_pack_json);
+  assert.equal(cvSnapshot.cvApproval.approved,true);
+  assert.equal(cvSnapshot.cvApproval.sha256,cvSnapshot.generatedArtifacts.find(item=>item.classification==='CV').sha256);
+
   const notReviewed = await adapter.advance({
-    actorId: 'wa:27820000000', journey: reviewed.journey, answer: 'yes', now: 350
+    actorId: 'wa:27820000000', journey: cvApproved.journey, answer: 'yes', now: 370
   });
   assert.equal(notReviewed.ok, false);
   assert.equal(notReviewed.code, 'APPLICATION_PACK_REVIEW_CONFIRMATION_REQUIRED');
 
   const confirmed = await adapter.advance({
-    actorId: 'wa:27820000000', journey: reviewed.journey,
+    actorId: 'wa:27820000000', journey: cvApproved.journey,
     answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 375
   });
   assert.equal(confirmed.ok, true);
@@ -334,7 +360,7 @@ test('application pack refreshes candidate-owned documents before accepting revi
     actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
   });
   assert.equal(reviewed.ok, true);
-  assert.equal(reviewed.outcome, 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_REVIEW');
+  assert.equal(reviewed.outcome, 'APPLICATION_PACK_DELIVERED_AWAITING_CANDIDATE_CV_APPROVAL');
   assert.equal(reviewed.journey.data.pack.readyForSubmission, true);
   assert.equal(reviewed.journey.data.pack.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
   assert.equal(profileReads, 2);
@@ -441,8 +467,11 @@ test('candidate can reapply to the same vacancy with a fresh application referen
     actorId: 'wa:27820000000', journey: firstStart.journey, answer: 'yes', now: 200
   });
   const firstRef = firstReview.journey.data.applicationRef;
+  const firstCvApproved = await adapter.advance({
+    actorId:'wa:27820000000',journey:firstReview.journey,answer:'CV APPROVED '+firstRef,now:225
+  });
   const firstConfirmed = await adapter.advance({
-    actorId: 'wa:27820000000', journey: firstReview.journey,
+    actorId: 'wa:27820000000', journey: firstCvApproved.journey,
     answer: 'PACK REVIEWED ' + firstRef, now: 250
   });
   assert.equal(firstConfirmed.ok, true, JSON.stringify(firstConfirmed));
@@ -462,8 +491,12 @@ test('candidate can reapply to the same vacancy with a fresh application referen
     actorId: 'wa:27820000000', journey: secondStart.journey, answer: 'yes', now: 500
   });
   assert.equal(db.applications.size, 2);
+  const secondCvApproved = await adapter.advance({
+    actorId:'wa:27820000000',journey:secondReview.journey,
+    answer:'CV APPROVED '+secondReview.journey.data.applicationRef,now:525
+  });
   const secondConfirmed = await adapter.advance({
-    actorId: 'wa:27820000000', journey: secondReview.journey,
+    actorId: 'wa:27820000000', journey: secondCvApproved.journey,
     answer: 'PACK REVIEWED ' + secondReview.journey.data.applicationRef, now: 550
   });
   assert.notEqual(secondConfirmed.journey.data.applicationRef, firstRef);
@@ -487,8 +520,12 @@ test('application is not queued when its action-specific approval audit is unava
   const reviewed = await adapter.advance({
     actorId: 'wa:27820000000', journey: started.journey, answer: 'yes', now: 200
   });
+  const cvApproved = await adapter.advance({
+    actorId:'wa:27820000000',journey:reviewed.journey,
+    answer:'CV APPROVED '+reviewed.journey.data.applicationRef,now:225
+  });
   const confirmed = await adapter.advance({
-    actorId: 'wa:27820000000', journey: reviewed.journey,
+    actorId: 'wa:27820000000', journey: cvApproved.journey,
     answer: 'PACK REVIEWED ' + reviewed.journey.data.applicationRef, now: 250
   });
   assert.equal(confirmed.ok, true, JSON.stringify(confirmed));
