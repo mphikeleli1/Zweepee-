@@ -7,33 +7,7 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * Payment evidence is settled before this is called. Import is idempotent,
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
-export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {}) {
-  const runtime = createCoreV2Runtime({
-    env,
-    assertWriteOwnership,
-    merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
-  });
-  // Core owns the paid-order fulfilment decision. The Worker may supply the
-  // guarded legacy projection reader, but cannot inject an alternate executor.
-  runtime.fulfillLegacyFoodOrder = ({ restaurantOrders, order, paymentReference } = {}) =>
-    fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime });
-  const settle = runtime.settleLegacyFoodPayment;
-  runtime.settleLegacyFoodPayment = (input = {}) => {
-    const { fulfillOrder: _untrustedFulfilmentOverride, ...settlementInput } = input;
-    if (!input.restaurantOrders?.getOrderByPaymentReference) {
-      return Promise.resolve({
-        ok: false, reason: 'CORE_FOOD_LEGACY_ORDER_READER_REQUIRED',
-        fulfillmentStarted: false
-      });
-    }
-    return settle({
-      ...settlementInput,
-      fulfillOrder: (order, paymentReference) => runtime.fulfillLegacyFoodOrder({
-        restaurantOrders: input.restaurantOrders, order, paymentReference
-      })
-    });
-  };
-  runtime.processLegacyFoodPaymentWebhook = async ({ restaurantOrders, paymentData, eventId } = {}) => {
+export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurantOrders, paymentData, eventId } = {}) {
     if (!restaurantOrders || typeof restaurantOrders.getOrderByPaymentReference !== 'function' ||
         !paymentData || typeof paymentData.reference !== 'string' ||
         typeof eventId !== 'string' || !eventId.trim()) {
@@ -83,7 +57,35 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
         fulfillmentStarted:false, reason:settlement.reason };
     }
     return { ...settlement, orderId:String(order.order_id) };
+}
+
+export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {}) {
+  const runtime = createCoreV2Runtime({
+    env,
+    assertWriteOwnership,
+    merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env })
+  });
+  // Core owns the paid-order fulfilment decision. The Worker may supply the
+  // guarded legacy projection reader, but cannot inject an alternate executor.
+  runtime.fulfillLegacyFoodOrder = ({ restaurantOrders, order, paymentReference } = {}) =>
+    fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime });
+  const settle = runtime.settleLegacyFoodPayment;
+  runtime.settleLegacyFoodPayment = (input = {}) => {
+    const { fulfillOrder: _untrustedFulfilmentOverride, ...settlementInput } = input;
+    if (!input.restaurantOrders?.getOrderByPaymentReference) {
+      return Promise.resolve({
+        ok: false, reason: 'CORE_FOOD_LEGACY_ORDER_READER_REQUIRED',
+        fulfillmentStarted: false
+      });
+    }
+    return settle({
+      ...settlementInput,
+      fulfillOrder: (order, paymentReference) => runtime.fulfillLegacyFoodOrder({
+        restaurantOrders: input.restaurantOrders, order, paymentReference
+      })
+    });
   };
+  runtime.processLegacyFoodPaymentWebhook = (input = {}) => processLegacyFoodPaymentWebhook({ ...input, runtime, env });
   return runtime;
 }
 
