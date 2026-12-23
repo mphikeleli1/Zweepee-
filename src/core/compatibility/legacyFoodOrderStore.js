@@ -56,6 +56,31 @@ export function createLegacyFoodOrderStore(db){
   const results=await db.batch(updates);
   return {ok:true,updated:results.reduce((n,r)=>n+Number(r?.meta?.changes||0),0),outcome:'STALE_FOOD_NOTICE_CLAIMS_QUARANTINED'};
  }
+ async function resolveRestaurantNotification({reconciliationId,orderId,resolution,reviewer,evidenceReference,now=Date.now(),staleBefore=now-300000}={}){
+  if(typeof reconciliationId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(reconciliationId)||
+   typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)||
+   !['SENT','REJECTED'].includes(resolution)||typeof reviewer!=='string'||reviewer.trim().length<2||reviewer.length>120||
+   typeof evidenceReference!=='string'||evidenceReference.trim().length<8||evidenceReference.length>500||
+   !Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(staleBefore)||staleBefore<0||staleBefore>now)
+   return fail('LEGACY_FOOD_NOTIFICATION_RESOLUTION_INVALID');
+  const audit=db.prepare(`INSERT INTO operations_reconciliation_audit
+   (reconciliation_id,subject_type,subject_id,previous_state,resolved_state,reviewer,evidence_reference,created_at)
+   SELECT ?,'FOOD_ORDER',order_id,restaurant_notification_state,?,?,?,?,?
+   FROM restaurant_orders WHERE order_id=? AND (
+    restaurant_notification_state='UNCERTAIN' OR
+    (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+   .bind(reconciliationId,resolution,reviewer,evidenceReference,now,orderId,staleBefore);
+  const update=db.prepare(`UPDATE restaurant_orders SET restaurant_notification_state=?,
+   restaurant_notification_error=NULL,updated_at=? WHERE order_id=? AND (
+    restaurant_notification_state='UNCERTAIN' OR
+    (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+   .bind(resolution,now,orderId,staleBefore);
+  const results=await db.batch([audit,update]);
+  const auditChanges=Number(results?.[0]?.meta?.changes||0);
+  const changes=Number(results?.[1]?.meta?.changes||0);
+  if(auditChanges!==1||changes!==1)return fail('LEGACY_FOOD_NOTIFICATION_NOT_RESOLVABLE',{changes,auditChanges});
+  return {ok:true,changes,auditChanges,outcome:'FOOD_NOTIFICATION_RESOLVED'};
+ }
  async function recordCoreNotificationQueued({orderId,outboxId,now=Date.now()}={}){
   if(typeof orderId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)||
    typeof outboxId!=='string'||!outboxId.trim()||outboxId.length>200||!Number.isSafeInteger(now)||now<0)
@@ -77,5 +102,5 @@ export function createLegacyFoodOrderStore(db){
    .bind(bookingId,url.toString(),deliveryStatus,deliveryStatus,now,orderId,bookingId).run();
   return {ok:true,changes:Number(result?.meta?.changes||0),outcome:'LEGACY_FOOD_COURIER_PROJECTION_UPDATED'};
  }
- return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection,quarantineStaleNoticeClaims,recordCoreNotificationQueued});
+ return Object.freeze({recordPaymentReconciliationEvent,writeOperatorAudit,updateCourierProjection,quarantineStaleNoticeClaims,recordCoreNotificationQueued,resolveRestaurantNotification});
 }
