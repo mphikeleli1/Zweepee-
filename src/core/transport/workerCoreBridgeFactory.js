@@ -257,6 +257,20 @@ export function createWorkerCoreBridge({
       sourceHash, journeyId:coreJourney.journeyId };
   }
 
+  async function recoverPendingEmploymentHandovers(now = Date.now(), limit = 10) {
+    const listed = await legacyHandover.listRecoverable({ phoneNumber:senderPhoneNumber, limit });
+    if (!listed.ok) return listed;
+    const outcomes = [];
+    for (const intent of listed.intents) {
+      outcomes.push(await recoverEmploymentHandover(intent.intent_id, now));
+    }
+    return {
+      ok:outcomes.every(item=>item.ok),
+      recovered:outcomes.filter(item=>item.ok),
+      pending:outcomes.filter(item=>!item.ok)
+    };
+  }
+
   async function recoverEmploymentHandover(reservationId, now = Date.now()) {
     const intent = await legacyHandover.inspect(reservationId);
     if (!intent) return { ok:false, code:'EMPLOYMENT_HANDOVER_INTENT_NOT_FOUND' };
@@ -1516,6 +1530,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
     legacyHandover,
     handoverEmploymentJourney,
     recoverEmploymentHandover,
+    recoverPendingEmploymentHandovers,
 
     async authorizeProfessionalClientWhatsAppAction({ actorId, workTaskId, clientRef, engagementId, permission, provider, eventId, workerClaimToken, now = Date.now() } = {}) {
       if (!professionalClientWhatsAppIdentityStore?.authorizeMemberAction) {
