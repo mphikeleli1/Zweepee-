@@ -6,7 +6,7 @@ test('Core 2.0 migration guard detects the currently reachable legacy architectu
   const report = await collectCore2ArchitectureAudit();
   assert.ok(report.sourceFileCount > 0);
   assert.equal(report.status, 'MIGRATION_REQUIRED');
-  assert.equal(report.core2RuntimeEntrypointPresent, false);
+  assert.equal(report.core2RuntimeEntrypointPresent, true);
   assert.ok(report.legacyPhraseCounts.sessionEngine > 0);
   assert.ok(report.legacyPhraseCounts.round2Handlers > 0);
   assert.ok(report.legacyPhraseCounts.regressionHandlers > 0);
@@ -33,4 +33,15 @@ test('Core 2.0 is the only natural-language intent gate across the audited Whats
   for (const [name, passed] of Object.entries(report.intentGateChecks)) {
     assert.equal(passed, true, name + ' must remain protected');
   }
+});
+
+test('scheduled employment submission and recovery are Core-owned and sender-fenced', async () => {
+  const report = await collectCore2ArchitectureAudit();
+  assert.deepEqual(report.employmentSubmissionChecks, {
+    scheduledDispatcherUsesCoreRuntime: true,
+    scheduledDispatcherHasDurableOwnershipFence: true,
+    coreRuntimeOwnsSubmissionComposition: true,
+    coreCoordinatorOwnsStateAndRecovery: true,
+    leverAdapterIsProviderOnly: true
+  });
 });
