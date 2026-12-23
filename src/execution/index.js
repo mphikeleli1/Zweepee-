@@ -246,7 +246,8 @@ export class ExecutionService {
         providerReference.length > 160 || providerReference.includes('\\') ||
         providerReference.includes('\n') || providerReference.includes('\r') ||
         providerReference.includes('<') || providerReference.includes('>') ||
-        !parsedSourceUrl || parsedSourceUrl.protocol !== 'https:' ||
+        sourceUrl.length > 2048 || !parsedSourceUrl || parsedSourceUrl.protocol !== 'https:' ||
+        Boolean(parsedSourceUrl.username || parsedSourceUrl.password) ||
         !Number.isFinite(Date.parse(confirmedAt)) ||
         !Number.isFinite(Date.parse(sentAt)) ||
         Math.abs(Date.parse(this.clock()) - Date.parse(sentAt)) > 5 * 60 * 1000 ||
