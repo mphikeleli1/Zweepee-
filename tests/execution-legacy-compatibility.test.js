@@ -64,6 +64,9 @@ test('Core rejects stale, malformed, tampered and mismatched legacy callbacks wi
   assert.equal((await service.confirmLegacyProviderEvidence({ ...valid, signature: '0'.repeat(64) }, SECRET)).status, 'INVALID_CALLBACK_SIGNATURE');
   assert.equal((await service.confirmLegacyProviderEvidence(await signedCallback({ sentAt: '2026-12-23T04:00:00.000Z' }), SECRET)).status, 'INVALID_CALLBACK');
   assert.equal((await service.confirmLegacyProviderEvidence(await signedCallback({ sourceUrl: 'http://sars.example/receipt' }), SECRET)).status, 'INVALID_CALLBACK');
+  assert.equal((await service.confirmLegacyProviderEvidence(await signedCallback({ providerReference: 'REF|forged' }), SECRET)).status, 'INVALID_CALLBACK');
+  assert.equal((await service.confirmLegacyProviderEvidence(await signedCallback({ sourceUrl: 'https://www.sars.gov.za/receipt|forged' }), SECRET)).status, 'INVALID_CALLBACK');
+  assert.equal((await service.confirmLegacyProviderEvidence(await signedCallback({ confirmedAt: '2026-12-23T06:00:00.000Z' }), SECRET)).status, 'INVALID_CALLBACK');
   assert.equal((await service.confirmLegacyProviderEvidence(valid, '')).status, 'CALLBACK_SECRET_NOT_CONFIGURED');
   assert.equal(calls.length, 0);
 });
