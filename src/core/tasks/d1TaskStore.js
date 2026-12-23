@@ -178,6 +178,10 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
           continue;
         }
         const stored = await encode(record, keyRing);
+        try {
+          const verified = await decryptCoreRecord(stored.ciphertext, taskContext(record), keyRing);
+          if (JSON.stringify(verified.record) !== JSON.stringify(record)) { failed += 1; continue; }
+        } catch (_) { failed += 1; continue; }
         const update = await db.prepare(
           `UPDATE ${TABLE}
            SET record_json=?, record_ciphertext=?, record_key_version=?, record_crypto_version=2
