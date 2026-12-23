@@ -291,6 +291,32 @@ test('application-pack journey persists screening answers, review and safe prepa
   assert.equal(approvalCalls[0].cvSha256,cvSnapshot.cvApproval.sha256);
 });
 
+test('Core refuses application-specific CV approval if the stored PDF changed after delivery', async () => {
+  const store = stores();
+  store.tasks.set('wa:27820000000:task-application-1',plannedTask());
+  const db = makeDb({questions:[]});
+  const adapter = createApplicationPackJourneyAdapter({
+    deliverApplicationPack:async ({idempotencyKey})=>({success:true,receiptId:'receipt:'+idempotencyKey}),
+    db,...store,async resolveCandidateProfile(){return profile;}
+  });
+  const started = await adapter.start({actorId:'wa:27820000000',task:plannedTask(),now:100});
+  const delivered = await adapter.advance({actorId:'wa:27820000000',journey:started.journey,answer:'yes',now:200});
+  assert.equal(delivered.journey.data.stage,'AWAITING_CANDIDATE_CV_APPROVAL');
+  const key = delivered.journey.data.applicationIdentity.cvObjectKey;
+  const original = await store.resumesStore.get(key);
+  const binary = atob(original);
+  const changed = (binary[0] === 'X' ? 'Y' : 'X') + binary.slice(1);
+  store.documents.set(key,btoa(changed));
+  const approval = await adapter.advance({
+    actorId:'wa:27820000000',journey:delivered.journey,
+    answer:'CV APPROVED '+delivered.journey.data.applicationRef,now:250
+  });
+  assert.equal(approval.ok,false);
+  assert.equal(approval.code,'APPLICATION_CV_ARTIFACT_HASH_MISMATCH');
+  const saved = JSON.parse([...db.applications.values()][0].application_pack_json);
+  assert.equal(saved.cvApproval,undefined);
+});
+
 test('application-pack start fails closed for unverified or stale vacancies', async () => {
   const store = stores();
   store.tasks.set('wa:27820000000:task-application-1', plannedTask());
