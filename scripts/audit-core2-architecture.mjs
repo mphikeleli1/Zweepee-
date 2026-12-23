@@ -193,7 +193,7 @@ export async function collectCore2ArchitectureAudit() {
     !report.typedInboundBindsExistingWorkerClaim || !report.typedInboundRequiresWorkerClaim ||
     !report.typedInboundRecoveryReadsDurableResult || !report.typedInboundRecoveryReconcilesAdapter ||
     !report.typedInboundRecoveryClaimIsValidated ||
-    !report.legacyStateReaderUsesWorkerDb ||
+    !report.legacyExecutionEngineRetired || !report.legacyStateReaderUsesWorkerDb ||
     !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
