@@ -97,3 +97,14 @@ test('contact correction requires a supported exact contact field',async()=>{
   assert.equal(result.profile.email,'candidate@example.com');
   assert.equal(state.candidate.updated_at,200);
 });
+
+test('candidate contact-phone correction is retained in the regenerated profile',async()=>{
+  const {db}=makeDb();
+  const result=await applyCandidateCvCorrection({
+    db,actorId:'27820000000',taskId:'task-contact-phone-1',
+    profile:{candidateId:'candidate-1',identityId:'identity-1',profileUpdatedAt:100},
+    section:'CONTACT_DETAILS',fieldName:'PHONE',change:'+27 82 555 0101',now:200
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.profile.phone,'+27 82 555 0101');
+});
