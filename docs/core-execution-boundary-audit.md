@@ -193,3 +193,10 @@ Remaining cutover gates:
 
 
 - Core application-pack file delivery revalidates the sender Durable Object fence immediately before the provider send and after the provider response. If ownership is lost after a send, the durable artifact state remains `SENDING`/uncertain and is not resent automatically.
+
+
+### Core standalone CV delivery
+- A Core `CV_REQUEST` with an existing candidate profile now requires the Worker delivery adapter before the task can be marked prepared. The adapter renders PDF and editable DOCX from the Core-prepared CV, stores them in the private resume store, and sends them through short-lived existing CV download URLs.
+- Delivery is idempotent by actor/task. Provider message IDs are required; ambiguous sends are marked `UNCERTAIN` and are not blindly resent. The task records the CV object key, delivery receipt and `PENDING_CANDIDATE_REVIEW` status. This is a draft only; it is not approved, shared or submitted.
+- If the candidate profile is incomplete, Core continues its onboarding journey; the user can request the CV again after the profile is completed.
+- Source integration is saved, but no tests or live Green-API delivery have been run. A dedicated WhatsApp CV correction/approval interaction remains to be verified against the Core task lifecycle.
