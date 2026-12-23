@@ -15,6 +15,8 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
   });
   // Core owns the paid-order fulfilment decision. The Worker may supply the
   // guarded legacy projection reader, but cannot inject an alternate executor.
+  runtime.fulfillLegacyFoodOrder = ({ restaurantOrders, order, paymentReference } = {}) =>
+    fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference, runtime });
   const settle = runtime.settleLegacyFoodPayment;
   runtime.settleLegacyFoodPayment = (input = {}) => {
     const { fulfillOrder: _untrustedFulfilmentOverride, ...settlementInput } = input;
@@ -26,8 +28,8 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
     }
     return settle({
       ...settlementInput,
-      fulfillOrder: (order, paymentReference) => fulfillVerifiedFoodOrder({
-        env, restaurantOrders: input.restaurantOrders, order, paymentReference, runtime
+      fulfillOrder: (order, paymentReference) => runtime.fulfillLegacyFoodOrder({
+        restaurantOrders: input.restaurantOrders, order, paymentReference
       })
     });
   };
