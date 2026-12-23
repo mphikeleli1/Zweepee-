@@ -10,9 +10,18 @@ function tenderLines(tenders) {
       tender.closingAt ? 'Closing: ' + text(tender.closingAt, 80) : 'Closing date: not stated in this source record',
       tender.status ? 'Published status: ' + text(tender.status, 60) : null,
       tender.officialUrl ? 'Official notice: ' + text(tender.officialUrl, 500) : null,
-      tender.matchEvidence?.operatingLocation === 'TEXT_MATCH_IN_NOTICE'
-        ? 'Your area appears in the notice text.'
-        : tender.matchEvidence?.operatingLocation === 'NOT_STATED_BY_SOURCE'
+      tender.businessMatch
+        ? 'Text relevance: ' + String(tender.businessMatch.relevanceScore) + '% (not an eligibility score).'
+        : null,
+      tender.businessMatch?.scopeMatches?.length
+        ? 'Matching work terms: ' + tender.businessMatch.scopeMatches.map((item) => text(item, 50)).join(', ')
+        : null,
+      tender.businessMatch?.categoryMatches?.length
+        ? 'Matching category terms: ' + tender.businessMatch.categoryMatches.map((item) => text(item, 50)).join(', ')
+        : null,
+      tender.businessMatch?.locationEvidence === 'EXPLICIT_NOTICE_TEXT_MATCH'
+        ? 'Your operating area appears in the notice text; confirm the delivery area in the full notice.'
+        : tender.businessMatch?.locationEvidence === 'NOT_CONFIRMED_BY_SOURCE'
           ? 'Your operating area could not be confirmed from the source.'
           : null
     ].filter(Boolean);
