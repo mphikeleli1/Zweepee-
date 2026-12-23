@@ -85,25 +85,26 @@ export class D1TaskStore {
     if (!current) throw new CoreError("TASK_NOT_FOUND");
     if (current.stateVersion !== expectedVersion) throw new CoreError("STALE_TASK_VERSION");
     if (["COMPLETED","CANCELLED","FAILED"].includes(current.status)) throw new CoreError("TASK_TERMINAL");
+    if (!["NEEDS_INPUT","READY_FOR_VALIDATION"].includes(current.status)) throw new CoreError("TASK_BUSY");
 
     const missing = Array.isArray(proposal.missingInformation) ? proposal.missingInformation : [];
     const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
     const now = this.clock(), eventId = this.id();
     const interpretation = { intent: proposal.intent, entities: proposal.entities ?? {}, missingInformation: missing };
     const update = this.db.prepare(`UPDATE mrai_tasks SET status=?,state_version=state_version+1,
-      pending_question=?,interpretation_json=?,updated_at=?
+      pending_question=?,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=?
       AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
       .bind(status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
-        encode(interpretation),now,taskId,actorId,expectedVersion);
+        encode(interpretation),now,eventId,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
       SELECT ?,?,?, 'INTERPRETATION_APPLIED',?,?,?,?
-      WHERE EXISTS (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=?)
+      WHERE EXISTS (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
         AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
         encode({intent:proposal.intent,missingInformation:missing}),now,
-        taskId,actorId,expectedVersion+1,eventId);
+        taskId,actorId,expectedVersion+1,eventId,eventId);
     const results = await this.db.batch([update,audit]);
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
       throw new CoreError("TASK_STATE_CONFLICT");
