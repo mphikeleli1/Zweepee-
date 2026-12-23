@@ -147,6 +147,54 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
       const result = await db.prepare(`${SELECT} WHERE actor_id = ? AND inbound_event_id = ? ORDER BY task_order ASC`).bind(actorId, inboundEventId).all();
       return (await Promise.all((result?.results || []).map((row) => decode(row, keyRing)))).filter(Boolean);
     },
+
+    /**
+     * Bounded, resumable conversion of legacy plaintext rows. This is an
+     * explicit maintenance operation; it is never run automatically.
+     */
+    async migrateLegacyBatch(limit = 25) {
+      if (!keyRing) return { ok: false, code: 'CORE_RECORD_ENCRYPTION_KEY_REQUIRED' };
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        return { ok: false, code: 'CORE_RECORD_MIGRATION_BATCH_LIMIT_INVALID' };
+      }
+      const pending = await db.prepare(
+        `${SELECT} WHERE record_crypto_version=0 ORDER BY created_at ASC, task_order ASC LIMIT ?`
+      ).bind(limit).all();
+      const rows = pending?.results || [];
+      let migrated = 0;
+      let failed = 0;
+      for (const row of rows) {
+        let record;
+        try { record = JSON.parse(row.record_json); } catch (_) { failed += 1; continue; }
+        if (!record || record.schemaVersion !== 1 || record.actorId !== row.actor_id ||
+            record.taskId !== row.task_id || record.status !== row.status ||
+            record.version !== row.version || record.interpretationId !== row.interpretation_id ||
+            (record.inboundEventId || null) !== (row.inbound_event_id || null) ||
+            (record.inboundMessageHash || null) !== (row.inbound_message_hash || null) ||
+            (record.interruptedJourneyId || null) !== (row.interrupted_journey_id || null) ||
+            (record.interruptedJourneyVersion ?? null) !== (row.interrupted_journey_version ?? null) ||
+            (record.journeyDisposition || 'NONE') !== (row.journey_disposition || 'NONE')) {
+          failed += 1;
+          continue;
+        }
+        const stored = await encode(record, keyRing);
+        const update = await db.prepare(
+          `UPDATE ${TABLE}
+           SET record_json=?, record_ciphertext=?, record_key_version=?, record_crypto_version=2
+           WHERE actor_id=? AND task_id=? AND version=? AND status=?
+             AND record_crypto_version=0 AND record_json=?`
+        ).bind(stored.json,stored.ciphertext,stored.keyVersion,row.actor_id,row.task_id,
+          row.version,row.status,row.record_json).run();
+        if (Number(update?.meta?.changes || 0) === 1) migrated += 1;
+        else failed += 1;
+      }
+      const remaining = await db.prepare(
+        `SELECT COUNT(*) AS count FROM ${TABLE} WHERE record_crypto_version=0`
+      ).first();
+      return { ok: failed === 0, scanned: rows.length, migrated, failed,
+        remaining: Number(remaining?.count || 0) };
+    },
+
     async compareAndSwapWithResponse(actorId, taskId, expectedVersion, expectedStatus, nextRecord, response) {
       if (!keyRing && nextRecord?.capabilityId === 'employment.worklife') return false;
       if (!response || response.actorId !== actorId || typeof response.outboxId !== 'string' || !response.outboxId ||
