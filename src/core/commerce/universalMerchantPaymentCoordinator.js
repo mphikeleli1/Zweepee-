@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../execution/providerAdapterContract.js';
 /**
  * Provider-neutral payment-session coordinator for approved universal merchant orders.
  * It requires an idempotent provider adapter with definitive lookup before create.
@@ -70,10 +71,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     if (typeof actorId !== 'string' || !actorId.trim() ||
         typeof orderId !== 'string' || !orderId.trim() ||
         !Number.isSafeInteger(now) || now < 0) return fail('INVALID_MERCHANT_PAYMENT_REQUEST');
-    if (!paymentAdapter || typeof paymentAdapter.providerId !== 'string' ||
-        !/^[A-Z0-9_-]{2,32}$/.test(paymentAdapter.providerId) ||
-        typeof paymentAdapter.lookupSession !== 'function' ||
-        typeof paymentAdapter.createSession !== 'function') {
+    if (!hasProviderAdapterContract(paymentAdapter, ['lookupSession', 'createSession'])) {
       return fail('UNIVERSAL_PAYMENT_PROVIDER_NOT_CONFIGURED', { sideEffects: false });
     }
     try { await assertWriteOwnership?.(); }
@@ -190,8 +188,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
   }
 
   async function settleVerifiedPayment({ provider, reference, rawPayload, signature, now = Date.now() } = {}) {
-    if (!paymentAdapter || typeof paymentAdapter.verifyNotification !== 'function' ||
-        typeof paymentAdapter.lookupPayment !== 'function') {
+    if (!hasProviderAdapterContract(paymentAdapter, ['verifyNotification', 'lookupPayment'])) {
       return fail('UNIVERSAL_PAYMENT_SETTLEMENT_NOT_CONFIGURED', { sideEffects: false });
     }
     if (provider !== paymentAdapter.providerId ||
