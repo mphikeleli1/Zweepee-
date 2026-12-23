@@ -1840,6 +1840,40 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
            buttonId.startsWith('core:v1:marketplace-buyer-reply:'))) {
         return marketplaceEnquiryReplyButtonAdapter[method](input);
       }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-refund-review:')) {
+        if (method !== 'handle') return { ok: false, code: 'MERCHANT_REFUND_REVIEW_RECONCILIATION_UNSUPPORTED' };
+        const parts = buttonId.split(':');
+        const refundId = parts[3];
+        const role = parts[4];
+        if (parts.length !== 5 || !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(refundId || '') ||
+            !['MERCHANT_REFUND_APPROVER','INDEPENDENT_REFUND_REVIEWER'].includes(role)) {
+          return { ok: false, code: 'MERCHANT_REFUND_REVIEW_BUTTON_INVALID' };
+        }
+        const reviewed = await runtime.approveAndSubmitUniversalMerchantRefund({
+          refundId, reviewerId: input.actorId, role
+        });
+        if (reviewed?.ok) {
+          const refundRecord = await universalMerchantOrders.getRefundById(refundId);
+          const recipient = input?.envelope?.authenticatedRecipientPhone;
+          const provider = input?.envelope?.provider;
+          const inboundEventId = input?.envelope?.eventId;
+          if (refundRecord?.ok && typeof recipient === 'string' && /^\\d{7,15}$/.test(recipient) &&
+              typeof provider === 'string' && typeof inboundEventId === 'string') {
+            const responseText = reviewed.outcome === 'MERCHANT_REFUND_REVIEW_RECORDED'
+              ? 'Your refund review has been recorded. A separate authorised reviewer must approve it before mrAI submits anything to Paystack.'
+              : reviewed.outcome === 'MERCHANT_REFUND_PROCESSED'
+                ? 'Paystack reports that this refund has been processed. Your bank may still take up to 10 business days to credit the account.'
+                : 'The refund request has been submitted to Paystack. It is not complete yet; mrAI will update the status only from verified provider evidence.';
+            const notice = await responseOutbox.enqueue({
+              actorId: input.actorId, provider, inboundEventId,
+              taskId: refundId, executionId: 'merchant-refund-review:' + refundId + ':' + role,
+              recipient, responseText
+            });
+            return { ...reviewed, reviewNoticeQueued: notice?.ok === true };
+          }
+        }
+        return reviewed;
+      }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
         const approved = await merchantOrderApprovalAdapter[method](input);
         if (!approved?.ok || method !== 'handle' ||
