@@ -4,12 +4,12 @@ export function createLegacyFoodOrderStore(db){
  async function recordPaymentReconciliationEvent({eventId,paymentReference,amountCents,status,resolutionNote,now=Date.now()}={}){
   if(typeof eventId!=='string'||!eventId.trim()||eventId.length>200||typeof paymentReference!=='string'||!paymentReference.trim()||
    !Number.isSafeInteger(amountCents)||amountCents<=0||!['NEEDS_RECONCILIATION','RECONCILED'].includes(status)||
-   typeof resolutionNote!=='string'||!resolutionNote.trim()||resolutionNote.length>1000||!Number.isSafeInteger(now)||now<0)
+   (resolutionNote!==undefined && resolutionNote!==null && (typeof resolutionNote!=='string'||resolutionNote.length>1000))||!Number.isSafeInteger(now)||now<0)
    return fail('LEGACY_FOOD_RECONCILIATION_EVENT_INVALID');
   await db.prepare(`INSERT INTO payment_reconciliation_events
    (provider,provider_event_id,payment_reference,amount_cents,currency,status,received_at,resolution_note)
    VALUES ('PAYSTACK',?,?,?,'ZAR',?,?,?) ON CONFLICT(provider,provider_event_id) DO UPDATE SET
-   status=excluded.status,resolution_note=excluded.resolution_note`).bind(eventId,paymentReference,amountCents,status,now,resolutionNote).run();
+   status=excluded.status,resolution_note=excluded.resolution_note`).bind(eventId,paymentReference,amountCents,status,now,resolutionNote ? String(resolutionNote) : null).run();
   return {ok:true,outcome:'LEGACY_FOOD_RECONCILIATION_EVENT_RECORDED'};
  }
  async function writeOperatorAudit({transactionId,orderId,reviewer,evidenceReference,previousState,resolvedState,now=Date.now()}={}){
