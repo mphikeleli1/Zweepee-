@@ -79,9 +79,22 @@ export function createUniversalMerchantRefundCoordinator({
       await orderStore.markRefundUncertain(refundId, 'REFUND_PROVIDER_BINDING_MISMATCH', now);
       return fail('MERCHANT_REFUND_PROVIDER_BINDING_MISMATCH', { reconciliationRequired: true });
     }
+    const orderEvidence = await orderStore.getOwnedOrder(refund.actor_id, refund.order_id);
+    if (!orderEvidence.ok || orderEvidence.order.payment_status !== 'PAID' ||
+        orderEvidence.order.payment_provider !== refund.provider ||
+        orderEvidence.order.payment_reference !== refund.payment_reference ||
+        !Number.isSafeInteger(orderEvidence.order.customer_total_cents) ||
+        Number(orderEvidence.order.customer_total_cents) <= 0) {
+      await orderStore.markRefundUncertain(refundId, 'REFUND_ORIGINAL_PAYMENT_BINDING_INVALID', now);
+      return fail('MERCHANT_REFUND_ORIGINAL_PAYMENT_BINDING_INVALID', { reconciliationRequired: true });
+    }
+    const expectedPaymentAmountCents = Number(orderEvidence.order.customer_total_cents);
 
     let existing;
-    try { existing = await paymentAdapter.lookupRefund({ refundReference: refund.refund_reference, transactionReference: refund.payment_reference }); }
+    try { existing = await paymentAdapter.lookupRefund({
+      refundReference: refund.refund_reference, transactionReference: refund.payment_reference,
+      expectedPaymentAmountCents
+    }); }
     catch {
       await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_LOOKUP_UNCERTAIN', now);
       return fail('MERCHANT_REFUND_RECONCILIATION_REQUIRED', { retrySafe: false });
@@ -104,6 +117,7 @@ export function createUniversalMerchantRefundCoordinator({
           transactionReference: refund.payment_reference,
           refundReference: refund.refund_reference,
           amountCents: Number(refund.amount_cents),
+          expectedPaymentAmountCents,
           customerNote: refund.customer_note,
           merchantNote: refund.merchant_note
         });
@@ -146,7 +160,16 @@ export function createUniversalMerchantRefundCoordinator({
     const found = await orderStore.getRefundByReference(provider, refundReference);
     if (!found.ok) return found;
     let providerRecord;
-    try { providerRecord = await paymentAdapter.lookupRefund({ refundReference, transactionReference: found.refund.payment_reference }); }
+    const orderEvidence = await orderStore.getOwnedOrder(found.refund.actor_id, found.refund.order_id);
+    if (!orderEvidence.ok || orderEvidence.order.payment_status !== 'PAID' ||
+        orderEvidence.order.payment_provider !== provider ||
+        orderEvidence.order.payment_reference !== found.refund.payment_reference) {
+      return fail('MERCHANT_REFUND_ORIGINAL_PAYMENT_BINDING_INVALID');
+    }
+    try { providerRecord = await paymentAdapter.lookupRefund({
+      refundReference, transactionReference: found.refund.payment_reference,
+      expectedPaymentAmountCents: Number(orderEvidence.order.customer_total_cents)
+    }); }
     catch { return fail('MERCHANT_REFUND_RECONCILIATION_UNAVAILABLE', { retrySafe: true }); }
     if (providerRecord?.found !== true) return fail('MERCHANT_REFUND_NOT_FOUND_AT_PROVIDER', { retrySafe: false });
     const status = String(providerRecord.status || '').toUpperCase().replaceAll('-', '_');
