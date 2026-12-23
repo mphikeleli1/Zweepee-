@@ -19,6 +19,20 @@ Branch: `fix/whatsapp-greeting-capability-and-pending-owner`
 
 The retired `src/lib/executionEngine.js` is still imported and instantiated by `src/whatsapp/sessionEngine.js`. The same file retains live calls to its old method contract. Removing the import/constructor alone would leave runtime failures; restoring the retired engine would recreate the duplicate execution authority. This boundary must be migrated deliberately before the old session-engine execution path can be considered retired.
 
+## Recovered legacy submission contract
+
+The original implementation was recovered from the repository history (not restored to the branch). Its exact lifecycle is:
+
+- `prepare` creates an actor-owned `agent_executions` row in `AWAITING_APPROVAL` with a SHA-256 hash of the full payload and a ten-minute approval expiry.
+- `executeApproved` checks actor identity, explicit approval, exact payload hash and expiry; atomically claims the row before invoking a destination adapter with the execution ID as idempotency key.
+- A verified provider receipt alone moves the record to `COMPLETED`. Ambiguous exceptions become `EXECUTION_UNCERTAIN` and must not be retried blindly.
+- If no provider adapter is configured, the state remains unsubmitted and the user may be offered an allowlisted official-portal handoff. Handoff records `AWAITING_USER_PORTAL` and extends the reference-tracking window.
+- A user-supplied reference is recorded as `USER_REPORTED_SUBMISSION` / `AWAITING_PROVIDER_VERIFICATION`, never as provider-confirmed completion.
+- A signed, fresh provider callback may move only a matching actor-owned portal submission to `COMPLETED` with `PROVIDER_VERIFIED` evidence.
+- Status lookup is actor-scoped and returns the user-facing reference, portal and proof status without exposing another actor's record.
+
+The current Core `mrai_executions` lifecycle uses a different state model (`PREPARED/APPROVED/SUBMITTED/SUCCEEDED/FAILED/UNKNOWN`) and cannot be substituted by renaming methods. The old configured submission adapter is also not equivalent to the current Core connector registration: the current partner adapter is registered by provider ID/domain, while the retired engine looked up adapters by destination. A correct migration must bridge these differences explicitly, preserve existing `agent_executions` rows and use the shared Core approval gate. No execution route should be enabled until this is implemented and tested.
+
 ## Required order
 
 1. Replace the old session-engine submission methods with Core-owned task/execution operations, including status, approval, portal handoff and user-reported-reference capture.
@@ -31,6 +45,7 @@ The retired `src/lib/executionEngine.js` is still imported and instantiated by `
 ## Verification status
 
 - Source files inspected on the authorised branch.
+- Recovered the original execution engine implementation from Git history to establish the exact legacy payload-hash, expiry, approval, portal-handoff, user-reference and provider-proof contract; the historical file was not restored.
 - A static architecture-audit guard was added to report unresolved relative JavaScript imports.
 - The audit script has not been run.
 - Tests, builds, database migrations, merges and deployments have not been run or performed.
