@@ -17,6 +17,7 @@ import { createTradesNotificationQueue } from '../commerce/tradesNotificationQue
 import { createProfessionalClientIntakeTokenStore } from '../profession/professionalClientIntakeTokenStore.js';
 import { createProfessionalClientWhatsAppIdentityStore } from '../profession/professionalClientWhatsAppIdentityStore.js';
 import { createProfessionalClientRoomAccessStore } from '../profession/professionalClientRoomAccessStore.js';
+import { createPaystackUniversalMerchantPaymentAdapter } from '../commerce/paystackUniversalMerchantPaymentAdapter.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -111,6 +112,14 @@ export function createWorkerCoreBridge({
       deliveryResult: delivery
     };
   };
+  const resolvedMerchantPaymentAdapter = !previewOnly && merchantPaymentAdapter
+    ? merchantPaymentAdapter
+    : (!previewOnly && env?.PAYSTACK_SECRET_KEY && env?.PAYSTACK_CALLBACK_URL
+      ? createPaystackUniversalMerchantPaymentAdapter({
+          secretKey: env.PAYSTACK_SECRET_KEY,
+          callbackUrl: env.PAYSTACK_CALLBACK_URL
+        })
+      : null);
   const runtime = createCoreV2Runtime({
     env,
     deliverApplicationPack,
@@ -121,7 +130,7 @@ export function createWorkerCoreBridge({
     assertWriteOwnership,
     inboundEventStore,
     previewOnly,
-    merchantPaymentAdapter,
+    merchantPaymentAdapter: resolvedMerchantPaymentAdapter,
     merchantOrderAdapter,
     merchantCourierAdapter,
     professionalClientIntakeTokenStore,
