@@ -12,6 +12,8 @@ Public tenders are a Core 2.0 capability, `procurement.public_tenders`. The cano
 
 All three resolve to one shared capability and use the existing Core task and journey stores, actor ownership, state versioning, idempotent journey advancement, encrypted task/journey persistence and runtime recovery. There is no tender-specific session store, approval engine, vault, task manager or execution engine.
 
+The shared Core record key ring must be configured before tender tasks or journeys can be written. The shared D1 stores now fail closed for `procurement.public_tenders` when the encryption key ring is absent; tender answers and source result snapshots must never fall back to plaintext JSON.
+
 The previous `TENDERS` destination entry and `TENDERS` heavyweight guide have been removed. Tender work must not use `sessionEngine.js` or `heavyweightJourney`. The generic legacy journey machinery remains for unrelated destinations and must not be treated as tender infrastructure.
 
 Trades supplier discovery and RFQ workflows remain separate. They support a tradesperson buying materials for a job; they are not public-sector tender discovery or bid submission.
