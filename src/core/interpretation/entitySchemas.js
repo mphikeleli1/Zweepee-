@@ -74,7 +74,7 @@ export const ENTITY_SCHEMAS = Object.freeze({
   TRADES_SUPPLIER_RFQ_PREPARE_PO_DRAFT: ['job_id', 'rfq_reference', 'procurement_id', 'rfq_id', 'quotation_reference', 'quotation_id', 'procurement_record_id', 'scope_reference', 'variation_id', 'professional_work_reference', 'workstream_reference', 'workstream_id'],
   TRADES_PROVIDER_REGISTER: ['business', 'business_name', 'trade', 'specialisation', 'specialization', 'service_area', 'areas_served', 'location', 'experience', 'qualification', 'registration', 'licence', 'license', 'insurance', 'public_listing_consent', 'consent'],
   PUBLIC_TENDER_DISCOVERY: ['work_scope', 'operating_location', 'industry_category', 'business_name', 'supplier_status'],
-  PUBLIC_TENDER_BID_PREPARATION: ['tender_reference', 'business_name', 'bid_scope', 'procuring_entity'],
+  PUBLIC_TENDER_BID_PREPARATION: ['tender_reference', 'business_name', 'bid_scope', 'procuring_entity', 'supplier_readiness_declaration'],
   PUBLIC_TENDER_STATUS: ['tender_reference', 'procuring_entity'],
   LEGAL_HELP: ['destination', 'matter', 'location'],
   HEALTH_REFERRAL: ['destination', 'specialty', 'location', 'urgency'],
