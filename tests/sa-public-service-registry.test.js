@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getSaPublicServiceGuide,
+  getSaPublicServiceExecutionPolicy,
   resolveSaPublicServiceDestination,
   SA_PUBLIC_SERVICE_DESTINATIONS
 } from '../src/lib/saPublicServiceRegistry.js';
@@ -24,4 +25,21 @@ test('canonical public-service destinations always have a source-backed guide', 
   for (const destination of SA_PUBLIC_SERVICE_DESTINATIONS) {
     assert.ok(getSaPublicServiceGuide(destination), destination);
   }
+});
+
+test('official portal hosts and filing actions come from the same canonical policy', () => {
+  const dha = getSaPublicServiceExecutionPolicy('DHA');
+  assert.equal(dha.portal.host, 'myhomeaffairsonline.dha.gov.za');
+  assert.equal(dha.submissionAction, 'SUBMIT_APPLICATION');
+  assert.equal(dha.directProvider, 'sa-government-direct-home-affairs');
+
+  const nsfas = getSaPublicServiceExecutionPolicy('NSFAS');
+  assert.equal(nsfas.portal, undefined);
+  assert.equal(nsfas.submissionAction, 'SUBMIT_APPLICATION');
+
+  const municipal = getSaPublicServiceExecutionPolicy('municipal services');
+  assert.equal(municipal.portal, undefined);
+  assert.equal(municipal.submissionAction, 'SUBMIT_MUNICIPAL_REQUEST');
+
+  assert.equal(getSaPublicServiceExecutionPolicy('unknown department'), null);
 });
