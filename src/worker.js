@@ -5104,6 +5104,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         eventId:String(eventId)
       });
       if (!settlement?.ok) {
+        // The Core settlement did not reach a durable handled outcome. Release
+        // this exact webhook claim so the provider's 503 retry can re-enter
+        // the transaction-ID-idempotent settlement path immediately.
+        await idempotency.release(paymentClaimKey);
         return new Response(JSON.stringify({
           status:'reconciliation_unavailable',
           reason:settlement?.reason || 'CORE_FOOD_PAYMENT_PROCESSING_UNAVAILABLE'
