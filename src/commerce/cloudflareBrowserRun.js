@@ -1,3 +1,4 @@
+import { getSaPublicServiceExecutionPolicy, resolveSaPublicServiceDestination } from '../lib/saPublicServiceRegistry.js';
 const BLOCKED_HOSTS = new Set([
   'localhost', 'localhost.localdomain', 'metadata.google.internal',
   'metadata', 'metadata.azure.internal'
@@ -461,15 +462,8 @@ export class CloudflareBrowserRunBridge {
    * This method does not fill forms, upload files, sign declarations or submit.
    */
   async startGovernmentPortalHandoff({ destination, channelUrl } = {}) {
-    const routes = Object.freeze({
-      HOME_AFFAIRS: { host: 'myhomeaffairsonline.dha.gov.za', url: 'https://myhomeaffairsonline.dha.gov.za/' },
-      SASSA: { host: 'services.sassa.gov.za', url: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home' },
-      SARS: { host: 'www.sars.gov.za', url: 'https://www.sars.gov.za/' },
-      CIPC: { host: 'www.cipc.co.za', url: 'https://www.cipc.co.za/' },
-      CCMA: { host: 'www.ccma.org.za', url: 'https://www.ccma.org.za/' }
-    });
-    const key = String(destination || '').trim().toUpperCase();
-    const route = routes[key];
+    const key = resolveSaPublicServiceDestination(destination);
+    const route = getSaPublicServiceExecutionPolicy(key)?.portal;
     if (!route) return { ok: false, code: 'GOVERNMENT_PORTAL_ROUTE_NOT_ALLOWLISTED' };
     let requested;
     try { requested = new URL(String(channelUrl || route.url)); } catch {
