@@ -1179,8 +1179,8 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           let portalText;
           let handoffMode = 'OFFICIAL_URL_ONLY';
           let liveSessionRecordId = null;
-          const managedHandoffReady = Boolean(officialPortalUrl) &&
-            governmentPortalBrowser && governmentPortalSessionStore &&
+          const managedHandoffReady = env?.GOV_PORTAL_MANAGED_BROWSER_ENABLED === 'true' &&
+            Boolean(officialPortalUrl) && governmentPortalBrowser && governmentPortalSessionStore &&
             typeof env?.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY === 'string' &&
             env.CORE_RESPONSE_OUTBOX_ENCRYPTION_KEY.length >= 32;
           if (managedHandoffReady) {
