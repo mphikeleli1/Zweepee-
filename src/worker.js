@@ -4612,14 +4612,23 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                   employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
                 } else {
                   const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
+                  let approvedCvSha256 = null;
                   try {
+                    const binary = atob(cvBytes);
+                    const fileBytes = new Uint8Array(binary.length);
+                    for (let offset = 0; offset < binary.length; offset += 0x8000) {
+                      const end = Math.min(binary.length, offset + 0x8000);
+                      for (let i = offset; i < end; i++) fileBytes[i] = binary.charCodeAt(i);
+                    }
+                    const digest = await crypto.subtle.digest('SHA-256', fileBytes);
+                    approvedCvSha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
                     await cvStore.put(durableCvKey, cvBytes);
                     const savedCv = await employment.updateCandidateProfile(sender, {
                       applicationCvDocuments: {
                         [ref]: {
                           objectKey: durableCvKey, fileName: `mrAI-${ref}-CV.pdf`,
                           contentType: 'application/pdf', classification: 'CV',
-                          approved: true, approvedAt: Date.now(),
+                          approved: true, approvedAt: Date.now(), sha256: approvedCvSha256,
                           version: record.pack.packVersion || ref
                         }
                       }
@@ -4627,6 +4636,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     if (!savedCv.success) throw new Error('Candidate CV approval record could not be saved');
                     record.cvApprovedAt = Date.now();
                     record.cvApprovedVersion = record.pack.packVersion || ref;
+                    record.cvApprovedSha256 = approvedCvSha256;
                     record.approvedCvObjectKey = durableCvKey;
                     await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
                     employmentReply = `Your tailored CV for *${ref}* is explicitly approved and securely saved for this application only. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
@@ -4656,9 +4666,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     ...record.candidateProfile,
                     applicationCoverLetter: record.pack.coverLetter || '',
                     leverAnswers: { ...(record.candidateProfile.leverAnswers || {}), ...Object.fromEntries((record.pack.screeningAnswers || []).filter(item => item?.question && item?.answer).map(item => [item.question, item.answer])) },
-                    applicationCvDocuments: { ...(record.candidateProfile.applicationCvDocuments || {}), [ref]: { objectKey: record.approvedCvObjectKey, fileName: `mrAI-${ref}-CV.pdf`, contentType: 'application/pdf', classification: 'CV', approved: true, approvedAt: record.cvApprovedAt, version: record.cvApprovedVersion } }
+                    applicationCvDocuments: { ...(record.candidateProfile.applicationCvDocuments || {}), [ref]: { objectKey: record.approvedCvObjectKey, fileName: `mrAI-${ref}-CV.pdf`, contentType: 'application/pdf', classification: 'CV', approved: true, approvedAt: record.cvApprovedAt, sha256: record.cvApprovedSha256, version: record.cvApprovedVersion } }
                   };
-                  const approvedSnapshot = { candidateId: record.pack.candidateId, applicationRef: ref, packVersion: record.pack.packVersion, candidateProfile: frozenCandidateProfile, vacancySnapshot: record.pack.vacancySnapshot, vacancyRawJson: record.vacancyRawJson || '{}', cvObjectKey: record.approvedCvObjectKey, coverLetter: record.pack.coverLetter || '', screeningAnswers: record.pack.screeningAnswers || [], approvedAt: Date.now() };
+                  const approvedSnapshot = { candidateId: record.pack.candidateId, applicationRef: ref, packVersion: record.pack.packVersion, candidateProfile: frozenCandidateProfile, vacancySnapshot: record.pack.vacancySnapshot, vacancyRawJson: record.vacancyRawJson || '{}', cvObjectKey: record.approvedCvObjectKey, cvSha256: record.cvApprovedSha256, coverLetter: record.pack.coverLetter || '', screeningAnswers: record.pack.screeningAnswers || [], approvedAt: Date.now() };
                   const result = await employment.approveApplication(sender, ref, approvedSnapshot);
                 employmentReply = result.success
                   ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
