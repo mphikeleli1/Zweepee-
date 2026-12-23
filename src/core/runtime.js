@@ -1371,6 +1371,29 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     executeAction(input = {}) {
       return executeCoreAction({ ...input, executionService, approvalStore, assertWriteOwnership });
     },
+    async findActiveTenderDocumentTask({ actorId } = {}) {
+      if (typeof actorId !== 'string' || !actorId.trim()) {
+        return { ok: false, code: 'TENDER_DOCUMENT_ACTOR_INVALID' };
+      }
+      try {
+        const records = await taskStore.listByActor(actorId);
+        const matches = records.filter((task) =>
+          task?.actorId === actorId &&
+          task.status === 'PREPARED' &&
+          task.capabilityId === 'procurement.public_tenders' &&
+          task.intent === 'PUBLIC_TENDER_BID_PREPARATION' &&
+          task.preparedActionRef?.kind === 'PUBLIC_TENDER_INTAKE' &&
+          task.preparedActionRef?.sourceTaskId === task.taskId &&
+          task.preparedActionRef?.submissionStatus === 'NOT_SUBMITTED'
+        );
+        if (matches.length > 1) return { ok: false, code: 'TENDER_DOCUMENT_TASK_AMBIGUOUS' };
+        return matches.length === 1
+          ? { ok: true, task: matches[0] }
+          : { ok: false, code: 'TENDER_DOCUMENT_TASK_NOT_FOUND' };
+      } catch (_) {
+        return { ok: false, code: 'TENDER_DOCUMENT_TASK_LOOKUP_FAILED', retrySafe: true };
+      }
+    },
     async attachTenderDocument(input = {}) {
       if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       if (!vaultStore || !consentStore || !approvalStore ||
