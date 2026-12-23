@@ -313,6 +313,8 @@ export class PaystackPaymentGateway {
     // order's refund before invoking it and quarantine any ambiguous outcome.
     const response = await fetch('https://api.paystack.co/refund', {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json'
@@ -361,6 +363,8 @@ export class PaystackPaymentGateway {
       throw new TypeError('A valid stable refund reference is required.');
     }
     const response = await fetch(`https://api.paystack.co/refund?reference=${encodeURIComponent(reference)}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
       headers: { Authorization: `Bearer ${this.secretKey}` }
     });
     const result = await readPaystackJsonLimited(response);
