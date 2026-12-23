@@ -396,6 +396,10 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     intentGateChecks,
     intentGateStatus,
     employmentHandoverChecks,
+    applicationPackDecisionIsCoreOwned: !applicationPackJourney.includes('EmploymentJourneyEngine') &&
+      !applicationPackJourney.includes('applicationEngine') &&
+      applicationPackJourney.includes('persistCoreApplicationDecision') &&
+      applicationPackJourney.includes('db.batch([transition,audit])'),
     workerBypassMarkers,
     workerLegacyDispatchMarkers,
     workerPreCoreDomainDispatchMarkers,
@@ -422,7 +426,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     !report.typedInboundBindsExistingWorkerClaim || !report.typedInboundRequiresWorkerClaim ||
     !report.typedInboundRecoveryReadsDurableResult || !report.typedInboundRecoveryReconcilesAdapter ||
     !report.typedInboundRecoveryClaimIsValidated ||
-    !report.legacyExecutionEngineRetired || !report.legacyStateReaderUsesWorkerDb ||
+    !report.legacyExecutionEngineRetired || !report.applicationPackDecisionIsCoreOwned || !report.legacyStateReaderUsesWorkerDb ||
     !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
