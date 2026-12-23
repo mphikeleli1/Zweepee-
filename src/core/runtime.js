@@ -179,7 +179,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
   const universalMerchantPayments = createUniversalMerchantPaymentCoordinator({
     orderStore: universalMerchantOrders, paymentAdapter: merchantPaymentAdapter, assertWriteOwnership
   });
-  const refundReviewAuthority = authorizeMerchantRefundReview || (async ({ actorId, refundId, reviewerId, role } = {}) => {
+  const refundReviewAuthority = authorizeMerchantRefundReview || (async ({ actorId, refundId, reviewerId, role, now = Date.now() } = {}) => {
     if (typeof actorId !== 'string' || !actorId.trim() ||
         typeof refundId !== 'string' || !refundId.trim() ||
         typeof reviewerId !== 'string' || !reviewerId.trim() ||
@@ -191,7 +191,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         ON v.merchant_id=o.merchant_id AND v.actor_id=? AND v.role=?
       WHERE r.refund_id=? AND r.actor_id=? AND v.status='ACTIVE'
         AND (v.expires_at IS NULL OR v.expires_at>?)
-      LIMIT 1`).bind(reviewerId,role,refundId,actorId,Date.now()).first();
+      LIMIT 1`).bind(reviewerId,role,refundId,actorId,now).first();
     return !!grant?.allowed;
   });
   const universalMerchantRefunds = createUniversalMerchantRefundCoordinator({
