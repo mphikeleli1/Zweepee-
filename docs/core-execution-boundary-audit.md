@@ -183,3 +183,10 @@ Remaining cutover gates:
 
 
 - The clean-activation caller treats the Durable Object response as potentially ambiguous: it blocks legacy routing before attempting activation and always re-reads the authoritative owner afterward. If the owner cannot be confirmed, the request fails closed instead of allowing a legacy write after a possible Core commit.
+
+
+### Core application-pack WhatsApp delivery
+- The Core application-pack journey now receives a Worker-owned delivery adapter. It sends the already-generated vacancy-specific PDF artifacts through Green-API using short-lived opaque download URLs; it does not rebuild the pack or create a second candidate/application state machine.
+- Delivery is idempotent by the Core application-pack idempotency key. Each artifact is marked `SENDING` before the provider call, then `SENT` only with a provider message ID. An ambiguous send is quarantined as `UNCERTAIN` and is not blindly resent. Completed deliveries replay their stored receipt without sending duplicate files.
+- The download endpoint accepts only short-lived random tokens, private application-pack object keys and PDF filenames; bytes are read from the existing private resume store and returned with no-store headers.
+- This closes the missing Core application-pack file-delivery callback at source level. The Worker still needs runtime verification of Green-API file delivery, callback receipt persistence and recovery from uncertain provider outcomes. No tests have been run.
