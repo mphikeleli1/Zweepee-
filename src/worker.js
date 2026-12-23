@@ -4716,22 +4716,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           reason:settlement?.reason || 'CORE_FOOD_PAYMENT_PROCESSING_UNAVAILABLE'
         }),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
       }
-      if (settlement.outcome === 'UNMATCHED_PAYMENT') {
-        const recorded = await coreFoodRuntime.recordLegacyFoodPaymentReconciliation({
-          eventId:String(eventId),paymentReference:String(txId),amountCents,
-          status:'NEEDS_RECONCILIATION',now:Date.now()
-        });
-        if (!recorded?.ok) return new Response(JSON.stringify({
-          status:'reconciliation_unavailable',reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE'
-        }),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
-        await idempotency.complete(`paystack_${eventId}`,{
-          processed:true,paymentRecorded:false,reconciliationRequired:true
-        });
-        return new Response(JSON.stringify({
-          status:'accepted',eventProcessed:eventType,paymentRecorded:false,reconciliationRequired:true,
-          message:'Verified Paystack payment received but no matching internal order was found. It has been recorded for reconciliation.'
-        }),{status:202,headers:{'Content-Type':'application/json'}});
-      }
       if (settlement.outcome === 'RECONCILIATION_REQUIRED') {
         await idempotency.complete(`paystack_${eventId}`,{
           processed:false,reconciliationRequired:true,reason:settlement.reason
