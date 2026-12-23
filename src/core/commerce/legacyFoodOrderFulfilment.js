@@ -8,7 +8,9 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
 export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurantOrders, paymentData, eventId } = {}) {
-    if (!restaurantOrders || typeof restaurantOrders.getOrderByPaymentReference !== 'function' ||
+    if (!runtime || typeof runtime.recordLegacyFoodPaymentReconciliation !== 'function' ||
+        typeof runtime.settleLegacyFoodPayment !== 'function' ||
+        !restaurantOrders || typeof restaurantOrders.getOrderByPaymentReference !== 'function' ||
         !paymentData || typeof paymentData.reference !== 'string' ||
         typeof eventId !== 'string' || !eventId.trim()) {
       return { ok:false, reason:'CORE_FOOD_WEBHOOK_INPUT_INVALID', fulfillmentStarted:false };
