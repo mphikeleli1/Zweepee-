@@ -293,3 +293,14 @@ test('APPROVED execution is resubmitted only after definitive absence using the 
   assert.equal(lookups, 1);
   assert.deepEqual(keys, [item.id]);
 });
+
+
+test('connector registry exposes one authoritative provider/domain capability check', () => {
+  const { service } = setup();
+  const registry = service.registry;
+  assert.equal(registry.has('test-provider', 'applications'), true);
+  assert.equal(registry.has('test-provider', 'email'), true);
+  assert.equal(registry.has('test-provider', 'payments'), false);
+  assert.equal(registry.has('missing-provider', 'applications'), false);
+  assert.equal(registry.has('', 'applications'), false);
+});
