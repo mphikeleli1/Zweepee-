@@ -118,7 +118,7 @@ test('candidate CV approval rechecks sender fence after lookups before consuming
   let checks=0;
   const adapter=createCandidateCvReviewButtonAdapter({
     db:{prepare(){return {bind(){return this;},async first(){return {updated_at:1,phone_number:'27820000000'};}};}},
-    approvalStore:h.adapter ? undefined : {
+    approvalStore:{
       get:async(owner,id)=>structuredClone(h.approvals.get(id)),
       compareAndSwap:async(owner,id,version,next)=>{h.approvals.set(id,structuredClone(next));return true;}
     },
