@@ -1000,7 +1000,8 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           }
           if (!delivery?.success || typeof delivery.receiptId !== 'string' || !delivery.receiptId.trim()) {
             return fail('APPLICATION_PACK_DELIVERY_PENDING', {
-              retrySafe: true, reason: delivery?.status || 'DELIVERY_RECEIPT_REQUIRED'
+              retrySafe: delivery?.retrySafe === true,
+              reason: delivery?.status || 'DELIVERY_RECEIPT_REQUIRED'
             });
           }
           data.deliveryReceiptId = delivery.receiptId;
