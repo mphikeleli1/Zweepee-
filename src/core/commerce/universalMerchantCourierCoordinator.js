@@ -64,10 +64,6 @@ export function createUniversalMerchantCourierCoordinator({
         trackingUrl: order.courier_tracking_url
       };
     }
-    if (Number(order.courier_quote_expires_at) <= now) {
-      return fail('MERCHANT_COURIER_QUOTE_EXPIRED', { sideEffects: false });
-    }
-
     const idempotencyKey = order.idempotency_key + ':courier';
     let booking;
     try {
@@ -80,6 +76,9 @@ export function createUniversalMerchantCourierCoordinator({
     if (!booking || booking.found !== true) {
       if (booking?.definitive !== true) {
         return fail('COURIER_BOOKING_LOOKUP_NOT_DEFINITIVE', { retrySafe: true, sideEffects: 'UNKNOWN' });
+      }
+      if (Number(order.courier_quote_expires_at) <= now) {
+        return fail('MERCHANT_COURIER_QUOTE_EXPIRED', { sideEffects: false });
       }
       try { await assertWriteOwnership?.(); }
       catch (_) { return fail('WHATSAPP_SENDER_OWNERSHIP_LOST', { retrySafe: true, sideEffects: false }); }
