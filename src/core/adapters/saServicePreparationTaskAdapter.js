@@ -15,7 +15,11 @@ const DESTINATIONS = Object.freeze({
   HOME_AFFAIRS: 'HOME_AFFAIRS',
   CIPC: 'CIPC',
   MUNICIPAL: 'MUNICIPAL',
-  CCMA: 'CCMA'
+  CCMA: 'CCMA',
+  LICENSING: 'LICENSING',
+  BUSINESS_REGULATORY: 'BUSINESS_REGULATORY',
+  AGRICULTURE: 'AGRICULTURE',
+  TENDERS: 'TENDERS'
 });
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const entityValue = (task, types) => {
@@ -35,7 +39,12 @@ const DESTINATION_ALIASES = Object.freeze({
   CITY_OF_JOHANNESBURG: 'MUNICIPAL', JOHANNESBURG: 'MUNICIPAL', JOBURG: 'MUNICIPAL',
   CITY_OF_TSHWANE: 'MUNICIPAL', TSHWANE: 'MUNICIPAL', PRETORIA: 'MUNICIPAL',
   EKURHULENI: 'MUNICIPAL', CITY_POWER: 'MUNICIPAL', CITY_OF_CAPE_TOWN: 'MUNICIPAL',
-  CCMA: 'CCMA', LABOUR_DISPUTE: 'CCMA', LABOUR: 'CCMA'
+  CCMA: 'CCMA', LABOUR_DISPUTE: 'CCMA', LABOUR: 'CCMA',
+  LICENSING: 'LICENSING', LICENCE: 'LICENSING', PERMIT: 'LICENSING', PERMITS: 'LICENSING',
+  BUSINESS_REGULATORY: 'BUSINESS_REGULATORY', BUSINESS_APPROVAL: 'BUSINESS_REGULATORY',
+  BUSINESS_LICENCE: 'BUSINESS_REGULATORY', REGULATORY_APPROVAL: 'BUSINESS_REGULATORY',
+  AGRICULTURE: 'AGRICULTURE', FARMING: 'AGRICULTURE', AGRICULTURAL_SUPPORT: 'AGRICULTURE',
+  TENDERS: 'TENDERS', PUBLIC_TENDERS: 'TENDERS', PROCUREMENT: 'TENDERS'
 });
 const destinationFromTask = (task) => {
   const explicit = entityValue(task, ['destination', 'destination_id', 'service']);
@@ -70,7 +79,7 @@ const nextUnansweredStep = (guide, answers, fromIndex = 0) => {
 };
 const destinationQuestion = {
   questionId: 'sa-service-destination',
-  text: 'Which South African service do you need: Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA? Reply with the service name.',
+  text: 'Which South African department, regulator or public service do you need? You can name the department, licence, permit, grant, municipal service or explain what you are trying to do.',
   answerContract: { type: 'free_text', maxLength: 40 }
 };
 const questionFor = (destination, index) => {
