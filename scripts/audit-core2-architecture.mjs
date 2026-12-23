@@ -52,6 +52,7 @@ export async function collectCore2ArchitectureAudit() {
     }
   }
   const worker = get('src/worker.js');
+  const employmentDispatchTask = worker.match(/const employment_dispatchTask = await runScheduledTask\\([\\s\\S]*?\\n    tasks\\.push\\(employment_dispatchTask\\);/)?.[0] || '';
 const personalAgent = get('src/agents/personalAgent.js');
   const continuityPolicy = get('src/core/compatibility/legacyStateContinuityPolicy.js');
   const session = get('src/whatsapp/sessionEngine.js');
@@ -64,6 +65,7 @@ const personalAgent = get('src/agents/personalAgent.js');
 const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const candidateCvReviewAdapter = get('src/core/transport/candidateCvReviewButtonAdapter.js');
   const employmentJourney = get('src/employment/journeyEngine.js');
+  const employmentSubmissionCoordinator = get('src/core/adapters/employmentApplicationSubmissionCoordinator.js');
   const applicationPackJourney = get('src/core/adapters/applicationPackJourney.js');
   const leverApplicationAdapter = get('src/employment/leverApplicationAdapter.js');
   const legacyEmploymentOnboarding = get('src/core/compatibility/legacyEmploymentOnboarding.js');
@@ -366,6 +368,34 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreRuntime.includes('db:employmentDomainDb')
   };
 
+  const employmentSubmissionChecks = {
+    scheduledDispatcherUsesCoreRuntime:
+      employmentDispatchTask.includes('createCoreV2Runtime({') &&
+      employmentDispatchTask.includes('dispatchEmploymentApplications(') &&
+      !employmentDispatchTask.includes('new EmploymentJourneyEngine(') &&
+      !employmentDispatchTask.includes('dispatchQueuedWork('),
+    scheduledDispatcherHasDurableOwnershipFence:
+      employmentDispatchTask.includes('new IdempotencyManager(env.DB, env.SESSIONS_KV)') &&
+      employmentDispatchTask.includes('assertLeaseOwnership') &&
+      employmentDispatchTask.includes('lease.assertOwned(leaseKey)') &&
+      employmentDispatchTask.includes('lease.complete(leaseKey'),
+    coreRuntimeOwnsSubmissionComposition:
+      coreRuntime.includes('createEmploymentApplicationSubmissionCoordinator') &&
+      coreRuntime.includes('dispatchEmploymentApplications(input = {})') &&
+      coreRuntime.includes('db:fencedLegacyStateDb'),
+    coreCoordinatorOwnsStateAndRecovery:
+      employmentSubmissionCoordinator.includes('async function reconcileStaleSubmissions') &&
+      employmentSubmissionCoordinator.includes('async function dispatch(') &&
+      employmentSubmissionCoordinator.includes("toStatus:'SUBMISSION_UNCERTAIN'") &&
+      employmentSubmissionCoordinator.includes('approved_snapshot_hash') &&
+      employmentSubmissionCoordinator.includes('await fence()') &&
+      employmentSubmissionCoordinator.includes('provider.submitApplication('),
+    leverAdapterIsProviderOnly:
+      leverApplicationAdapter.includes('async submitApplication(') &&
+      !leverApplicationAdapter.includes('employment_applications') &&
+      !leverApplicationAdapter.includes('SUBMISSION_UNCERTAIN')
+  };
+
   const report = {
     scope: 'tracked JavaScript source under src/',
     sourceFileCount: files.length,
@@ -396,6 +426,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     intentGateChecks,
     intentGateStatus,
     employmentHandoverChecks,
+    employmentSubmissionChecks,
     applicationPackDecisionIsCoreOwned: !applicationPackJourney.includes('EmploymentJourneyEngine') &&
       !applicationPackJourney.includes('applicationEngine') &&
       applicationPackJourney.includes('persistCoreApplicationDecision') &&
@@ -426,7 +457,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     !report.typedInboundBindsExistingWorkerClaim || !report.typedInboundRequiresWorkerClaim ||
     !report.typedInboundRecoveryReadsDurableResult || !report.typedInboundRecoveryReconcilesAdapter ||
     !report.typedInboundRecoveryClaimIsValidated ||
-    !report.legacyExecutionEngineRetired || !report.applicationPackDecisionIsCoreOwned || !report.legacyStateReaderUsesWorkerDb ||
+    !report.legacyExecutionEngineRetired || !report.applicationPackDecisionIsCoreOwned ||
+    !Object.values(employmentSubmissionChecks).every(Boolean) || !report.legacyStateReaderUsesWorkerDb ||
     !report.legacyFoodStoreUsesFencedWorkerDb || !report.legacyFoodStoreUnavailableWithoutFence;
   report.status = hasLegacy ? 'MIGRATION_REQUIRED' : 'SOURCE_BOUNDARIES_CLEAR';
   return report;
