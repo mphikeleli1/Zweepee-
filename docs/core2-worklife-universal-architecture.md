@@ -78,6 +78,10 @@ The person should not need to understand Core, adapters, portals, approvals, int
 
 Internal failures, provider names, technical state and jargon stay out of customer messages. The assistant must remain honest: a step awaiting the applicant, authority, or an unavailable integration is stated plainly and never disguised as completion.
 
+## Sensitive-data storage gate
+
+WorkLife requests can contain grievance narratives, disciplinary allegations, salary details, identity information and pension/beneficiary information. The current Core D1 task and journey stores serialise task records and journey data as JSON; this WorkLife foundation therefore remains preparation-only and must not be treated as production-ready for sensitive case records. Before enabling sensitive WorkLife journeys or external execution, extend the shared Core persistence boundary with application-level encryption for sensitive task/journey payloads, or persist those payloads through the existing encrypted vault with actor/purpose controls and keep only opaque references in task/journey state. Do not create a parallel WorkLife vault. Tests must prove ciphertext-at-rest, actor isolation, key rotation/recovery behaviour, redaction from logs and safe expiry/deletion.
+
 ## User control and safety
 
 - The individual controls their WorkLife profile and authorises each purpose-specific access.
