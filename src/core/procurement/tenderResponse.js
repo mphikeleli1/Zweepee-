@@ -1,3 +1,5 @@
+import { assessTenderDeadline } from './tenderDeadline.js';
+
 const text = (value, max = 300) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
@@ -7,7 +9,9 @@ function tenderLines(tenders) {
       (index + 1) + '. *' + text(tender.title, 180) + '*',
       tender.tenderReference ? 'Reference: ' + text(tender.tenderReference, 100) : null,
       tender.procuringEntity ? 'Issued by: ' + text(tender.procuringEntity, 140) : null,
-      tender.closingAt ? 'Closing: ' + text(tender.closingAt, 80) : 'Closing date: not stated in this source record',
+      tender.closingAt ? 'Closing: ' + text(tender.closingAt, 80) +
+        ' (' + assessTenderDeadline(tender.closingAt).state.replaceAll('_', ' ').toLowerCase() + ')' :
+        'Closing date: not stated in this source record',
       tender.status ? 'Published status: ' + text(tender.status, 60) : null,
       tender.officialUrl ? 'Official notice: ' + text(tender.officialUrl, 500) : null,
       tender.businessMatch
@@ -85,7 +89,9 @@ export function renderTenderCoreResponse(result) {
     tender.tenderReference ? 'Reference: ' + text(tender.tenderReference, 100) : null,
     tender.procuringEntity ? 'Issued by: ' + text(tender.procuringEntity, 160) : null,
     tender.status ? 'Status shown in this source snapshot: ' + text(tender.status, 80) : 'The source did not state a status.',
-    tender.closingAt ? 'Closing date shown: ' + text(tender.closingAt, 80) : 'The source did not state a closing date.',
+    tender.closingAt ? 'Closing date shown: ' + text(tender.closingAt, 80) +
+      ' (' + assessTenderDeadline(tender.closingAt).state.replaceAll('_', ' ').toLowerCase() + ')' :
+      'The source did not state a closing date.',
     tender.officialUrl ? 'Official notice: ' + text(tender.officialUrl, 500) : 'Official portal: https://www.etenders.gov.za/',
     tender.eligibilityCriteria ? 'Eligibility text published in the source (check the full notice): ' + text(tender.eligibilityCriteria, 700) : null,
     tender.submissionMethodDetails ? 'Submission instructions published in the source: ' + text(tender.submissionMethodDetails, 500) : null,
