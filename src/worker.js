@@ -2559,6 +2559,19 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         const deliverCoreApplicationPack = async ({
           actorId, idempotencyKey, applicationRef, vacancy, generatedArtifacts, resumesStore
         } = {}) => {
+          const assertDeliveryOwnership = async () => {
+            if (!senderLock || senderLock.lost) throw new Error('SENDER_LOCK_LOST');
+            const verified = await senderLock.stub.fetch('https://user-passport-do/inbound-lock/verify',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({token:senderLock.token})
+            });
+            if (!verified.ok) throw new Error('SENDER_LOCK_OWNERSHIP_INVALID');
+            const proof = await verified.json();
+            if (proof?.fence !== senderLock.fence) {
+              senderLock.lost = true;
+              throw new Error('SENDER_LOCK_FENCE_MISMATCH');
+            }
+          };
           if (providerType !== 'GREEN_API' || !senderLock || !env?.USERS_KV?.get ||
               typeof env.USERS_KV.put !== 'function' || typeof resumesStore?.get !== 'function' ||
               typeof actorId !== 'string' || !actorId.trim() ||
@@ -2612,11 +2625,13 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               actorId, objectKey, fileName, contentType:'application/pdf',
               expiresAt:Date.now()+10*60*1000
             };
+            await assertDeliveryOwnership();
             await env.USERS_KV.put('core-application-pack-download:'+token,
               JSON.stringify(downloadRecord),{expirationTtl:10*60});
             state.artifacts[objectKey] = { status:'SENDING', token, fileName };
             await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
             try {
+              await assertDeliveryOwnership();
               const downloadUrl = new URL('/employment/application-pack-download/'+token,request.url).toString();
               const caption = fileName.toLowerCase().includes('cover')
                 ? 'Your vacancy-specific cover letter. Review every detail; nothing has been sent to the employer.'
