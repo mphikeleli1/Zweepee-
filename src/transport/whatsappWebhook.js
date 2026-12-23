@@ -42,10 +42,10 @@ export async function handleWhatsAppWebhook(request,env,ports) {
       if(!actor?.actorId)continue;
       if(!actor.authenticated && n.kind!=="PROTOCOL") {
         if(!ports.requestPinFlow) throw new CoreError("PIN_FLOW_UNAVAILABLE");
-        await ports.requestPinFlow({actorId:actor.actorId,identityId:actor.identityId});
+        await ports.requestPinFlow({actorId:actor.actorId,identityId:actor.identityId,recipient:message.from});
         continue;
       }
-      const claim=await ports.inboundStore.claimInbound({actorId:actor.actorId,source:"whatsapp",sourceEventId:message.id,eventType:n.kind});
+      const claim=await ports.inboundStore.claimInbound({actorId:actor.actorId,source:"whatsapp",sourceEventId:message.id,taskId:null});
       if(!claim?.claimed)continue;
       let event;
       if(n.kind==="FREEFORM_TEXT")event={kind:"FREEFORM_TEXT",text:n.text,actorId:actor.actorId,sourceEventId:message.id};
@@ -53,7 +53,15 @@ export async function handleWhatsAppWebhook(request,env,ports) {
       else if(["IMAGE","DOCUMENT","LOCATION"].includes(n.kind))event={...n,actorId:actor.actorId};
       else if(n.kind==="PROTOCOL")event={kind:"PROTOCOL",actorId:actor.actorId,sourceEventId:message.id,identityId:actor.identityId,payload:n};
       else continue;
-      await routeInbound(event,ports.corePorts);
+      try {
+        await routeInbound(event,ports.corePorts);
+        await ports.inboundStore.completeInbound({actorId:actor.actorId,source:"whatsapp",
+          sourceEventId:message.id,leaseToken:claim.leaseToken});
+      } catch(error) {
+        await ports.inboundStore.failInbound({actorId:actor.actorId,source:"whatsapp",
+          sourceEventId:message.id,leaseToken:claim.leaseToken,errorCode:error?.code??"INBOUND_PROCESSING_FAILED"});
+        throw error;
+      }
     }
   }
   return new Response("OK",{status:200});

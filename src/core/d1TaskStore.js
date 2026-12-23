@@ -44,13 +44,37 @@ export class D1TaskStore {
     };
   }
 
-  async claimInbound({ actorId, source, sourceEventId, taskId = null }) {
+  async claimInbound({ actorId, source, sourceEventId, taskId = null, leaseMs=60000 }) {
     if (![actorId,source,sourceEventId].every(Boolean)) throw new CoreError("INBOUND_IDENTITY_REQUIRED");
     await this.ensureActor(actorId);
-    const result = await this.db.prepare(`INSERT OR IGNORE INTO mrai_inbound_events
-      (actor_id,source,source_event_id,received_at,task_id,outcome) VALUES(?,?,?,?,?,'CLAIMED')`)
-      .bind(actorId,source,sourceEventId,this.clock(),taskId).run();
-    return { claimed: result.meta?.changes === 1 };
+    const now=this.clock(),leaseToken=this.id();
+    const inserted=await this.db.prepare(`INSERT OR IGNORE INTO mrai_inbound_events
+      (actor_id,source,source_event_id,received_at,task_id,outcome,attempt_count,lease_token,lease_expires_at)
+      VALUES(?,?,?,?,?,'CLAIMED',1,?,?)`)
+      .bind(actorId,source,sourceEventId,now,taskId,leaseToken,now+leaseMs).run();
+    if(inserted.meta?.changes===1)return {claimed:true,leaseToken};
+    const reclaimed=await this.db.prepare(`UPDATE mrai_inbound_events SET outcome='CLAIMED',
+      lease_token=?,lease_expires_at=?,attempt_count=attempt_count+1,last_error_code=NULL
+      WHERE actor_id=? AND source=? AND source_event_id=? AND
+      (outcome='RETRYABLE' OR (outcome='CLAIMED' AND (lease_expires_at IS NULL OR lease_expires_at<=?)))`)
+      .bind(leaseToken,now+leaseMs,actorId,source,sourceEventId,now).run();
+    return {claimed:reclaimed.meta?.changes===1,leaseToken:reclaimed.meta?.changes===1?leaseToken:null};
+  }
+
+  async completeInbound({actorId,source,sourceEventId,leaseToken}) {
+    const result=await this.db.prepare(`UPDATE mrai_inbound_events SET outcome='PROCESSED',
+      processed_at=?,lease_token=NULL,lease_expires_at=NULL
+      WHERE actor_id=? AND source=? AND source_event_id=? AND outcome='CLAIMED' AND lease_token=?`)
+      .bind(this.clock(),actorId,source,sourceEventId,leaseToken).run();
+    if(result.meta?.changes!==1)throw new CoreError("INBOUND_LEASE_LOST");
+  }
+
+  async failInbound({actorId,source,sourceEventId,leaseToken,errorCode="INBOUND_PROCESSING_FAILED"}) {
+    const result=await this.db.prepare(`UPDATE mrai_inbound_events SET outcome='RETRYABLE',
+      last_error_code=?,lease_token=NULL,lease_expires_at=NULL
+      WHERE actor_id=? AND source=? AND source_event_id=? AND outcome='CLAIMED' AND lease_token=?`)
+      .bind(errorCode,actorId,source,sourceEventId,leaseToken).run();
+    if(result.meta?.changes!==1)throw new CoreError("INBOUND_LEASE_LOST");
   }
 
   async applyInterpretation({ taskId, actorId, expectedVersion, proposal }) {
