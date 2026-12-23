@@ -101,20 +101,6 @@ Core now accepts the `GOVERNMENT_APPLICATIONS_LIST` intent through the AI interp
 
 
 
-### Core coverage extension: CIPC business registration
-
-The canonical `BUSINESS_REGISTRATION` intent now maps to `services.sa_administration`, and the Core SA preparation adapter recognises it as a supported intent. If the task identifies CIPC, the adapter selects the CIPC preparation guide and official route. This is preparation and applicant-controlled portal handoff only; it does not create a CIPC filing API or claim that a company registration/filing was submitted. The planner regression test is added but has not been run.
-
-
-### WhatsApp intake continuity
-
-The Core SA preparation adapter now reuses already-validated task entities when their type matches a guide intake field (including defined aliases such as `grant_type`, `academic_year`, `tax_type` and `company_type`). It skips those questions and asks only for the next missing item, one at a time. Destination resolution accepts common municipal names and aliases (including Joburg, Johannesburg, Tshwane, Pretoria, Ekurhuleni and Cape Town) and maps them to the municipal preparation guide. This avoids asking the user to repeat details already captured in the same validated task; it does not claim that unrelated profile or vault data has been accessed.
-
-
-### Saved government application selection and resume
-
-The Core adapter accepts a dedicated `GOVERNMENT_APPLICATION_RESUME` intent. A selection must be grounded in the user's message as either a displayed list number or an explicit service/destination. Core re-reads the authenticated actor's current task and journey records, applies the same updated-time ordering as the list, and resolves exactly one saved task. It resumes only that task's matching PARKED journey after verifying the task ID, journey ID, capability, adapter marker and recorded interrupting task ID. A different ACTIVE journey blocks the operation. Ambiguous, missing, stale or non-resumable selections fail closed. The original task remains the owner of the journey and receives the authoritative current question; the temporary selection task is marked PREPARED. No application is submitted by this operation.
-
 ## Saved government application discovery
 
 Core now accepts the `GOVERNMENT_APPLICATIONS_LIST` intent through the AI interpretation gate. The South African service adapter lists only the authenticated actor's own government-service tasks in `WAITING_FOR_USER_INPUT` or `PREPARED` states, joins them to their Core journey state, and returns a limited WhatsApp-safe summary (service and status only). Internal task IDs and other users' records are not exposed. The dedicated WhatsApp selection flow now resolves the displayed number or an explicitly named service against the authenticated actor's current records, resumes only the exact owner-bound PARKED journey, and restores its current question. The original task remains the journey owner. When the applicant answers the remaining preparation questions, the same deterministic adapter creates the `SA_PUBLIC_SERVICE_PREPARATION` record on that original task. The Worker bridge then applies the existing direct-connector-first routing and, when no direct filing connector is configured, offers only the allowlisted applicant-controlled official portal handoff. The portal handoff remains navigation and preparation: the applicant authenticates, completes, reviews and submits. No autonomous filing is claimed.
