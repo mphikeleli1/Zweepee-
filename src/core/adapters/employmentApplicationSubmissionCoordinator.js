@@ -163,7 +163,6 @@ export function createEmploymentApplicationSubmissionCoordinator({
       JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
       LEFT JOIN employment_employers e ON e.employer_id=v.employer_id
       WHERE a.status='QUEUED' AND a.approval_status='APPROVED'
-        AND c.application_mandate=1 AND c.consent_revoked_at IS NULL
         AND v.status='ACTIVE' AND v.source_verified=1
         AND (v.expires_at IS NULL OR v.expires_at>?)
         AND ((v.source_name NOT LIKE 'Lever public job board — %'
