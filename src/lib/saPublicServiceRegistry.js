@@ -25,6 +25,31 @@ const ALIASES = Object.freeze({
   LEGAL: 'LEGAL', LEGAL_AID: 'LEGAL', LEGAL_SUPPORT: 'LEGAL'
 });
 
+const EXECUTION_POLICIES = Object.freeze({
+  HOME_AFFAIRS: Object.freeze({
+    portal: Object.freeze({ host: 'myhomeaffairsonline.dha.gov.za', url: 'https://myhomeaffairsonline.dha.gov.za/' }),
+    submissionAction: 'SUBMIT_APPLICATION'
+  }),
+  SASSA: Object.freeze({
+    portal: Object.freeze({ host: 'services.sassa.gov.za', url: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home' }),
+    submissionAction: 'SUBMIT_APPLICATION'
+  }),
+  SARS: Object.freeze({
+    portal: Object.freeze({ host: 'www.sars.gov.za', url: 'https://www.sars.gov.za/' }),
+    submissionAction: 'SUBMIT_TAX_FILING'
+  }),
+  CIPC: Object.freeze({
+    portal: Object.freeze({ host: 'www.cipc.co.za', url: 'https://www.cipc.co.za/' }),
+    submissionAction: 'SUBMIT_CIPC_FILING'
+  }),
+  CCMA: Object.freeze({
+    portal: Object.freeze({ host: 'www.ccma.org.za', url: 'https://www.ccma.org.za/' }),
+    submissionAction: 'SUBMIT_CCMA_REFERRAL'
+  }),
+  NSFAS: Object.freeze({ submissionAction: 'SUBMIT_APPLICATION' }),
+  MUNICIPAL: Object.freeze({ submissionAction: 'SUBMIT_MUNICIPAL_REQUEST' })
+});
+
 const normalize = (value) => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 
 export function resolveSaPublicServiceDestination(value) {
@@ -32,7 +57,7 @@ export function resolveSaPublicServiceDestination(value) {
   return canonical && getHeavyweightGuide(canonical) ? canonical : null;
 }
 
-export function getSaPublicServiceGuide(destination) {
+export function getSaPublicServiceExecutionPolicy(destination) {\n  const canonical = resolveSaPublicServiceDestination(destination);\n  return canonical ? (EXECUTION_POLICIES[canonical] || null) : null;\n}\n\nexport function getSaPublicServiceGuide(destination) {
   const canonical = resolveSaPublicServiceDestination(destination);
   return canonical ? getHeavyweightGuide(canonical) : null;
 }
