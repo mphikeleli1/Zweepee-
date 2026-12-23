@@ -40,23 +40,23 @@ export class D1ExecutionStore {
       .bind(planId,actorId).first();
     if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
     const now=this.clock(), attemptId=this.id();
-    const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?
+    const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
       AND state_version=? AND status='PENDING' AND expires_at>?
       AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION')
       AND EXISTS(SELECT 1 FROM mrai_consent_evidence WHERE actor_id=? AND task_id=? AND action=?
         AND target=? AND payload_hash=? AND revoked_at IS NULL AND expires_at>? AND granted_at<=?)`)
-      .bind(now,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
+      .bind(now,attemptId,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
         plan.task_id,actorId,plan.state_version,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,now,now);
     const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,active_plan_id=?,updated_at=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
       .bind(planId,now,plan.task_id,actorId,plan.state_version);
     const attempt=this.db.prepare(`INSERT INTO mrai_execution_attempts
       (attempt_id,actor_id,task_id,plan_id,idempotency_key,provider_key,status,started_at,updated_at)
       SELECT ?,?,?,?,?,?,'STARTED',?,? WHERE EXISTS(
-        SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND status='CONSUMED' AND consumed_at=?)
+        SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND status='CONSUMED' AND consumed_at=? AND consumed_attempt_id=?)
       AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND state_version=? AND active_plan_id=?)`)
       .bind(attemptId,actorId,plan.task_id,planId,idempotencyKey,plan.provider_key,now,now,approvalId,now,
-        plan.task_id,actorId,plan.state_version+1,planId);
+        attemptId,plan.task_id,actorId,plan.state_version+1,planId);
     const results=await this.db.batch([consume,moveTask,attempt]);
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("EXECUTION_POLICY_OR_STATE_REJECTED");
     return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
