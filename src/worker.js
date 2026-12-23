@@ -1594,7 +1594,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           let marketplaceConfirmation = null;
           if (coreResult.outcome === 'MARKETPLACE_LISTING_PUBLISHED' && coreResult.replayed !== true) {
             try {
-              await assertInboundSenderOwnership(senderLock);
+              await sessionEngine.assertWriteOwnership();
               const sent = await transportAdapter.sendMessage(sender, {
                 text: 'Your Marketplace listing is now published. Buyers can find it in Marketplace. Your WhatsApp number and personal contact details remain private. No payment or sale has taken place.'
               });
