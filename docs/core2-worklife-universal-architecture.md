@@ -38,7 +38,7 @@ The new src/core/workLife/workLifeCatalog.js file is data-only domain configurat
 8. Persist only the minimum safe continuation metadata. The user returns to WhatsApp and resumes the exact saved task. Revalidate task ownership, expiry, approval scope, payload version and provider state before continuing.
 9. Record an authoritative receipt or status before reporting verified completion. A user-reported reference is not proof. An ambiguous outcome is quarantined for reconciliation and never blindly resubmitted.
 
-A user-operated browser handoff and an mrAI-managed Browser Run session are distinct supported transport patterns. Select only a pattern permitted by the official portal and its access controls. Do not automate around CAPTCHA, MFA, consent, rate limits or portal restrictions. If an official portal requires the user to complete an action directly, give the user the official link and resume after they return.
+The shared Government Services handoff now defaults to the official URL on the user's own device. Managed Browser Run is disabled unless the operator explicitly enables GOV_PORTAL_MANAGED_BROWSER_ENABLED and all secure session dependencies are present. WorkLife must use the same shared policy. A user-operated browser handoff and an mrAI-managed Browser Run session are distinct transport patterns; the latter is not the default and must never be used to bypass CAPTCHA, MFA, consent, rate limits or portal restrictions. If an official portal requires the user to complete an action directly, give the user the official link and resume after they return.
 
 ## Universal domain model
 
