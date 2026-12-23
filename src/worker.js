@@ -1613,6 +1613,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             mediaResolver.clear();
             return await rejectTenderButton('TENDER_DOCUMENT_MEDIA_REFERENCE_INVALID', true);
           }
+          await markWhatsAppInboundEventPhase(
+            env.DB, providerType, inboundMessageId, inboundEventClaim.token, 'SIDE_EFFECT'
+          );
+          inboundPhase = 'SIDE_EFFECT';
           let attached;
           try {
             attached = await bridge.runtime.approveAndAttachTenderDocument({
