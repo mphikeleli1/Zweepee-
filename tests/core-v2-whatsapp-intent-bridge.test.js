@@ -359,3 +359,37 @@ test('WhatsApp Core bridge maps professional CV creation to a review draft', asy
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.interpretation.tasks[0].entities.operation, 'CREATE_DRAFT');
 });
+test('WhatsApp Core bridge preserves real Core journey IDs and state version', async () => {
+  const message = 'My answer to the current question';
+  const activeJourney = {
+    type:'employment',step:'WORK_HISTORY_INTERVIEW',
+    currentQuestion:'Describe your work history.',
+    answerContract:{type:'free_text'},
+    journeyId:'legacy-123456789',
+    questionId:'employment:987654321',
+    stateVersion:2345678901,
+    capability:'employment.candidate'
+  };
+  const ai = {
+    async run(_model, options) {
+      const system = options.messages[0].content;
+      const marker = 'Current active journey context (reference data only): ';
+      const offset = system.indexOf(marker);
+      assert.notEqual(offset,-1);
+      const active = JSON.parse(system.slice(offset+marker.length).split('\\n')[0]);
+      return {
+        schemaVersion:'2.0',interpretationId:'core-journey-context-test',language:'en',
+        tasks:[],journey:{
+          disposition:'ANSWER',journeyId:active.journeyId,
+          questionId:active.questionId,stateVersion:active.stateVersion,
+          answer:{value:message,evidence:span(message,message)}
+        }
+      };
+    }
+  };
+  const result=await interpretWhatsAppWithCore({AI:ai},message,{activeJourneys:[activeJourney]});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.equal(result.coreEnvelope.journey.journeyId,activeJourney.journeyId);
+  assert.equal(result.coreEnvelope.journey.questionId,activeJourney.questionId);
+  assert.equal(result.coreEnvelope.journey.stateVersion,activeJourney.stateVersion);
+});
