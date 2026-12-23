@@ -209,3 +209,6 @@ Remaining cutover gates:
 
 
 - Clean employment activation now checks the durable `employment_applications` ledger for pending, awaiting-approval and submission-pending records belonging to the active candidate. A stale or cleared KV application-pack pointer is no longer treated as proof that no application remains open. Lookup errors fail closed and keep legacy ownership unchanged. The architecture audit now guards this check. This source change is not runtime-tested.
+
+
+- The legacy continuity policy now treats outstanding employer screening questions and CV review/upload state as `manual_review`, not disposable pending selections. A handover containing either checkpoint must remain with the legacy owner until its exact domain state has been reconciled; the migration planner may not silently discard an unfinished candidate obligation.
