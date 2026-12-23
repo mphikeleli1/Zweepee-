@@ -320,7 +320,31 @@ async function ensurePendingApplication({
   };
 }
 
-async function approveApplicationPackCv({ db, applicationId, candidateId, vacancyId, applicationRef, cvObjectKey, approvedAt }) {
+async function verifyStoredApplicationCvArtifact(resumesStore, artifact) {
+  if (!resumesStore || typeof resumesStore.get !== 'function' ||
+      !artifact?.objectKey || !/^[a-f0-9]{64}$/.test(artifact.sha256 || '') ||
+      !Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes <= 0) {
+    return fail('APPLICATION_CV_ARTIFACT_METADATA_INVALID');
+  }
+  let encoded;
+  try { encoded = await resumesStore.get(artifact.objectKey); } catch (_) {
+    return fail('APPLICATION_CV_ARTIFACT_LOOKUP_PENDING',{retrySafe:true});
+  }
+  if (typeof encoded !== 'string' || !encoded) return fail('APPLICATION_CV_ARTIFACT_NOT_FOUND');
+  let bytes;
+  try {
+    const binary = atob(encoded);
+    bytes = new Uint8Array(binary.length);
+    for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+  } catch (_) { return fail('APPLICATION_CV_ARTIFACT_ENCODING_INVALID'); }
+  if (bytes.length !== artifact.sizeBytes) return fail('APPLICATION_CV_ARTIFACT_SIZE_MISMATCH');
+  const digest = await sha256Hex(bytes);
+  return digest === artifact.sha256
+    ? {ok:true}
+    : fail('APPLICATION_CV_ARTIFACT_HASH_MISMATCH');
+}
+
+async function approveApplicationPackCv({ db, resumesStore, applicationId, candidateId, vacancyId, applicationRef, cvObjectKey, approvedAt }) {
   let row;
   try {
     row = await db.prepare(`
@@ -343,10 +367,11 @@ async function approveApplicationPackCv({ db, applicationId, candidateId, vacanc
   const cvArtifact = (snapshot.generatedArtifacts || []).find(item =>
     item?.objectKey === cvObjectKey && String(item.classification || '').toUpperCase() === 'CV'
   );
-  if (!cvArtifact || !/^[a-f0-9]{64}$/.test(cvArtifact.sha256 || '') ||
-      !snapshot.profileSnapshot || snapshot.profileSnapshot.candidateId !== candidateId) {
+  if (!cvArtifact || !snapshot.profileSnapshot || snapshot.profileSnapshot.candidateId !== candidateId) {
     return fail('APPLICATION_CV_APPROVAL_EXACT_ARTIFACT_MISSING');
   }
+  const verifiedFile = await verifyStoredApplicationCvArtifact(resumesStore,cvArtifact);
+  if (!verifiedFile.ok) return verifiedFile;
   const approvedDocument = {
     objectKey:cvArtifact.objectKey,fileName:cvArtifact.fileName || 'application-cv.pdf',
     contentType:cvArtifact.contentType || 'application/pdf',classification:'CV',
@@ -426,7 +451,7 @@ async function markApplicationPackReviewed({ db, applicationId, candidateId, vac
   return { ok: true, snapshot, snapshotSha };
 }
 
-async function reconcileApplicationDecision({ db, engine, actorId, data, answer, now }) {
+async function reconcileApplicationDecision({ db, resumesStore, engine, actorId, data, answer, now }) {
   const match = clean(answer, 100).match(/^(approve|decline)\s+(MR-[A-Z0-9-]+)$/i);
   if (!match || match[2].toUpperCase() !== data.applicationRef) {
     return fail('EXACT_APPLICATION_APPROVAL_REQUIRED', { applicationReference: data.applicationRef });
@@ -460,11 +485,13 @@ async function reconcileApplicationDecision({ db, engine, actorId, data, answer,
       if (!snapshot || snapshot.candidateId !== row.candidate_id || snapshot.vacancyId !== row.vacancy_id ||
           snapshot.packVersion !== row.application_pack_version || snapshot.reviewedAt !== row.application_pack_reviewed_at ||
           cvApproval?.approved !== true || cvApproval.applicationRef !== data.applicationRef ||
-          !cvArtifact || cvArtifact.sha256 !== cvApproval.sha256 || !/^[a-f0-9]{64}$/.test(cvApproval.sha256 || '') ||
+          !cvArtifact || cvArtifact.sha256 !== cvApproval.sha256 ||
           snapshot.profileSnapshot?.applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256 ||
           snapshot.profileSnapshot?.applicationCvDocuments?.[data.applicationRef]?.objectKey !== cvApproval.objectKey) {
         return fail('APPLICATION_APPROVAL_CV_BINDING_INVALID');
       }
+      const verifiedFile = await verifyStoredApplicationCvArtifact(resumesStore,cvArtifact);
+      if (!verifiedFile.ok) return verifiedFile;
       const candidateProfile = {
         ...snapshot.profileSnapshot,
         applicationCvDocuments: {
@@ -1146,7 +1173,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
           return fail('EXACT_APPLICATION_CV_APPROVAL_REQUIRED',{applicationReference:data.applicationRef});
         }
         const approved = await approveApplicationPackCv({
-          db,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
+          db,resumesStore,applicationId:data.applicationId,candidateId:data.profile?.candidateId,
           vacancyId:data.vacancyReference,applicationRef:data.applicationRef,
           cvObjectKey:data.applicationIdentity?.cvObjectKey,approvedAt:now
         });
@@ -1185,7 +1212,7 @@ export function createApplicationPackJourneyAdapter({ db, journeyStore, taskStor
         outcome = 'APPLICATION_PACK_REVIEW_CONFIRMED_AWAITING_EXPLICIT_APPROVAL';
       } else if (stage === 'AWAITING_APPLICATION_APPROVAL') {
         const decision = await reconcileApplicationDecision({
-          db,engine: applicationEngine, actorId, data, answer, now
+          db,resumesStore,engine: applicationEngine, actorId, data, answer, now
         });
         if (!decision.ok) return decision;
         data.stage = decision.decision === 'approve' ? 'APPROVED_QUEUED' : 'DECLINED';
