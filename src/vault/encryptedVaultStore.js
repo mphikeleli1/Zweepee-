@@ -110,10 +110,16 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
       if (sourceEventKey !== null && !/^[A-Za-z0-9_-]{32,128}$/.test(sourceEventKey)) {
         return { ok: false, code: 'VAULT_SOURCE_EVENT_KEY_INVALID' };
       }
+      if (sourceEventKey && (!input.custody ||
+          typeof input.custody.consentId !== 'string' || !input.custody.consentId.trim() ||
+          typeof input.custody.approvalId !== 'string' || !input.custody.approvalId.trim())) {
+        return { ok: false, code: 'VAULT_SOURCE_EVENT_CUSTODY_EVIDENCE_REQUIRED' };
+      }
       if (input.custody != null &&
           (!input.custody || typeof input.custody !== 'object' || Array.isArray(input.custody) ||
            typeof input.custody.purpose !== 'string' || !input.custody.purpose.trim() || input.custody.purpose.trim().length > 96 ||
            typeof input.custody.consentId !== 'string' || !input.custody.consentId.trim() || input.custody.consentId.trim().length > 180 ||
+           (input.custody.approvalId != null && (typeof input.custody.approvalId !== 'string' || !input.custody.approvalId.trim() || input.custody.approvalId.trim().length > 180)) ||
            (input.custody.workflowRef != null && (typeof input.custody.workflowRef !== 'string' || input.custody.workflowRef.length > 180)) ||
            (input.custody.provider != null && (typeof input.custody.provider !== 'string' || input.custody.provider.length > 32)))) {
         return { ok: false, code: 'VAULT_CUSTODY_METADATA_INVALID' };
@@ -135,6 +141,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
               metadata.size !== bytes.length ||
               metadata.custody?.purpose !== input.custody?.purpose ||
               metadata.custody?.consentId !== input.custody?.consentId ||
+              metadata.custody?.approvalId !== (input.custody?.approvalId || null) ||
               metadata.custody?.workflowRef !== (input.custody?.workflowRef || null) ||
               metadata.custody?.provider !== (input.custody?.provider || null)) {
             return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
@@ -157,6 +164,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
           ? { custody: {
               purpose: input.custody.purpose.trim(),
               consentId: input.custody.consentId.trim(),
+              approvalId: typeof input.custody.approvalId === 'string' ? input.custody.approvalId.trim().slice(0, 180) : null,
               workflowRef: typeof input.custody.workflowRef === 'string' ? input.custody.workflowRef.trim().slice(0, 180) : null,
               provider: typeof input.custody.provider === 'string' ? input.custody.provider.trim().slice(0, 32) : null
             } } : {})
@@ -190,6 +198,7 @@ export function createEncryptedVaultStore({ db, bucket, encryptionSecret, now = 
                 savedMetadata.size !== bytes.length ||
                 savedMetadata.custody?.purpose !== input.custody?.purpose ||
                 savedMetadata.custody?.consentId !== input.custody?.consentId ||
+                savedMetadata.custody?.approvalId !== (input.custody?.approvalId || null) ||
                 savedMetadata.custody?.workflowRef !== (input.custody?.workflowRef || null) ||
                 savedMetadata.custody?.provider !== (input.custody?.provider || null)) {
               return { ok: false, code: 'VAULT_SOURCE_EVENT_CONFLICT' };
