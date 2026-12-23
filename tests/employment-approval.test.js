@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
 const approvedSnapshotFor = (vacancyId, candidateId = 'candidate_test') => ({
-  packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', jobTitle: 'Frozen approved profile', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
+  packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', jobTitle: 'Frozen approved profile', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true, sha256: 'a'.repeat(64) } } },
   candidateId, applicationRef: 'MR-TEST',
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
-  vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: 1234567890
+  vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', cvSha256: 'a'.repeat(64), screeningAnswers: [], approvedAt: 1234567890
 });
 const snapshotJsonFor = (vacancyId, vacancyOverrides = {}) => {
   const snapshot = approvedSnapshotFor(vacancyId);
