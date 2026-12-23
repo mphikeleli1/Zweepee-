@@ -65,3 +65,50 @@ test('abandon stops local renewal but preserves the durable processing claim', a
   assert.equal(manager.claimTokens.has('food_recovery_order_1'),false);
   assert.equal(row.status,'PROCESSING');
 });
+
+function makeAtomicD1() {
+  const rows = new Map();
+  return {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async run() {
+          if (sql.includes('INSERT INTO idempotency_events')) {
+            const [key,status,updatedAt,dataJson,token] = args;
+            if (rows.has(key)) return {meta:{changes:0}};
+            rows.set(key,{status,updated_at:updatedAt,data_json:dataJson,lock_token:token});
+            return {meta:{changes:1}};
+          }
+          if (sql.includes("SET status='COMPLETED'")) {
+            const [updatedAt,dataJson,key,token] = args;
+            const row=rows.get(key);
+            if (!row||row.status!=='PROCESSING'||row.lock_token!==token) return {meta:{changes:0}};
+            Object.assign(row,{status:'COMPLETED',updated_at:updatedAt,data_json:dataJson,lock_token:null});
+            return {meta:{changes:1}};
+          }
+          return {meta:{changes:0}};
+        },
+        async first() {
+          const key=args[0];
+          const row=rows.get(key);
+          return row ? {...row} : null;
+        }
+      };
+    }
+  };
+}
+
+test('two concurrent recovery workers cannot own the same D1 claim', async () => {
+  const db=makeAtomicD1();
+  const first=new IdempotencyManager(db);
+  const second=new IdempotencyManager(db);
+  const a=await first.checkAndLock('food_operator_recovery_order_1_tx_1');
+  const b=await second.checkAndLock('food_operator_recovery_order_1_tx_1');
+  assert.equal(a.isDuplicate,false);
+  assert.equal(b.isDuplicate,true);
+  assert.equal(await first.assertOwned('food_operator_recovery_order_1_tx_1',a.record.ownerToken),true);
+  await first.complete('food_operator_recovery_order_1_tx_1',{settled:true});
+  const c=await second.checkAndLock('food_operator_recovery_order_1_tx_1');
+  assert.equal(c.isDuplicate,true);
+});
