@@ -33,6 +33,49 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
       })
     });
   };
+  runtime.processLegacyFoodPaymentWebhook = async ({ restaurantOrders, paymentData, eventId } = {}) => {
+    if (!restaurantOrders || typeof restaurantOrders.getOrderByPaymentReference !== 'function' ||
+        !paymentData || typeof paymentData.reference !== 'string' ||
+        typeof eventId !== 'string' || !eventId.trim()) {
+      return { ok:false, reason:'CORE_FOOD_WEBHOOK_INPUT_INVALID', fulfillmentStarted:false };
+    }
+    const order = await restaurantOrders.getOrderByPaymentReference(paymentData.reference);
+    if (!order) return { ok:true, outcome:'UNMATCHED_PAYMENT', paymentRecorded:false, fulfillmentStarted:false };
+    const amountCents = Number(paymentData.amountCents);
+    const providerTransactionId = String(paymentData.transactionId || '');
+    const sameVerifiedPayment = Number(order.customer_total_cents) === amountCents &&
+      order.payment_status === 'PAID' && order.payment_split_state === 'VERIFIED' &&
+      ((providerTransactionId && String(order.paystack_transaction_id || '') === providerTransactionId) ||
+        String(order.payment_event_id || '') === String(eventId));
+    if (Number(order.customer_total_cents) !== amountCents ||
+        (!sameVerifiedPayment && (order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING'))) {
+      const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
+        eventId:String(eventId),paymentReference:String(paymentData.reference),amountCents,
+        status:'NEEDS_RECONCILIATION',
+        resolutionNote:'Verified charge did not match the pending order amount, transaction or state',
+        now:Date.now()
+      });
+      if (!recorded?.ok) return { ok:false, reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE', fulfillmentStarted:false };
+      return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
+        fulfillmentStarted:false, reason:'ORDER_AMOUNT_OR_STATE_MISMATCH' };
+    }
+    const settlement = await runtime.settleLegacyFoodPayment({
+      env, restaurantOrders, order, paymentData,
+      source:'PAYSTACK_WEBHOOK', eventId:String(eventId)
+    });
+    if (!settlement?.ok) {
+      const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
+        eventId:String(eventId),paymentReference:String(paymentData.reference),amountCents,
+        status:'NEEDS_RECONCILIATION',
+        resolutionNote:'Shared settlement coordinator rejected payment: ' + String(settlement?.reason || 'unknown').slice(0,300),
+        now:Date.now()
+      });
+      if (!recorded?.ok) return { ok:false, reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE', fulfillmentStarted:false };
+      return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
+        fulfillmentStarted:false, reason:settlement.reason };
+    }
+    return settlement;
+  };
   return runtime;
 }
 
