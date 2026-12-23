@@ -75,7 +75,7 @@ export function createUniversalMerchantRefundCoordinator({
     }
 
     let existing;
-    try { existing = await paymentAdapter.lookupRefund({ refundReference: refund.refund_reference }); }
+    try { existing = await paymentAdapter.lookupRefund({ refundReference: refund.refund_reference, transactionReference: refund.payment_reference }); }
     catch {
       await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_LOOKUP_UNCERTAIN', now);
       return fail('MERCHANT_REFUND_RECONCILIATION_REQUIRED', { retrySafe: false });
@@ -140,7 +140,7 @@ export function createUniversalMerchantRefundCoordinator({
     const found = await orderStore.getRefundByReference(provider, refundReference);
     if (!found.ok) return found;
     let providerRecord;
-    try { providerRecord = await paymentAdapter.lookupRefund({ refundReference }); }
+    try { providerRecord = await paymentAdapter.lookupRefund({ refundReference, transactionReference: found.refund.payment_reference }); }
     catch { return fail('MERCHANT_REFUND_RECONCILIATION_UNAVAILABLE', { retrySafe: true }); }
     if (providerRecord?.found !== true) return fail('MERCHANT_REFUND_NOT_FOUND_AT_PROVIDER', { retrySafe: false });
     const status = String(providerRecord.status || '').toUpperCase().replaceAll('-', '_');
