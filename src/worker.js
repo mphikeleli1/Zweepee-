@@ -5733,8 +5733,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         if (recipient?.ok && recipient.verified === true && recipient.active === true &&
             ['GREEN_API','META_WEBHOOK'].includes(recipient.provider) &&
             typeof recipient.address === 'string') {
-          const phone = recipient.address.replace(/@c\\.us$|@s\\.whatsapp\\.net$/,'');
-          if (/^\\d{7,15}$/.test(phone)) {
+          const phone = recipient.address.replace(/@c\.us$|@s\.whatsapp\.net$/,'');
+          if (/^\d{7,15}$/.test(phone)) {
             const status = String(reconciled.deliveryStatus || 'UPDATED').toUpperCase();
             const responseText = status === 'DELIVERED'
               ? 'Your order '+order.order_id+' has been delivered.'
