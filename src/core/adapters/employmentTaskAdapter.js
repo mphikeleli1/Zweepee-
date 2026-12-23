@@ -67,10 +67,19 @@ async function applyCandidateCvCorrection({ db, profile, actorId, taskId, sectio
       phone:'+'+phone,targetRole:String(candidate.target_role||''),location:String(candidate.location||''),
       profileUpdatedAt:Number(candidate.updated_at)}};
   }
-  if (['skills','certifications','languages'].includes(field)) {
-    nextProfile[field] = value.split(/[,;\\n]/).map(item=>item.trim()).filter(Boolean);
-    if (!nextProfile[field].length) return fail('CANDIDATE_CV_CORRECTION_EMPTY');
-  } else { nextProfile[field] = value; }
+  if (sectionKey === 'WORK_EXPERIENCE') {
+    const experience = Array.isArray(nextProfile.experience) ? [...nextProfile.experience] :
+      (nextProfile.experienceAndSkills ? [{title:'Candidate-provided work history',description:nextProfile.experienceAndSkills}] : []);
+    experience.push({title:'Candidate-provided work history update',description:value,source:'candidate'});
+    nextProfile.experience = experience;
+  } else if (sectionKey === 'EDUCATION') {
+    const education = Array.isArray(nextProfile.education) ? [...nextProfile.education] :
+      (nextProfile.highestEducation || nextProfile.qualification ? [{qualification:nextProfile.highestEducation || nextProfile.qualification}] : []);
+    education.push({qualification:value,source:'candidate'});
+    nextProfile.education = education;
+  } else {
+    nextProfile[contactField] = value;
+  }
   const fullName = text(nextProfile.fullName || nextProfile.name || candidate.full_name,160);
   const targetRole = text(nextProfile.targetRole || candidate.target_role,120);
   const location = text(nextProfile.location || candidate.location,160);
