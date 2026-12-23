@@ -260,7 +260,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       coreEmploymentAdapter.includes('db.batch([') &&
       coreEmploymentAdapter.includes('employment_candidate_identities') &&
       coreEmploymentAdapter.includes('mraiCvCorrectionEvents') &&
-      coreEmploymentAdapter.includes('phone:nextProfile.phone ||');
+      coreEmploymentAdapter.includes('phone:nextProfile.phone ||') &&
       coreEmploymentAdapter.includes('CANDIDATE_CV_CORRECTION_DETAILS_REQUIRED') &&
       coreEmploymentAdapter.includes('CANDIDATE_CV_OLDER_REVIEW_INVALIDATION_PENDING') &&
       candidateIdentityAdapter.includes('profileUpdatedAt: Number(row.updated_at)') &&
@@ -285,6 +285,10 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       candidateCvReviewAdapter.includes('consumeApproval(approvalStore') &&
       candidateCvReviewAdapter.includes("approvalStatus:'APPROVED'") &&
       candidateCvReviewAdapter.includes('candidateApprovedCvSha256:approval.payloadHash'),
+    candidateCvApprovalRequiresLiveSenderFence:
+      candidateCvReviewAdapter.includes("typeof assertWriteOwnership !== 'function'") &&
+      candidateCvReviewAdapter.includes('Revalidate the sender fence after all lookups') &&
+      candidateCvReviewAdapter.includes("fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true})"),
     candidateCvReviewButtonDeliveryIsFencedAndNoBlindRetry:
       worker.includes('const deliverCoreCandidateCvReviewButton = async') &&
       worker.includes('reviewButtonStatus = \'SENDING\'') &&
