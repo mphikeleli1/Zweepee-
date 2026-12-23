@@ -132,4 +132,7 @@ test('WorkLife journey creation is refused when the encryption key ring is absen
   assert.equal(await createD1JourneyStore(db).insert(record({
     capability: 'employment.worklife'
   })), false);
+  assert.equal(await createD1JourneyStore(db).insert(record({
+    journeyId: 'tender-j-1', capability: 'procurement.public_tenders'
+  })), false);
 });
