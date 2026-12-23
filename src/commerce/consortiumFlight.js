@@ -1,9 +1,13 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 
 /** Compatibility facade over the configured Aeronology provider adapter. */
 export class ConsortiumFlightEngine {
   constructor(options = {}) {
     this.aeronology = options.aeronologyAdapter || new AeronologyAdapter(options);
+    if (!hasProviderAdapterContract(this.aeronology, ['searchFlights', 'issueTicket', 'getBookingStatus'], { identityField: 'provider' })) {
+      throw new TypeError('Flight provider must satisfy the shared Core adapter contract');
+    }
   }
   async searchFlights(params) { return this.aeronology.searchFlights(params); }
   async issueTicket(params) { return this.aeronology.issueTicket(params); }
