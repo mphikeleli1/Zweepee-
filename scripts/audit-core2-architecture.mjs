@@ -190,6 +190,8 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     coreCandidateCvHasPrivateWhatsAppDelivery:
       worker.includes('const deliverCoreCandidateCv = async') &&
       worker.includes('deliverCandidateCv:deliverCoreCandidateCv') &&
+      coreBridgeFactory.includes('  deliverCandidateCv,') &&
+      coreBridgeFactory.includes('    deliverCandidateCv,') &&
       coreRuntime.includes('deliverCandidateCv') &&
       coreEmploymentAdapter.includes('deliverCandidateCv({') &&
       coreEmploymentAdapter.includes('CANDIDATE_CV_DELIVERY_UNAVAILABLE'),
