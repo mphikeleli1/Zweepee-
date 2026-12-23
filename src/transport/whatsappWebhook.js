@@ -49,9 +49,9 @@ export async function handleWhatsAppWebhook(request,env,ports) {
       const claim=await ports.inboundStore.claimInbound({actorId:actor.actorId,source:"whatsapp",sourceEventId:message.id,taskId:null});
       if(!claim?.claimed)continue;
       let event;
-      if(n.kind==="FREEFORM_TEXT")event={kind:"FREEFORM_TEXT",text:n.text,actorId:actor.actorId,sourceEventId:message.id};
-      else if(n.kind==="VOICE_NOTE")event={kind:"VOICE_NOTE",media:n.media,actorId:actor.actorId,sourceEventId:message.id};
-      else if(["IMAGE","DOCUMENT","LOCATION"].includes(n.kind))event={...n,actorId:actor.actorId};
+      if(n.kind==="FREEFORM_TEXT")event={kind:"FREEFORM_TEXT",text:n.text,actorId:actor.actorId,identityId:actor.identityId,from:message.from,sourceEventId:message.id};
+      else if(n.kind==="VOICE_NOTE")event={kind:"VOICE_NOTE",media:n.media,actorId:actor.actorId,identityId:actor.identityId,from:message.from,sourceEventId:message.id};
+      else if(["IMAGE","DOCUMENT","LOCATION"].includes(n.kind))event={...n,actorId:actor.actorId,identityId:actor.identityId,from:message.from};
       else if(n.kind==="PROTOCOL")event={kind:"PROTOCOL",actorId:actor.actorId,sourceEventId:message.id,identityId:actor.identityId,payload:n};
       else continue;
       try {

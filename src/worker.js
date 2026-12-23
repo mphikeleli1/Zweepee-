@@ -1,0 +1,72 @@
+import { CoreError, routeInbound } from "./core/index.js";
+import { D1TaskStore } from "./core/d1TaskStore.js";
+import { D1ExecutionStore } from "./core/d1ExecutionStore.js";
+import { D1ConversationStore } from "./core/d1ConversationStore.js";
+import { createInterpretationGateway } from "./core/interpretationGateway.js";
+import { createCloudflareAiInterpreter } from "./ai/cloudflareAiInterpreter.js";
+import { D1ChannelIdentityStore } from "./security/channelIdentityStore.js";
+import { D1PinStore } from "./security/pinService.js";
+import { D1PinFlowChallengeStore } from "./security/pinFlowChallengeStore.js";
+import { createPinFlowPrompt } from "./security/pinFlowPrompt.js";
+import { createPinFlowProtocolHandler } from "./security/pinFlowProtocolHandler.js";
+import { createCoreProtocolVerifier } from "./security/coreProtocolVerifier.js";
+import { WhatsAppCloudApi } from "./providers/whatsappCloudApi.js";
+import { handleWhatsAppWebhook } from "./transport/whatsappWebhook.js";
+import { runRecoverySweep } from "./core/recovery.js";
+
+function createRuntime(env) {
+  if(!env.DB)throw new CoreError("CORE_D1_BINDING_MISSING");
+  const tasks=new D1TaskStore(env.DB),execution=new D1ExecutionStore(env.DB);
+  const conversations=new D1ConversationStore(env.DB,tasks);
+  const identities=new D1ChannelIdentityStore(env.DB,{identityPepper:env.IDENTITY_PEPPER});
+  const pins=new D1PinStore(env.DB,{pepper:env.PIN_PEPPER});
+  const challenges=new D1PinFlowChallengeStore(env.DB,{pepper:env.PIN_FLOW_PEPPER});
+  const whatsapp=new WhatsAppCloudApi({accessToken:env.WHATSAPP_ACCESS_TOKEN,
+    phoneNumberId:env.WHATSAPP_PHONE_NUMBER_ID,graphVersion:env.WHATSAPP_GRAPH_VERSION});
+  const requestPinFlow=createPinFlowPrompt({challengeStore:challenges,pinStore:pins,whatsapp,flowId:env.WHATSAPP_PIN_FLOW_ID});
+  const pinHandler=createPinFlowProtocolHandler({challengeStore:challenges,pinStore:pins,identityStore:identities,
+    requestPinFlow,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
+  const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler});
+  const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
+  const corePorts={
+    async interpret(event) {
+      const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
+      const proposal=await gateway({event,task});
+      const updated=await tasks.applyInterpretation({taskId:task.id,actorId:event.actorId,
+        expectedVersion:task.stateVersion,proposal});
+      const reply=updated.pendingQuestion??"I understand what you need. I’ll check the requirements before anything is submitted or changed.";
+      await whatsapp.sendText({recipient:event.from,text:reply});
+      return updated;
+    },
+    async handleModality(event) {
+      if(event.kind==="LOCATION") {
+        const location=event.location??{};
+        const text=`The user shared a location with latitude ${location.latitude} and longitude ${location.longitude}. Ask what they want to do using this location.`;
+        return routeInbound({kind:"FREEFORM_TEXT",actorId:event.actorId,identityId:event.identityId,
+          sourceEventId:event.sourceEventId,from:event.from,text},corePorts);
+      }
+      if(event.kind==="VOICE_NOTE")throw new CoreError("VOICE_TRANSCRIPTION_NOT_CONFIGURED");
+      throw new CoreError("MEDIA_INTERPRETATION_NOT_CONFIGURED");
+    },
+    verifyProtocolEvent
+  };
+  return {tasks,execution,identities,whatsapp,requestPinFlow,corePorts,
+    webhookPorts:{resolveActor:args=>identities.resolveActor(args),inboundStore:tasks,
+      requestPinFlow,corePorts}};
+}
+
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url);
+    if(url.pathname!=="/webhooks/whatsapp")return new Response("Not found",{status:404});
+    if(request.method==="GET")return handleWhatsAppWebhook(request,env,{});
+    const runtime=createRuntime(env);
+    return handleWhatsAppWebhook(request,env,runtime.webhookPorts);
+  },
+  async scheduled(controller,env,ctx) {
+    if(!env.DB)return;
+    const execution=new D1ExecutionStore(env.DB);
+    const adapters=env.PROVIDER_ADAPTERS??{};
+    ctx.waitUntil(runRecoverySweep({store:execution,adapters,limit:20}));
+  }
+};
