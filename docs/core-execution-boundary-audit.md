@@ -54,3 +54,22 @@ The current Core `mrai_executions` lifecycle uses a different state model (`PREP
 - The audit script has not been run.
 - Tests, builds, database migrations, merges and deployments have not been run or performed.
 - No claim is made that the deployed Worker matches this branch.
+
+
+## Employment and food domain consolidation follow-up
+
+### Employment
+- The Core runtime already registers one `employment.candidate` adapter for `JOB_SEEKING`, `CV_REQUEST` and application-pack correction.
+- The Core adapter uses durable Core tasks/journeys and reuses the existing deterministic onboarding transition logic; it is the intended owner of candidate onboarding and CV preparation.
+- The WhatsApp session engine still contains a second legacy employment workflow, including KV onboarding state, candidate campaign orchestration, pending Lever questions and application actions.
+- Do not delete that legacy workflow until the Core front-door route is enabled in a controlled environment and proves equivalent handling for onboarding, resume/profile data, current vacancy discovery, application packs, screening answers, per-application approval, status and recovery.
+- Employer-side campaign dispatch and ATS submission are not automatically covered by the candidate-facing Core adapter. They need explicit Core-owned provider/action contracts before the legacy methods can be retired.
+
+### Food and delivery
+- The Core runtime maps both `commerce.food` and `commerce.retail` to the shared public merchant delivery adapter; the common merchant order approval coordinator is composed separately in Core.
+- The Core discovery adapter intentionally reports `orderSubmissionEnabled: false`; order preparation and approval are separate from actual merchant submission, payment and courier execution.
+- The Worker still owns `fulfillVerifiedFoodOrder` and several restaurant-payment webhook fulfilment call sites. These remain a second operational path until the Core order/payment/courier lifecycle is proven end-to-end against the existing restaurant ledger and provider callbacks.
+- Do not remove the legacy fulfilment path or redirect payment webhooks until Core can reconcile existing orders, idempotency keys, provider payment references, merchant submission outcomes, courier booking outcomes and ambiguous failures without duplicate charges or orders.
+
+### Cutover rule
+The production Core front-door route remains explicitly gated by `CORE_V2_WHATSAPP_ENABLED` and a separately provisioned `CORE_DB`. Source-level adapter registration is not proof of operational cutover. Keep the legacy route intact as the controlled fallback until the Core route has passing regression evidence and real provider configuration is verified.
