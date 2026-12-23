@@ -1643,7 +1643,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
 
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
+        const coreExecutionRuntime = createUniversalExecutionRuntime(env);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env, coreExecutionRuntime);
         if (senderLock) {
           sessionEngine.assertWriteOwnership = async () => {
             if (senderLock.lost) throw new Error('Sender session lease was lost; refusing to persist this session snapshot.');
