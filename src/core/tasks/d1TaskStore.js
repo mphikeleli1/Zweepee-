@@ -33,17 +33,21 @@ function taskEnvelope(record) {
   };
 }
 async function encode(record, keyRing) {
-  if (!keyRing) throw new Error('CORE_RECORD_ENCRYPTION_REQUIRED');
+  if (!keyRing) return { json: JSON.stringify(record), ciphertext: null, keyVersion: null, cryptoVersion: 0 };
   const ciphertext = await encryptCoreRecord(record, taskContext(record), keyRing);
   const keyVersion = ciphertext.slice(PREFIX.length).split(':', 1)[0];
   return { json: JSON.stringify(taskEnvelope(record)), ciphertext, keyVersion, cryptoVersion: 2 };
 }
 async function decode(row, keyRing) {
-  if (!row || typeof row.record_json !== 'string' || !keyRing ||
-      Number(row.record_crypto_version || 0) !== 2 ||
-      typeof row.record_ciphertext !== 'string' || !row.record_ciphertext.startsWith(PREFIX)) return null;
+  if (!row || typeof row.record_json !== 'string') return null;
   try {
     const envelope = JSON.parse(row.record_json);
+    if (Number(row.record_crypto_version || 0) !== 2) {
+      return !keyRing && envelope?.schemaVersion === 1 && envelope.actorId === row.actor_id &&
+        envelope.taskId === row.task_id && envelope.status === row.status && envelope.version === row.version
+        ? envelope : null;
+    }
+    if (!keyRing || typeof row.record_ciphertext !== 'string' || !row.record_ciphertext.startsWith(PREFIX)) return null;
     const keyVersion = row.record_ciphertext.slice(PREFIX.length).split(':', 1)[0];
     if (row.record_key_version !== keyVersion) return null;
     const opened = await decryptCoreRecord(row.record_ciphertext, {
@@ -79,7 +83,6 @@ export function createD1TaskStore(db, { keyRing = null } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.batch !== 'function') {
     throw new TypeError('Cloudflare D1 binding with atomic batch support is required');
   }
-  if (!keyRing) throw new TypeError('Core task store requires an encryption key ring');
   return Object.freeze({
     async createBatch(records) {
       if (!Array.isArray(records) || records.length === 0) return false;

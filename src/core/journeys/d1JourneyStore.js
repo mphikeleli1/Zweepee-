@@ -12,16 +12,21 @@ const envelope = (record) => ({
   createdAt: record.createdAt, updatedAt: record.updatedAt
 });
 async function encode(record, keyRing) {
+  if (!keyRing) return { json: JSON.stringify(record), ciphertext: null, keyVersion: null, cryptoVersion: 0 };
   const ciphertext = await encryptCoreRecord(record, context(record), keyRing);
   return { json: JSON.stringify(envelope(record)), ciphertext,
     keyVersion: ciphertext.slice(PREFIX.length).split(':', 1)[0], cryptoVersion: 2 };
 }
 async function decode(row, keyRing) {
-  if (!row || typeof row.record_json !== 'string' || !keyRing ||
-      Number(row.record_crypto_version || 0) !== 2 ||
-      typeof row.record_ciphertext !== 'string' || !row.record_ciphertext.startsWith(PREFIX)) return null;
+  if (!row || typeof row.record_json !== 'string') return null;
   try {
     const parsed = JSON.parse(row.record_json);
+    if (Number(row.record_crypto_version || 0) !== 2) {
+      return !keyRing && parsed?.schemaVersion === 1 && parsed.version === row.version &&
+        parsed.actorId === row.actor_id && parsed.journeyId === row.journey_id &&
+        parsed.taskId === row.task_id && parsed.status === row.status ? parsed : null;
+    }
+    if (!keyRing || typeof row.record_ciphertext !== 'string' || !row.record_ciphertext.startsWith(PREFIX)) return null;
     const keyVersion = row.record_ciphertext.slice(PREFIX.length).split(':', 1)[0];
     if (row.record_key_version !== keyVersion) return null;
     const opened = await decryptCoreRecord(row.record_ciphertext, {
@@ -40,7 +45,6 @@ const SELECT = `SELECT actor_id, journey_id, task_id, status, version, record_js
   record_ciphertext, record_key_version, record_crypto_version FROM ${TABLE}`;
 export function createD1JourneyStore(db, { keyRing = null } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A D1-compatible database binding is required');
-  if (!keyRing) throw new TypeError('Core journey store requires an encryption key ring');
   return Object.freeze({
     async insert(record) {
       const stored = await encode(record, keyRing);
