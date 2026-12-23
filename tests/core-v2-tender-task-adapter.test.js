@@ -91,6 +91,8 @@ test('discovery uses one Core journey, includes operating area in direct source 
   assert.equal(prepared.task.status, 'PREPARED');
   assert.equal(prepared.task.preparedActionRef.submissionStatus, 'NOT_SUBMITTED');
   assert.equal(prepared.task.preparedActionRef.sourceSearch.results[0].sourceId, 'ocds-1');
+  assert.equal(prepared.task.preparedActionRef.sourceSearch.results[0].businessMatch.relevanceScore, 67);
+  assert.equal(prepared.task.preparedActionRef.sourceSearch.results[0].businessMatch.eligibility, 'NOT_ASSESSED');
   assert.equal(prepared.task.preparedActionRef.sourceSearch.sideEffects, false);
 });
 
