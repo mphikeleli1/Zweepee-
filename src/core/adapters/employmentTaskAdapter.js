@@ -58,7 +58,7 @@ async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
   });
 }
 
-export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack } = {}) {
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, deliverApplicationPack, deliverCandidateCv } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
@@ -133,14 +133,36 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       if (profile && task.intent === 'CV_REQUEST') {
         const prepared = prepareCandidateCv({ profile, version: 'master' });
         if (!prepared.ok) return prepared;
+        if (typeof deliverCandidateCv !== 'function') {
+          return fail('CANDIDATE_CV_DELIVERY_UNAVAILABLE', { retrySafe:true });
+        }
+        let delivery;
+        try {
+          delivery = await deliverCandidateCv({
+            actorId,taskId:task.taskId,profile,cv:prepared.cv,quality:prepared.quality
+          });
+        } catch (_) {
+          return fail('CANDIDATE_CV_DELIVERY_PENDING', { retrySafe:true });
+        }
+        if (!delivery?.ok || typeof delivery.receiptId !== 'string' || !delivery.receiptId) {
+          return fail('CANDIDATE_CV_DELIVERY_PENDING', {
+            retrySafe:true,reason:delivery?.code || 'DELIVERY_RECEIPT_REQUIRED'
+          });
+        }
         const saved = await setTaskPrepared(taskStore, actorId, task.taskId, {
           kind: 'CANDIDATE_CV_DRAFT',
           candidateId: profile.candidateId,
           identityId: profile.identityId,
-          quality: prepared.quality
+          quality: prepared.quality,
+          cvObjectKey:delivery.objectKey,
+          deliveryReceiptId:delivery.receiptId,
+          approvalStatus:'PENDING_CANDIDATE_REVIEW'
         });
         if (!saved.ok) return fail('EMPLOYMENT_TASK_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
-        return { ok: true, outcome: 'CV_DRAFT_PREPARED', task: saved.task, result: prepared };
+        return {
+          ok: true, outcome: 'CV_DRAFT_PREPARED', task: saved.task,
+          result: { ...prepared, deliveryReceiptId:delivery.receiptId, candidateApprovalRequired:true }
+        };
       }
 
       if (profile && task.intent === 'JOB_SEEKING' && role) {
