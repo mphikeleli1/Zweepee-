@@ -1,4 +1,5 @@
 import { interpretInboundMessage } from '../interpretation/interpreter.js';
+import { legacyWhatsAppJourneyIdentity } from './legacyWhatsAppJourneyIdentity.js';
 
 const hash = (value) => {
   let result = 2166136261;
@@ -35,11 +36,12 @@ function makeCoreJourney(context = {}) {
     const question = String(item.currentQuestion || item.question).slice(0, 600);
     const step = String(item.step ?? 'current');
     const contract = item.answerContract || { type: 'free_text' };
+    const identity = legacyWhatsAppJourneyIdentity({type,step,question});
     return {
-      journeyId: 'legacy-' + hash(type),
-      questionId: type + ':' + hash(step + '|' + question),
-      stateVersion: hash(type + '|' + step + '|' + question),
-      capability: 'legacy.whatsapp',
+      journeyId: item.journeyId || identity.journeyId,
+      questionId: item.questionId || identity.questionId,
+      stateVersion: Number.isSafeInteger(item.stateVersion) ? item.stateVersion : identity.stateVersion,
+      capability: item.capability || 'legacy.whatsapp',
       question,
       answerContract: contract,
       answerSchema: answerSchemaFor(contract),
