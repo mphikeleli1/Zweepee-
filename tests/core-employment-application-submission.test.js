@@ -21,14 +21,14 @@ function approvedSnapshot() {
   };
 }
 
-function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,updatedAt=Date.now(),invalidHash=false,revokeOnClaim=false,closeVacancyOnClaim=false}={}) {
+function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,updatedAt=Date.now(),invalidHash=false,missingSnapshot=false,revokeOnClaim=false,closeVacancyOnClaim=false,closeVacancyBeforeClaim=false}={}) {
   const snapshot=approvedSnapshot();
   const snapshotJson=JSON.stringify(snapshot);
   const row={
     application_id:'application-1',application_ref:'MR-APP-1',candidate_id:'candidate-1',
     vacancy_id:'vacancy-1',status,approval_status:'APPROVED',
-    approved_snapshot_json:snapshotJson,
-    approved_snapshot_hash:invalidHash?'0'.repeat(64):createHash('sha256').update(snapshotJson).digest('hex'),
+    approved_snapshot_json:missingSnapshot?null:snapshotJson,
+    approved_snapshot_hash:missingSnapshot?null:(invalidHash?'0'.repeat(64):createHash('sha256').update(snapshotJson).digest('hex')),
     created_at:1,updated_at:updatedAt
   };
   const candidate={
@@ -88,6 +88,7 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
         }
         if(sql.includes("SET status='SUBMITTING'")) {
           const [at,applicationId,validAt,freshAt]=values;
+          if(closeVacancyBeforeClaim)vacancy.status='CLOSED';
           const sourceFresh=!['Lever public job board — ','Greenhouse public job board — ']
             .some(prefix=>String(vacancy.source_name||'').startsWith(prefix)) ||
             Number(vacancy.updated_at)>freshAt;
@@ -350,5 +351,30 @@ test('Core rechecks candidate mandate after claim and before provider handoff',a
   assert.equal(result.applicationsCancelledAfterClaim,1);
   assert.equal(db.row.status,'CANCELLED');
   assert.equal(db.row.approval_status,'REVOKED');
+  assert.equal(providerCalls,0);
+});
+
+test('Core quarantines an approved application with a missing frozen snapshot',async()=>{
+  const db=makeDb({missingSnapshot:true});
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){providerCalls++;return {success:true,submitted:true,reference:'must-not-send'};}}
+  });
+  const result=await coordinator.dispatch();
+  assert.equal(result.invalidApprovalsQuarantined,1);
+  assert.equal(db.row.status,'CANCELLED');
+  assert.equal(db.row.approval_status,'INVALID');
+  assert.equal(providerCalls,0);
+});
+
+test('Core expires a vacancy that becomes invalid before the atomic claim',async()=>{
+  const db=makeDb({closeVacancyBeforeClaim:true});
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){providerCalls++;return {success:true,submitted:true,reference:'must-not-send'};}}
+  });
+  const result=await coordinator.dispatch();
+  assert.equal(result.applicationsExpired,1);
+  assert.equal(db.row.status,'EXPIRED');
   assert.equal(providerCalls,0);
 });
