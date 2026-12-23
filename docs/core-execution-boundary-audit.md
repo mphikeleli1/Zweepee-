@@ -282,7 +282,7 @@ Remaining cutover gates:
 - Core journey tests cover the separate CV approval stage, early pack-review rejection, exact approved CV binding and rejection when stored PDF bytes change after delivery. The tests and static audit have not been run; source changes are not runtime-verified.
 
 
-### Employment adapter source integrity correction
-- A source inspection found a duplicated, older `createEmploymentTaskAdapter` implementation and a trailing orphaned SQL fragment in the same module. The module is now reduced to the single current implementation, preserving verified-phone candidate ownership, sender-fenced correction writes, exact CV content hashing and the application-pack adapter.
-- The architecture audit now explicitly requires exactly one exported `createEmploymentTaskAdapter` declaration and rejects the orphaned SQL fragment. This closes a source-integrity defect that could prevent the employment module from loading. The audit and tests have not been run, so runtime validity is not yet claimed.
+### Employment adapter source review correction
+- A prior inspection incorrectly described an SQL guard expression as an orphaned SQL fragment and claimed it had been removed. That claim was not substantiated. The current source has one exported `createEmploymentTaskAdapter` implementation; the unsupported fragment check has been removed from the architecture audit.
+- No runtime or load defect is claimed from that earlier inspection. The employment adapter's verified-phone ownership, sender-fenced correction writes, CV content hashing and application-pack delegation remain the intended boundaries. Tests and the architecture audit have not been run.
 - Standalone CV approval remains limited to the candidate's exact draft. Employer use follows the separate vacancy-specific CV approval, complete application-pack review, and exact application approval stages; submission status remains distinct from approval/queueing.
