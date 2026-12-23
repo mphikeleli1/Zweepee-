@@ -1813,6 +1813,19 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               marketplaceListingManagement = sent?.success===true?'STATUS_CONFIRMED':'STATUS_CONFIRMATION_UNCERTAIN';
             } catch (_) { marketplaceListingManagement='STATUS_CONFIRMATION_UNCERTAIN'; }
           }
+          let governmentPortalRevocationConfirmation = null;
+          if (coreResult.outcome === 'GOVERNMENT_PORTAL_SESSION_REVOKED') {
+            try {
+              await sessionEngine.assertWriteOwnership();
+              const sent = await transportAdapter.sendMessage(sender, {
+                text: "Your official portal session is now closed. mrAI's stored session access has been revoked. Your government application was not submitted by mrAI."
+              });
+              governmentPortalRevocationConfirmation = sent?.success === true
+                ? 'SENT' : 'DELIVERY_UNCERTAIN';
+            } catch (_) {
+              governmentPortalRevocationConfirmation = 'DELIVERY_UNCERTAIN';
+            }
+          }
           let delivery;
           try {
             const identity = await coreBridge.resolveActor({
@@ -1833,6 +1846,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             success: true,
             handled: 'core-typed-button',
             coreResult:safeCoreResult,
+            ...(governmentPortalRevocationConfirmation ? {governmentPortalRevocationConfirmation} : {}),
             ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
             ...(marketplaceListingManagement ? {marketplaceListingManagement} : {}),
             ...(marketplaceEnquiryDelivery ? {marketplaceEnquiryDelivery} : {}),
