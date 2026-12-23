@@ -1,3 +1,4 @@
+import { hasProviderAdapterContract } from '../core/execution/providerAdapterContract.js';
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 import { CheckinAdapter } from './checkinAdapter.js';
 
@@ -9,6 +10,10 @@ export class FlightIssuer {
   constructor(aeronologyAdapter, checkinAdapter, options = {}) {
     this.aeronology = aeronologyAdapter || new AeronologyAdapter();
     this.checkin = checkinAdapter || new CheckinAdapter();
+    if (!hasProviderAdapterContract(this.aeronology, ['issueTicket'], { identityField: 'provider' }) ||
+        !hasProviderAdapterContract(this.checkin, ['registerPassengerForAutoCheckin'], { requireProviderId: false })) {
+      throw new TypeError('Travel providers must satisfy the shared Core adapter contract');
+    }
     this.storedPnrs = new Map();
     this.persistBooking = options.persistBooking || null;
   }
