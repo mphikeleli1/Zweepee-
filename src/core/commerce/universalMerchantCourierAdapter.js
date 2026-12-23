@@ -32,11 +32,11 @@ export function createUniversalMerchantCourierAdapter({ env, fetchImpl = globalT
       };
     },
 
-    async bookDelivery({ idempotencyKey, orderId, quoteId, collectionAddress, deliveryAddress, merchantOrderReference }) {
+    async bookDelivery({ idempotencyKey, orderId, quoteId, collectionAddress, deliveryAddress, merchantOrderReference, items = [] }) {
       const result = await transport.bookLiveDelivery({
         orderId, providerId, providerQuoteId: quoteId,
         pickupLocation: collectionAddress, dropoffLocation: deliveryAddress,
-        items: [{ name: 'Merchant order ' + String(merchantOrderReference || orderId), category: 'General', quantity: 1 }],
+        items: items.map((item) => ({ name: String(item?.name || item?.itemId || 'Item').slice(0,120), category: String(item?.category || 'General').slice(0,80), quantity: Number.isSafeInteger(item?.quantity) && item.quantity > 0 ? item.quantity : 1 })),
         idempotencyKey
       });
       return result?.success === true
