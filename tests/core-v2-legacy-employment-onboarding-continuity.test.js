@@ -84,7 +84,7 @@ test('rejects malformed or unrecognised employment state without exposing a part
 
   const unknown = await inspectLegacyEmploymentOnboardingState({
     snapshot: snapshot({ step: 'UNKNOWN_STEP', data: {} }),
-    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-999'
+    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1', senderAddress:'27821234567@c.us' }, taskId: 'task-999'
   });
   assert.equal(unknown.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
 });
