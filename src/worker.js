@@ -4520,6 +4520,43 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
 
       const eventType = payload?.event;
+      const coreRefundReference = String(payload?.data?.refund_reference || payload?.data?.reference || '');
+      const coreRefundEvent = ['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType);
+      if (coreRefundEvent && /^MRAIR_[A-Za-z0-9_-]{16,56}$/.test(coreRefundReference)) {
+        if (!env?.CORE_DB || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+          return new Response(JSON.stringify({
+            status: 'core_refund_reconciliation_required',
+            refundRecorded: false,
+            message: 'The isolated Core refund ledger is not enabled.'
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+        }
+        try {
+          const refundRuntime = createCoreV2Runtime({
+            env,
+            merchantPaymentAdapter: createPaystackUniversalMerchantPaymentAdapter({
+              secretKey: env.PAYSTACK_SECRET_KEY,
+              callbackUrl: env.PAYSTACK_CALLBACK_URL
+            })
+          });
+          const reconciled = await refundRuntime.settleUniversalMerchantRefund({
+            provider: 'PAYSTACK', rawPayload: rawBody, signature: sig,
+            refundReference: coreRefundReference
+          });
+          return new Response(JSON.stringify({
+            status: reconciled?.ok ? 'core_refund_status_reconciled' : 'core_refund_not_reconciled',
+            refundRecorded: reconciled?.ok === true,
+            reason: reconciled?.code || null
+          }), {
+            status: reconciled?.ok ? 200 : reconciled?.retrySafe ? 503 : 200,
+            headers: { 'Content-Type': 'application/json', ...(reconciled?.retrySafe ? { 'Retry-After': '60' } : {}) }
+          });
+        } catch (error) {
+          console.error('[core-paystack-refund] reconciliation unavailable:', error?.message || 'unknown');
+          return new Response(JSON.stringify({
+            status: 'core_refund_reconciliation_required', refundRecorded: false
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+        }
+      }
       const coreMerchantPayment = payload?.data?.metadata?.source === 'mrai_core_universal_merchant';
       if (eventType === 'charge.success' && coreMerchantPayment) {
         if (!env?.CORE_DB || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
