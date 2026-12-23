@@ -477,7 +477,7 @@ async function persistCoreApplicationDecision({ db, data, decision, approvedSnap
     ? 'Candidate explicitly approved this individual application in WhatsApp.'
     : 'Candidate declined this individual application.';
   try {
-    const changed = await db.prepare(decision === 'approve' ? `
+    const transition = db.prepare(decision === 'approve' ? `
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_snapshot_json=?,
           approved_snapshot_hash=?, approved_at=?, updated_at=?
@@ -500,12 +500,22 @@ async function persistCoreApplicationDecision({ db, data, decision, approvedSnap
       WHERE application_id=? AND candidate_id=? AND vacancy_id=?
         AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
     `).bind(...(decision === 'approve'
-      ? [snapshotJson,snapshotHash,now,now,applicationId,candidateId,vacancyId,data.profile.profileUpdatedAt,now,now-7*24*60*60*1000]
-      : [now,applicationId,candidateId,vacancyId])).run();
-    if (Number(changed?.meta?.changes || 0) !== 1) return fail('APPLICATION_DECISION_NOT_ACCEPTED',{reason:'APPLICATION_STATE_CHANGED'});
-    await db.prepare(`INSERT INTO employment_application_events
+      ? [snapshotJson,snapshotHash,now,now,applicationId,candidateId,vacancyId,data.profile.profileUpdatedAt,now,now-48*60*60*1000]
+      : [now,applicationId,candidateId,vacancyId]));
+    const audit = db.prepare(`INSERT INTO employment_application_events
       (event_id,application_id,event_type,event_detail,evidence_reference,occurred_at)
-      VALUES (?,?,?,?,?,?)`).bind(eventId,applicationId,eventType,eventDetail,data.applicationRef,now).run();
+      SELECT ?,application_id,?,?,?,? FROM employment_applications
+      WHERE application_id=? AND candidate_id=? AND vacancy_id=?
+        AND updated_at=? AND status=? AND approval_status=?`).bind(
+      eventId,eventType,eventDetail,data.applicationRef,now,applicationId,candidateId,vacancyId,now,
+      decision === 'approve' ? 'QUEUED' : 'DECLINED',
+      decision === 'approve' ? 'APPROVED' : 'DECLINED'
+    );
+    const results = await db.batch([transition,audit]);
+    if (!Array.isArray(results) || Number(results[0]?.meta?.changes || 0) !== 1 ||
+        Number(results[1]?.meta?.changes || 0) !== 1) {
+      return fail('APPLICATION_DECISION_NOT_ACCEPTED',{reason:'APPLICATION_STATE_CHANGED',retrySafe:true});
+    }
   } catch (_) {
     return fail('APPLICATION_DECISION_AUDIT_PENDING',{retrySafe:true});
   }
