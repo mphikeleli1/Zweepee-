@@ -2,10 +2,10 @@
  * Core-native Marketplace intake and preparation journey.
  *
  * This is deliberately preparation-only: it captures a buyer request or seller
- * draft in the actor-owned Core task record. It does not publish listings,
+ * draft/request in durable actor-owned Core Marketplace records. It does not publish listings,
  * expose seller contact details, negotiate, take payment, or arrange delivery.
- * Those actions remain unavailable until a durable Marketplace listing and
- * enquiry lifecycle is implemented and verified.
+ * Publication requires a separately consumed, listing-bound Core approval.
+ * Enquiries and messages are actor-scoped and durable; no contact details are exposed.
  */
 import { createJourney, getJourney, advanceJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
@@ -58,8 +58,8 @@ export function resolveMarketplacePreparationAnswerSchema(journey) {
   };
 }
 
-export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStore } = {}) {
-  if (!taskStore || !journeyStore) throw new TypeError('Core task and journey stores are required');
+export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStore, marketplaceStore } = {}) {
+  if (!taskStore || !journeyStore || !marketplaceStore) throw new TypeError('Core task, journey and Marketplace stores are required');
 
   async function syncQuestion(actorId, taskId, question, now) {
     const found = await getTask(taskStore, actorId, taskId);
@@ -79,18 +79,29 @@ export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStor
 
   async function prepare(actorId, task, answers, now) {
     const intent = task.intent;
-    const prepared = {
-      kind: intent === 'SELL_ITEM' ? 'MARKETPLACE_SELLER_LISTING_DRAFT' : 'MARKETPLACE_BUYER_SEARCH_REQUEST',
-      intent,
-      answers,
-      publicationStatus: 'NOT_PUBLISHED',
-      discoveryStatus: 'NOT_CONNECTED',
-      sellerContactStatus: 'NOT_SHARED',
-      transactionStatus: 'NOT_STARTED',
-      paymentStatus: 'NOT_STARTED',
-      fulfilmentStatus: 'NOT_ARRANGED',
-      limitation: 'Marketplace listings, live discovery and buyer-seller messaging are not connected yet.'
-    };
+    const record = intent === 'SELL_ITEM'
+      ? await marketplaceStore.createSellerDraft({
+          actorId, taskId: task.taskId, item: answers.item,
+          description: answers.item, condition: answers.condition,
+          price: answers.price, locality: answers.location
+        }, now)
+      : await marketplaceStore.createBuyerRequest({
+          actorId, taskId: task.taskId, itemQuery: answers.item,
+          condition: answers.condition, budget: answers.budget,
+          locality: answers.location
+        }, now);
+    if (!record?.ok) return fail('MARKETPLACE_DURABLE_RECORD_SAVE_FAILED', { reason: record?.code || 'UNKNOWN' });
+    const prepared = intent === 'SELL_ITEM'
+      ? {
+          kind: 'MARKETPLACE_SELLER_LISTING_DRAFT', intent, listingId: record.listing.listing_id,
+          answers, publicationStatus: 'DRAFT_NOT_PUBLISHED', sellerContactConsent: false,
+          transactionStatus: 'NOT_STARTED', paymentStatus: 'NOT_STARTED', fulfilmentStatus: 'NOT_ARRANGED'
+        }
+      : {
+          kind: 'MARKETPLACE_BUYER_SEARCH_REQUEST', intent, requestId: record.request.request_id,
+          answers, requestStatus: 'OPEN', liveListingSearchStatus: 'NOT_CONNECTED',
+          transactionStatus: 'NOT_STARTED', paymentStatus: 'NOT_STARTED', fulfilmentStatus: 'NOT_ARRANGED'
+        };
     const found = await getTask(taskStore, actorId, task.taskId);
     if (!found.ok) return found;
     if (found.task.status === 'PREPARED') {
@@ -105,7 +116,7 @@ export function createMarketplacePreparationTaskAdapter({ taskStore, journeyStor
       }
     }, now);
     return saved.ok
-      ? { ok: true, outcome: 'MARKETPLACE_PREPARATION_SAVED', task: saved.task, preparation: prepared }
+      ? { ok: true, outcome: 'MARKETPLACE_PREPARATION_SAVED', task: saved.task, preparation: prepared, marketplaceRecord: record }
       : fail('MARKETPLACE_PREPARATION_STATE_SYNC_PENDING', { reason: saved.code, retrySafe: true });
   }
 
