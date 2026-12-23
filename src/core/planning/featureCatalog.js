@@ -20,7 +20,7 @@ export const CORE_V2_FEATURE_CATALOG = Object.freeze([
     ['src/core/adapters/saServicePreparationTaskAdapter.js', 'src/core/execution/executionGateway.js', 'src/commerce/cloudflareBrowserRun.js', 'docs/core-government-portal-execution.md', 'docs/integration-selection-policy.md'],
     ['tests/submission-partner-adapter.test.js']),
   entry('employment.cv_profile', 'Candidate onboarding, CV profile and CV editing', ['JOB_SEEKING', 'CV_REQUEST'],
-    ['src/core/adapters/jobSeekerOnboardingCoordinator.js', 'src/employment/commands.js', 'src/employment/journeyEngine.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/professionalCareer.js', 'src/employment/resumeStorage.js'],
+    ['src/core/adapters/jobSeekerOnboardingCoordinator.js', 'src/core/adapters/employmentCandidateJourneyCoordinator.js', 'src/employment/commands.js', 'src/employment/candidateAccess.js', 'src/employment/cvBuilder.js', 'src/employment/cvProfileExtraction.js', 'src/employment/professionalCareer.js', 'src/employment/resumeStorage.js'],
     ['tests/employment-cv-profile-extraction.test.js', 'tests/employment-cv-academic.test.js', 'tests/resume-storage.test.js']),
   entry('employment.cv_documents', 'ATS CV generation in PDF and DOCX', ['CV_REQUEST'],
     ['src/employment/cvPdf.js', 'src/employment/cvDocx.js'],
