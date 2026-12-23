@@ -4,25 +4,28 @@ import { assessTenderSupplierReadiness } from '../src/core/procurement/tenderRea
 
 test('supplier declaration is captured as unverified and never becomes eligibility', () => {
   const result = assessTenderSupplierReadiness({
-    declaration: 'CSD registered; tax pin available; B-BBEE affidavit on file.'
+    declarations: { supplier_csd_status: 'YES', supplier_tax_status: 'NOT_SURE', supplier_bbbee_status: 'YES', supplier_industry_certification_status: 'NO' }
   });
-  assert.equal(result.state, 'USER_DECLARATION_CAPTURED_UNVERIFIED');
-  assert.equal(result.declaration.provenance, 'USER_DECLARED_UNVERIFIED');
-  assert.equal(result.declaration.verified, false);
-  assert.ok(result.checks.every((item) => item.status === 'NOT_VERIFIED'));
+  assert.equal(result.state, 'SUPPLIER_DECLARATIONS_CAPTURED_UNVERIFIED');
+  assert.equal(result.checks[0].status, 'USER_DECLARED_YES');
+  assert.equal(result.checks[0].provenance, 'USER_DECLARED_UNVERIFIED');
+  assert.equal(result.checks[0].verified, false);
+  assert.equal(result.checks[1].status, 'USER_DECLARED_NOT_SURE');
+  assert.equal(result.checks[2].status, 'USER_DECLARED_YES');
+  assert.equal(result.checks[3].status, 'USER_DECLARED_NO');
   assert.equal(result.eligibility, 'NOT_ASSESSED');
   assert.equal(result.bidSubmission, 'NOT_AVAILABLE');
 });
 
-test('missing declaration remains explicitly outstanding', () => {
+test('missing supplier declarations remain explicitly outstanding', () => {
   const result = assessTenderSupplierReadiness();
-  assert.equal(result.state, 'SUPPLIER_DECLARATION_REQUIRED');
-  assert.equal(result.declaration, null);
+  assert.equal(result.state, 'SUPPLIER_DECLARATIONS_INCOMPLETE');
+  assert.ok(result.checks.every((item) => item.status === 'NOT_DECLARED'));
 });
 
 test('source documents become review items, never invented mandatory requirements', () => {
   const result = assessTenderSupplierReadiness({
-    declaration: 'We have our company documents.',
+    declarations: { supplier_csd_status: 'YES', supplier_tax_status: 'YES', supplier_bbbee_status: 'NOT_SURE', supplier_industry_certification_status: 'NO' },
     sourceDocuments: [{ title: 'Invitation to Bid', url: 'https://example.gov.za/itb.pdf' }]
   });
   assert.deepEqual(result.sourceDocumentChecklist, [{
