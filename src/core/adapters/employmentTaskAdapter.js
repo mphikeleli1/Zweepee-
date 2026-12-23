@@ -31,11 +31,11 @@ function taskEntity(task, type, max = 160) {
 
 const CV_CONTACT_FIELDS = Object.freeze({NAME:'fullName',EMAIL:'email',PHONE:'phone',LOCATION:'location'});
 
-export async function applyCandidateCvCorrection({ db, profile, actorId, taskId, section, fieldName, change, now }) {
+export async function applyCandidateCvCorrection({ db, profile, actorId, verifiedPhone, taskId, section, fieldName, change, now }) {
   const sectionKey = String(section || '').trim().toUpperCase();
   const contactField = CV_CONTACT_FIELDS[String(fieldName || '').trim().toUpperCase()];
   const value = text(change, 2000);
-  const phone = String(actorId || '').replace(/[^0-9]/g,'');
+  const phone = String(verifiedPhone || actorId || '').replace(/[^0-9]/g,'');
   if (!['WORK_EXPERIENCE','EDUCATION','CONTACT_DETAILS'].includes(sectionKey) ||
       (sectionKey === 'CONTACT_DETAILS' && !contactField) ||
       (sectionKey !== 'CONTACT_DETAILS' && contactField) ||
@@ -141,12 +141,17 @@ async function setTaskPrepared(taskStore, actorId, taskId, preparedActionRef) {
   });
 }
 
-export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, approvalStore, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton } = {}) {
+export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, approvalStore, assertWriteOwnership = null, verifiedWhatsAppPhone = null, deliverApplicationPack, deliverCandidateCv, deliverCandidateCvReviewButton } = {}) {
   if (!db?.prepare || !journeyStore || !taskStore) {
     throw new TypeError('D1, journey store and task store are required');
   }
+  const verifiedPhone = verifiedWhatsAppPhone == null ? null : String(verifiedWhatsAppPhone).replace(/[^0-9]/g,'');
+  if (verifiedWhatsAppPhone != null && !/^\\d{7,15}$/.test(verifiedPhone || '')) {
+    throw new TypeError('A verified WhatsApp phone is required for candidate employment ownership');
+  }
   const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
-  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile,
+  const resolveCandidateProfileForActor = actorId => resolveCandidateProfile(verifiedPhone || actorId);
+  const applicationPacks = createApplicationPackJourneyAdapter({ db, journeyStore, taskStore, resolveCandidateProfile:resolveCandidateProfileForActor,
     resumesStore: env?.RESUMES_KV || env?.USERS_KV, deliverApplicationPack });
 
   return Object.freeze({
@@ -228,7 +233,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
       }
 
       let profile = null;
-      try { profile = await resolveCandidateProfile(actorId); }
+      try { profile = await resolveCandidateProfileForActor(actorId); }
       catch (_) {
         return fail('CANDIDATE_IDENTITY_LOOKUP_FAILED', { retrySafe: true });
       }
@@ -247,7 +252,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
             return fail('WHATSAPP_SENDER_OWNERSHIP_LOST',{retrySafe:true});
           }
           const corrected = await applyCandidateCvCorrection({
-            db,profile,actorId,taskId:task.taskId,section:taskEntity(task,'section'),
+            db,profile,actorId,verifiedPhone:verifiedPhone || actorId,taskId:task.taskId,section:taskEntity(task,'section'),
             fieldName:taskEntity(task,'field'),change:taskEntity(task,'change',2000),now
           });
           if (!corrected.ok) return corrected;
@@ -418,6 +423,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
         evidence,
         inboundEventId,
         db,
+        verifiedPhone:verifiedPhone || actorId,
         now
       });
       if (!advanced.ok) return advanced;
@@ -492,7 +498,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
         return fail('EMPLOYMENT_RECONCILIATION_STATUS_UNSUPPORTED', { retrySafe: false });
       }
       const reconciled = await reconcileEmploymentCandidateProfileSave({
-        journeyStore, actorId, journeyId, db, now
+        journeyStore, actorId, journeyId, db, verifiedPhone:verifiedPhone || actorId, now
       });
       if (!reconciled.ok) return reconciled;
       const task = await getTask(taskStore, actorId, reconciled.journey.taskId);
