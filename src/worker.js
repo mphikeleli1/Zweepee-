@@ -4856,7 +4856,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       }
       try {
         const adapter = createPayFastUniversalMerchantPaymentAdapter({ env });
-        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter });
+        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter, merchantCourierAdapter: createUniversalMerchantCourierAdapter({ env }) });
         const params = new URLSearchParams(raw.value);
         const reference = String(params.get('m_payment_id') || '');
         const settled = await runtime.settleUniversalMerchantPayment({
