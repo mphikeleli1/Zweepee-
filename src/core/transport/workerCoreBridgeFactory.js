@@ -153,6 +153,7 @@ export function createWorkerCoreBridge({
     deliverApplicationPack,
     deliverCandidateCv,
     deliverCandidateCvReviewButton,
+    verifiedWhatsAppPhone:senderPhoneNumber,
     executionService,
     capabilityAdapters,
     modalityAdapters,
