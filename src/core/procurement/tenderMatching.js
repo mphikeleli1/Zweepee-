@@ -4,8 +4,10 @@
  * This ranks discovery notices for review; it never decides supplier eligibility,
  * legal compliance, or whether a bid should be submitted.
  */
+const GENERIC_TERMS = new Set(['the', 'and', 'for', 'with', 'from', 'supply', 'delivery', 'goods', 'services', 'service', 'work', 'works', 'business', 'company', 'looking']);
 const words = (value) => typeof value === 'string'
-  ? [...new Set(value.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3))]
+  ? [...new Set(value.toLowerCase().split(/[^a-z0-9]+/)
+      .filter((word) => word.length >= 3 && !GENERIC_TERMS.has(word)))]
   : [];
 
 export function rankTenderMatches(results, profile = {}) {
@@ -16,7 +18,7 @@ export function rankTenderMatches(results, profile = {}) {
     ? profile.operatingLocation.trim().toLowerCase() : '';
   return results.map((notice) => {
     const haystack = words([
-      notice?.title, notice?.description, notice?.category,
+      notice?.title, notice?.description, notice?.category, notice?.procuringEntity,
       ...(Array.isArray(notice?.additionalCategories) ? notice.additionalCategories : [])
     ].join(' '));
     const available = new Set(haystack);
