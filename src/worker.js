@@ -11,7 +11,6 @@ import { PersonalAgent, UserPassportDO } from './agents/personalAgent.js';
 export { UserPassportDO };
 import { AgentFactory } from './agents/factory.js';
 import { CommerceAggregator } from './commerce/aggregator.js';
-import { TransportAggregator } from './transport/aggregator.js';
 import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
@@ -339,20 +338,7 @@ export function isRetryableCourierBookingFailure(booking) {
   return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
 }
 
-export function getFoodOrderItems(order) {
-  try {
-    const parsed = JSON.parse(String(order?.items_json || '[]'));
-    if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
-      typeof item?.name === 'string' && item.name.trim() &&
-      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.quantity === 1)) {
-      return parsed.map(item => ({ name: item.name, quantity: 1, category: 'Food' }));
-    }
-  } catch {}
-  if (typeof order?.item_name === 'string' && order.item_name.trim()) {
-    return [{ name: order.item_name, quantity: 1, category: 'Food' }];
-  }
-  return [];
-}
+
 
 export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
   return !!order &&
@@ -599,12 +585,12 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       const trackingUrl = imported.order.courier_tracking_url || courier.trackingUrl;
       const projection = await env.DB.prepare(\`UPDATE restaurant_orders
         SET courier_booking_id=?,courier_tracking_url=?,delivery_status=?,
-            courier_booking_state='BOOKED',status=CASE WHEN status='PAID' THEN 'COURIER_BOOKED' ELSE status END,
+            courier_booking_state='BOOKED',status=CASE WHEN ?='DELIVERED' THEN 'DELIVERED' WHEN status='PAID' THEN 'COURIER_BOOKED' ELSE status END,
             updated_at=?
         WHERE order_id=? AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND (courier_booking_id IS NULL OR courier_booking_id=?)\`)
         .bind(bookingId,trackingUrl,imported.order.delivery_status || 'BOOKED',
-          Date.now(),String(order.order_id),bookingId).run();
+          imported.order.delivery_status || 'BOOKED',Date.now(),String(order.order_id),bookingId).run();
       if (Number(projection?.meta?.changes || 0) !== 1) {
         const latest = await restaurantOrders.getOrderByPaymentReference(paymentReference);
         if (latest?.courier_booking_id !== bookingId) {
@@ -5971,7 +5957,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
 
       // Shared adapters must exist before any notification loop uses them.
       const menuService = new RestaurantMenuService(env.DB);
-      const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
 
       // Expire only unpaid orders for which no Paystack initialization is in
