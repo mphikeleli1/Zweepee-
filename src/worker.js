@@ -1605,22 +1605,23 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             try {
               await sessionEngine.assertWriteOwnership();
               const notificationOutcome = marketplaceEnquiryReplyDelivery?.outcome;
+              const recipientLabel = coreResult.message?.senderRole === 'SELLER' ? 'buyer' : 'seller';
               const confirmationText = notificationOutcome === 'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFIED'
-                ? 'Your reply has been recorded and the buyer has been notified through mrAI. Neither phone number has been shared.'
+                ? 'Your reply has been recorded and the '+recipientLabel+' has been notified through mrAI. Neither phone number has been shared.'
                 : notificationOutcome === 'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_QUEUED'
-                  ? 'Your reply has been saved. The buyer notification is queued for delivery through mrAI. Neither phone number has been shared.'
+                  ? 'Your reply has been saved. The '+recipientLabel+' notification is queued for delivery through mrAI. Neither phone number has been shared.'
                   : coreResult.replay === true || coreResult.replayed === true
                     ? 'That reply was already recorded. mrAI has not sent it a second time.'
-                    : 'Your reply has been saved, but the buyer could not be notified because their verified WhatsApp connection is unavailable. Neither phone number has been shared.';
+                    : 'Your reply has been saved, but the '+recipientLabel+' could not be notified because their verified WhatsApp connection is unavailable. Neither phone number has been shared.';
               const sent = await transportAdapter.sendMessage(sender,{text:confirmationText});
               marketplaceEnquiryReplyDelivery = {
                 ...(marketplaceEnquiryReplyDelivery || {}),
-                sellerConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
+                participantConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
               };
             } catch (_) {
               marketplaceEnquiryReplyDelivery = {
                 ...(marketplaceEnquiryReplyDelivery || {}),
-                sellerConfirmation:'DELIVERY_UNCERTAIN'
+                participantConfirmation:'DELIVERY_UNCERTAIN'
               };
             }
           }
