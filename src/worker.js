@@ -5443,7 +5443,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       const reconciliationId = crypto.randomUUID();
       let audit, update;
       if (subjectType === 'FOOD_ORDER') {
-        const claimKey = 'food_notice_operator_resolution_' + subjectId + '_' + resolution;
+        const claimKey = 'food_notice_operator_resolution_' + reconciliationId;
         const lease = new IdempotencyManager(env.DB,env.SESSIONS_KV);
         let claim;
         try { claim = await lease.checkAndLock(claimKey); }
