@@ -143,7 +143,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
 
   return Object.freeze({
     capabilityId: 'services.sa_administration',
-    supportedIntents: Object.freeze(['GOVERNMENT_APPLICATIONS_LIST', 'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']),
+    supportedIntents: Object.freeze(['GOVERNMENT_APPLICATIONS_LIST', 'GOVERNMENT_APPLICATION_RESUME', 'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -191,6 +191,45 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         return savedList.ok
           ? { ok: true, outcome: 'SA_GOVERNMENT_APPLICATIONS_LISTED', task: savedList.task, applications }
           : fail('SA_SERVICE_APPLICATION_LIST_SAVE_PENDING', { retrySafe: true });
+      }
+      if (task.intent === 'GOVERNMENT_APPLICATION_RESUME') {
+        if (typeof taskStore.listByActor !== 'function' || typeof journeyStore.listByActor !== 'function') return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
+        let actorTasks; let actorJourneys;
+        try { [actorTasks, actorJourneys] = await Promise.all([taskStore.listByActor(actorId), journeyStore.listByActor(actorId)]); }
+        catch (_) { return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
+        if (!Array.isArray(actorTasks) || !Array.isArray(actorJourneys)) return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
+        const saved = actorTasks.filter((item) => item.actorId === actorId && item.capabilityId === this.capabilityId &&
+          ['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent) &&
+          ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status))
+          .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+        const selection = (task.entities || []).find((item) => ['application_number', 'destination', 'service'].includes(String(item?.type || '').toLowerCase()));
+        if (!selection || typeof selection.value !== 'string') return fail('SA_SERVICE_APPLICATION_SELECTION_REQUIRED');
+        let selected = [];
+        if (String(selection.type).toLowerCase() === 'application_number') {
+          const raw = selection.value.trim(); const number = /^\\d{1,2}$/.test(raw) ? Number(raw) : NaN;
+          if (!Number.isInteger(number) || number < 1 || number > 10) return fail('SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
+          if (saved[number - 1]) selected = [saved[number - 1]];
+        } else {
+          const destination = DESTINATION_ALIASES[normalizeKey(selection.value)];
+          if (!destination) return fail('SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
+          selected = saved.filter((item) => destinationFromTask(item) === destination);
+        }
+        if (selected.length !== 1) return fail(selected.length > 1 ? 'SA_SERVICE_APPLICATION_SELECTION_AMBIGUOUS' : 'SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
+        const selectedTask = selected[0]; const journeyId = 'sa-service-' + selectedTask.taskId;
+        const parked = actorJourneys.find((entry) => entry.actorId === actorId && entry.taskId === selectedTask.taskId &&
+          entry.journeyId === journeyId && entry.status === 'PARKED' && entry.capability === this.capabilityId &&
+          entry.data?.adapter === ADAPTER && typeof entry.interruptedByTaskId === 'string' && entry.interruptedByTaskId);
+        if (!parked) return fail('SA_SERVICE_APPLICATION_NOT_PAUSED_OR_NOT_RESUMABLE');
+        if (actorJourneys.some((entry) => entry.actorId === actorId && entry.status === 'ACTIVE' && entry.journeyId !== journeyId))
+          return fail('SA_SERVICE_ANOTHER_JOURNEY_ACTIVE', { retrySafe: true });
+        const resumed = await resumeJourney(journeyStore, { actorId, journeyId, resumingTaskId: parked.interruptedByTaskId }, now);
+        if (!resumed.ok) return resumed;
+        const synced = await syncTaskQuestion(actorId, selectedTask.taskId, resumed.journey.currentQuestion, now);
+        if (!synced.ok) return fail('SA_SERVICE_TASK_SYNC_PENDING', { reason: synced.code, retrySafe: true });
+        const requestSaved = await transitionTask(taskStore, { actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED', patch: { preparedActionRef: { kind: 'SA_GOVERNMENT_APPLICATION_RESUME', destination: destinationFromTask(selectedTask) || selectedTask.preparedActionRef?.destination || null } } }, now);
+        if (!requestSaved.ok) return fail('SA_SERVICE_RESUME_REQUEST_SAVE_PENDING', { reason: requestSaved.code, retrySafe: true });
+        return { ok: true, outcome: 'SA_SERVICE_PREPARATION_RESUMED', task: requestSaved.task, resumedTask: synced.task, journey: resumed.journey, resumed: true };
       }
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: 'SA_SERVICE_PACK_ALREADY_PREPARED', task: found.task, replay: true };
