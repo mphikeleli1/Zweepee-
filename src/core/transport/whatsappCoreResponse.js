@@ -133,7 +133,7 @@ function dashboardText(result) {
 
 
 function governmentApplicationsListText(result) {
-  const applications = result?.startedTask?.result?.applications || result?.applications;
+  const applications = result?.startedTask?.applications || result?.startedTask?.result?.applications || result?.applications;
   if (!Array.isArray(applications)) return '';
   if (!applications.length) return "You don't have any saved government applications in progress yet.";
   return "Your saved government applications:\n" + applications.slice(0, 10).map((item) => {
