@@ -6,6 +6,7 @@ import { DoubleEntryLedger } from './lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
 import { IdempotencyManager } from './lib/idempotency.js';
 import { PersonalAgent, UserPassportDO } from './agents/personalAgent.js';
+import { inspectLegacyEmploymentOnboardingState } from './core/compatibility/legacyEmploymentOnboarding.js';
 
 export { UserPassportDO };
 import { AgentFactory } from './agents/factory.js';
@@ -2946,6 +2947,118 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           } catch (activationError) {
             console.warn('[employment-owner] clean Core activation not permitted; retaining legacy owner:',
               activationError?.message || 'unknown');
+          }
+        }
+
+        // Transfer a narrowly supported active onboarding snapshot only after
+        // the domain converter and all separate application/CV state checks pass.
+        // Unsupported or mixed checkpoints remain LEGACY and continue through the
+        // existing owner; TRANSFER_PENDING never falls back to legacy writes.
+        if (env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
+            env?.APP_ENV !== 'preview' && env?.DISABLE_EXTERNAL_SIDE_EFFECTS !== 'true' &&
+            env?.CORE_DB?.prepare && env?.USERS_KV?.get &&
+            employmentOwnerState.owner === 'LEGACY' && coreHandoffEmploymentTask &&
+            providerType === 'GREEN_API' && senderLock && inboundEventClaim?.token && inboundMessageId) {
+          try {
+            const handoverBridge = createWorkerCoreBridge({
+              env,senderLock,senderPhoneNumber:normalizeVerifiedWhatsAppSender(sender),
+              executionService:null,capabilityAdapters:{},modalityAdapters:{},previewOnly:false
+            });
+            const identity = await handoverBridge.resolveActor({
+              provider:providerType,eventId:inboundMessageId,
+              workerClaimToken:inboundEventClaim.token,senderAddress:sender
+            });
+            if (identity?.ok) {
+              const rawOnboarding = await env.USERS_KV.get('job_onboard:' + identity.address);
+              const checkpoint = await handoverBridge.readLegacyJourneyCheckpoint();
+              if (typeof rawOnboarding === 'string' && rawOnboarding &&
+                  checkpoint?.ok === true && checkpoint.owner === 'LEGACY' &&
+                  checkpoint.state?.jobOnboardingActive === true) {
+                const onboardingDigest = await crypto.subtle.digest(
+                  'SHA-256',new TextEncoder().encode(rawOnboarding)
+                );
+                const onboardingHash = [...new Uint8Array(onboardingDigest)]
+                  .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+                const taskId = 'employment-import-' + onboardingHash.slice(0,32);
+                const imported = await inspectLegacyEmploymentOnboardingState({
+                  snapshot:{ok:true,source:'job_onboard_kv',rawValue:rawOnboarding,key:'job_onboard:'+identity.address},
+                  identity:{...identity,senderAddress:identity.address},
+                  taskId
+                });
+                if (imported?.ok) {
+                  const phone = normalizeVerifiedWhatsAppSender(sender);
+                  const activePackRef = await env.USERS_KV.get('employment_application_pack_active:' + phone);
+                  const pendingEmployerState = await new EmploymentJourneyEngine(env.DB)
+                    .getPendingLeverQuestions(sender);
+                  const candidateRecord = await env.DB.prepare(
+                    "SELECT candidate_id FROM employment_candidates WHERE phone_number=? AND status='ACTIVE' LIMIT 1"
+                  ).bind(phone).first();
+                  const pendingApplicationRecord = candidateRecord ? await env.DB.prepare(`
+                    SELECT application_id FROM employment_applications
+                    WHERE candidate_id=? AND (
+                      UPPER(COALESCE(status,'')) IN ('PENDING','AWAITING_APPROVAL','SUBMISSION_PENDING')
+                      OR UPPER(COALESCE(approval_status,'')) IN ('PENDING','AWAITING_APPROVAL')
+                    ) LIMIT 1
+                  `).bind(candidateRecord.candidate_id).first() : null;
+                  const noPendingEmployerQuestions =
+                    (pendingEmployerState?.success === true && pendingEmployerState.pending === null) ||
+                    pendingEmployerState?.status === 'CANDIDATE_NOT_FOUND';
+                  let onboardingRecord;
+                  try { onboardingRecord = JSON.parse(rawOnboarding); } catch (_) { onboardingRecord = null; }
+                  const noPendingCvDocuments = onboardingRecord?.data?.cvApproval !== 'PENDING_REVIEW' &&
+                    onboardingRecord?.data?.pendingCvApproval !== 'PENDING_REVIEW' &&
+                    !onboardingRecord?.data?.pendingCvObjectKey &&
+                    onboardingRecord?.step !== 'AWAITING_CV_UPLOAD' &&
+                    onboardingRecord?.step !== 'AWAITING_CV_CONFIRMATION';
+                  if (!activePackRef && !pendingApplicationRecord &&
+                      noPendingEmployerQuestions && noPendingCvDocuments) {
+                    const now = Date.now();
+                    const coreJourney = {
+                      ...imported.journeyInput,schemaVersion:1,status:'ACTIVE',version:1,
+                      createdAt:now,updatedAt:now
+                    };
+                    const messageDigest = await crypto.subtle.digest(
+                      'SHA-256',new TextEncoder().encode(String(incomingForIntent || messageText || ''))
+                    );
+                    const messageHash = [...new Uint8Array(messageDigest)]
+                      .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+                    const transferred = await handoverBridge.handoverEmploymentJourney({
+                      identity,
+                      inboundClaim:{
+                        claimed:true,provider:providerType,messageId:inboundMessageId,
+                        token:inboundEventClaim.token
+                      },
+                      sourcePayload:checkpoint.sourcePayload,
+                      sourceVersion:checkpoint.sourceVersion,
+                      coreJourney,
+                      employmentOnboarding:{source:'job_onboard_kv',sourceHash:imported.sourceHash},
+                      messageHash,now
+                    });
+                    if (transferred?.ok && transferred.status === 'COMPLETED') {
+                      const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status',{
+                        method:'POST',headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
+                      });
+                      const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+                      if (ownerResult?.ok === true && ownerResult.owner === 'CORE' &&
+                          Number.isSafeInteger(ownerResult.version)) employmentOwnerState = ownerResult;
+                    } else {
+                      const ownerResponse = await senderLock.stub.fetch('https://user-passport-do/employment-owner/status',{
+                        method:'POST',headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({lockToken:senderLock.token,lockFence:senderLock.fence})
+                      });
+                      const ownerResult = ownerResponse.ok ? await ownerResponse.json() : null;
+                      if (ownerResult?.ok === true &&
+                          ['LEGACY','TRANSFER_PENDING','CORE'].includes(ownerResult.owner) &&
+                          Number.isSafeInteger(ownerResult.version)) employmentOwnerState = ownerResult;
+                    }
+                  }
+                }
+              }
+            }
+          } catch (handoverError) {
+            console.warn('[employment-owner] active onboarding transfer not completed; ownership remains guarded:',
+              handoverError?.message || 'unknown');
           }
         }
 
