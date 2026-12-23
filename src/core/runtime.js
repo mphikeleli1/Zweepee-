@@ -44,6 +44,7 @@ import { coordinateTypedInboundEvent } from './transport/typedInboundCoordinator
 import { createOwnershipGuardedD1 } from './transport/ownershipGuardedDatabase.js';
 import { createTaskApprovalButtonAdapter } from './transport/taskApprovalButtonAdapter.js';
 import { createMarketplacePublicationButtonAdapter } from './transport/marketplacePublicationButtonAdapter.js';
+import { createMarketplaceEnquiryButtonAdapter } from './transport/marketplaceEnquiryButtonAdapter.js';
 import { createD1ResponseOutbox } from './transport/d1ResponseOutbox.js';
 import { createD1WhatsAppActorLinkStore } from './identity/d1WhatsAppActorLinkStore.js';
 import { createTradesNotificationQueue } from './commerce/tradesNotificationQueue.js';
@@ -1756,11 +1757,17 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
     const marketplacePublicationButtonAdapter = createMarketplacePublicationButtonAdapter({
       approveMarketplacePublication: (input) => runtime.approveMarketplacePublication(input)
     });
+    const marketplaceEnquiryButtonAdapter = createMarketplaceEnquiryButtonAdapter({
+      createMarketplaceEnquiry: (input) => runtime.createMarketplaceEnquiry(input)
+    });
     const existingButtonAdapter = modalityAdapters.BUTTON || null;
     const routeButton = async (input, method) => {
       const buttonId = input?.envelope?.content?.buttonId;
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-publish:')) {
         return marketplacePublicationButtonAdapter[method](input);
+      }
+      if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:marketplace-enquire:')) {
+        return marketplaceEnquiryButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
         return merchantOrderApprovalAdapter[method](input);
