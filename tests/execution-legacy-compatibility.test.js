@@ -279,6 +279,13 @@ test('Core legacy approval uses direct provider first and only falls back to an 
     async execute() { return { status: 'SUBMITTED', signedReceiptVerified: true, executionId: 'exec_1', providerReference: 'DHA-123' }; },
     async verify() { return { verified: true, evidence: { reference: 'DHA-123', confirmedAt: '2026-12-23T05:00:00.000Z', sourceUrl: 'https://example.gov.za/receipt' } }; }
   };
+  let directCalled = false;
+  const direct = {
+    async prepare() { return { preview: {}, operation: {} }; },
+    async execute() { directCalled = true; return { status: 'SUBMITTED', signedReceiptVerified: true, executionId: 'exec_1', providerReference: 'DHA-DIRECT-123' }; },
+    async verify() { return { verified: true, evidence: { reference: 'DHA-DIRECT-123', confirmedAt: '2026-12-23T05:00:00.000Z', sourceUrl: 'https://example.gov.za/receipt' } }; }
+  };
+  registry.register({ provider: 'sa-government-direct-home-affairs', domains: ['applications'], adapter: direct });
   registry.register({ provider: 'sa-government-submissions', domains: ['applications'], adapter: partner });
   const service = new ExecutionService({
     registry, store, clock: () => '2026-12-23T05:01:00.000Z'
@@ -288,6 +295,8 @@ test('Core legacy approval uses direct provider first and only falls back to an 
     approvedAt: '2026-12-23T05:01:00.000Z'
   });
   assert.equal(result.status, 'COMPLETED');
+  assert.equal(result.providerReference, 'DHA-DIRECT-123');
+  assert.equal(directCalled, true);
   assert.equal(claimed, true);
   assert.equal(completed, true);
 });
