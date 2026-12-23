@@ -190,3 +190,6 @@ Remaining cutover gates:
 - Delivery is idempotent by the Core application-pack idempotency key. Each artifact is marked `SENDING` before the provider call, then `SENT` only with a provider message ID. An ambiguous send is quarantined as `UNCERTAIN` and is not blindly resent. Completed deliveries replay their stored receipt without sending duplicate files.
 - The download endpoint accepts only short-lived random tokens, private application-pack object keys and PDF filenames; bytes are read from the existing private resume store and returned with no-store headers.
 - This closes the missing Core application-pack file-delivery callback at source level. The Worker still needs runtime verification of Green-API file delivery, callback receipt persistence and recovery from uncertain provider outcomes. No tests have been run.
+
+
+- Core application-pack file delivery revalidates the sender Durable Object fence immediately before the provider send and after the provider response. If ownership is lost after a send, the durable artifact state remains `SENDING`/uncertain and is not resent automatically.
