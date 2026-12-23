@@ -7,7 +7,7 @@ function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'
   const task={
     schemaVersion:1,taskId:'task-cv-1',actorId,status:'PREPARED',version:4,
     preparedActionRef:{
-      kind:'CANDIDATE_CV_DRAFT',cvObjectKey:'generated-cv/object-1',
+      kind:'CANDIDATE_CV_DRAFT',candidateId:'candidate-1',candidateProfileUpdatedAt:1,cvObjectKey:'generated-cv/object-1',
       cvSha256:taskHash,approvalId,approvalStateVersion:1,
       approvalStatus:'PENDING_CANDIDATE_REVIEW'
     }
@@ -37,7 +37,8 @@ function harness({ actorId='27820000000', approvalStatus='PENDING', taskHash='a'
       approvals.set(id,structuredClone(next));return true;
     }
   };
-  const adapter=createCandidateCvReviewButtonAdapter({approvalStore,taskStore});
+  const db={prepare(){return {bind(){return this;},async first(){return {updated_at:1};}};}};
+  const adapter=createCandidateCvReviewButtonAdapter({db,approvalStore,taskStore});
   const input={actorId,envelope:{
     provider:'GREEN_API',eventId:'wamid-cv-review-1',actorId,
     authenticatedRecipientPhone:actorId,
