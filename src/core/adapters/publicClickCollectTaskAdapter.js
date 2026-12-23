@@ -78,7 +78,7 @@ export function resolvePublicClickCollectAnswerSchema(journey) {
       if (journey.data.awaiting === 'candidate') return Array.isArray(journey.data.candidates) && journey.data.candidates.some((candidate) => candidate.id === answer.trim());
       if (journey.data.awaiting === 'fulfilment') return Boolean(normaliseFulfilment(answer));
       if (journey.data.awaiting === 'basket') return answer.trim().length <= 500;
-      if (journey.data.awaiting === 'customer_email') return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer.trim()) && answer.trim().length <= 254;
+      if (journey.data.awaiting === 'customer_email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answer.trim()) && answer.trim().length <= 254;
       return answer.trim().length <= max;
     }
   });
@@ -274,7 +274,7 @@ export function createPublicClickCollectTaskAdapter({
     }
     if (typeof actorId !== 'string' || !actorId.trim() || typeof taskId !== 'string' || !taskId.trim() ||
         !Array.isArray(basket) || basket.length < 1 || basket.length > 100 ||
-        typeof customerEmail !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail.trim()) || customerEmail.trim().length > 254) {
+        typeof customerEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim()) || customerEmail.trim().length > 254) {
       return fail('MERCHANT_ORDER_SELECTION_INVALID');
     }
     const found = await getTask(taskStore, actorId, taskId);
