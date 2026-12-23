@@ -35,3 +35,9 @@ test('retired Duffel facade requires passenger approval, verified payment and pr
   assert.equal(unconfigured.success, false);
   assert.equal(unconfigured.code, 'AERONOLOGY_NOT_CONFIGURED');
 });
+
+test('travel compatibility facades reuse the injected Aeronology provider instance', () => {
+  const sharedAdapter = new AeronologyAdapter();
+  const engine = new DuffelFlightEngine('unused', { aeronologyAdapter: sharedAdapter });
+  assert.equal(engine.consortium.aeronology, sharedAdapter);
+});
