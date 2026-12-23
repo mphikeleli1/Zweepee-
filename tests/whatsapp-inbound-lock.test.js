@@ -145,3 +145,52 @@ test('sender lease is exactly 90 seconds and fencing increases after expiry', as
   assert.ok(secondGrant.fence > firstGrant.fence, 'reclaimed lease must receive a higher fencing number');
   assert.equal((await lockRequest(instance, '/inbound-lock/release', firstToken)).status, 409);
 });
+
+
+async function employmentOwnerRequest(instance, action, proof) {
+  return instance.fetch(new Request('https://do.example/employment-owner/' + action, {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(proof)
+  }));
+}
+
+test('employment owner handover reserves, commits and safely replays the same Core commit', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const reservationId = '22222222-2222-4222-8222-222222222222';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'a'.repeat(64), reservationId
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  const reserved = await employmentOwnerRequest(instance, 'reserve', proof);
+  assert.equal(reserved.status, 200);
+  assert.equal((await reserved.json()).owner, 'TRANSFER_PENDING');
+  const committed = await employmentOwnerRequest(instance, 'commit', proof);
+  assert.equal(committed.status, 200);
+  const committedBody = await committed.json();
+  assert.equal(committedBody.owner, 'CORE');
+  const replay = await employmentOwnerRequest(instance, 'commit', proof);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).replay, true);
+  assert.equal(state.values.get('employment-onboarding-owner').owner, 'CORE');
+});
+
+test('employment owner reservation cannot be committed by another actor or source snapshot', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'a'.repeat(64), reservationId:'22222222-2222-4222-8222-222222222222'
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'reserve', proof)).status, 200);
+  const mismatch = await employmentOwnerRequest(instance, 'commit', {
+    ...proof, sourceHash:'b'.repeat(64)
+  });
+  assert.equal(mismatch.status, 409);
+  assert.equal(state.values.get('employment-onboarding-owner').owner, 'TRANSFER_PENDING');
+});
