@@ -3,27 +3,11 @@
  * Uses canonical task intent/destination evidence and source-backed guides.
  * It prepares a checklist and official route only; it never submits applications.
  */
-import { getHeavyweightGuide } from '../../lib/heavyweightGuides.js';
+import { getSaPublicServiceGuide, resolveSaPublicServiceDestination } from '../../lib/saPublicServiceRegistry.js';
 import { createJourney, getJourney, advanceJourney, resumeJourney } from '../journeys/journeyManager.js';
 import { getTask, transitionTask } from '../tasks/taskManager.js';
 
 const ADAPTER = 'core.sa-service-preparation.v1';
-const DESTINATIONS = Object.freeze({
-  SASSA: 'SASSA',
-  NSFAS: 'NSFAS',
-  TAX_SARS: 'SARS',
-  HOME_AFFAIRS: 'HOME_AFFAIRS',
-  CIPC: 'CIPC',
-  MUNICIPAL: 'MUNICIPAL',
-  CCMA: 'CCMA',
-  LICENSING: 'LICENSING',
-  BUSINESS_REGULATORY: 'BUSINESS_REGULATORY',
-  AGRICULTURE: 'AGRICULTURE',
-  TENDERS: 'TENDERS',
-  RENTAL_HOUSING: 'RENTAL_HOUSING',
-  HEALTH: 'HEALTH',
-  LEGAL: 'LEGAL'
-});
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const entityValue = (task, types) => {
   const entity = Array.isArray(task?.entities)
@@ -31,32 +15,18 @@ const entityValue = (task, types) => {
     : null;
   return typeof entity?.value === 'string' ? entity.value.trim().slice(0, 80) : '';
 };
-const normalizeKey = (value) => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-const DESTINATION_ALIASES = Object.freeze({
-  HOME_AFFAIRS: 'HOME_AFFAIRS', DHA: 'HOME_AFFAIRS', EHOMEAFFAIRS: 'HOME_AFFAIRS',
-  SASSA: 'SASSA', SOCIAL_GRANTS: 'SASSA', SOCIAL_GRANT: 'SASSA',
-  NSFAS: 'NSFAS', STUDENT_FUNDING: 'NSFAS',
-  SARS: 'SARS', TAX: 'SARS', TAX_SARS: 'SARS',
-  CIPC: 'CIPC', COMPANY_REGISTRATION: 'CIPC', BUSINESS_REGISTRATION: 'CIPC',
-  MUNICIPAL: 'MUNICIPAL', MUNICIPALITY: 'MUNICIPAL', MUNICIPAL_SERVICES: 'MUNICIPAL',
-  CITY_OF_JOHANNESBURG: 'MUNICIPAL', JOHANNESBURG: 'MUNICIPAL', JOBURG: 'MUNICIPAL',
-  CITY_OF_TSHWANE: 'MUNICIPAL', TSHWANE: 'MUNICIPAL', PRETORIA: 'MUNICIPAL',
-  EKURHULENI: 'MUNICIPAL', CITY_POWER: 'MUNICIPAL', CITY_OF_CAPE_TOWN: 'MUNICIPAL',
-  CCMA: 'CCMA', LABOUR_DISPUTE: 'CCMA', LABOUR: 'CCMA',
-  LICENSING: 'LICENSING', LICENCE: 'LICENSING', PERMIT: 'LICENSING', PERMITS: 'LICENSING',
-  BUSINESS_REGULATORY: 'BUSINESS_REGULATORY', BUSINESS_APPROVAL: 'BUSINESS_REGULATORY',
-  BUSINESS_LICENCE: 'BUSINESS_REGULATORY', REGULATORY_APPROVAL: 'BUSINESS_REGULATORY',
-  AGRICULTURE: 'AGRICULTURE', FARMING: 'AGRICULTURE', AGRICULTURAL_SUPPORT: 'AGRICULTURE',
-  TENDERS: 'TENDERS', PUBLIC_TENDERS: 'TENDERS', PROCUREMENT: 'TENDERS',
-  RENTAL_HOUSING: 'RENTAL_HOUSING', RENTAL_DISPUTE: 'RENTAL_HOUSING', TENANCY_DISPUTE: 'RENTAL_HOUSING',
-  HEALTH: 'HEALTH', HEALTH_REGULATOR: 'HEALTH', PRACTITIONER_COMPLAINT: 'HEALTH', MEDICAL_SCHEME_COMPLAINT: 'HEALTH',
-  LEGAL: 'LEGAL', LEGAL_AID: 'LEGAL', LEGAL_SUPPORT: 'LEGAL',
-});
 const destinationFromTask = (task) => {
   const explicit = entityValue(task, ['destination', 'destination_id', 'service']);
-  const key = normalizeKey(explicit);
-  if (DESTINATION_ALIASES[key]) return DESTINATION_ALIASES[key];
-  return DESTINATIONS[task?.intent] || (task?.intent === 'BUSINESS_REGISTRATION' ? DESTINATIONS.CIPC : null);
+  return resolveSaPublicServiceDestination(explicit) ||
+    resolveSaPublicServiceDestination(task?.intent);
+};
+const isGovernmentServiceTask = (item, journeys = []) => {
+  if (!item || item.capabilityId !== 'services.sa_administration') return false;
+  if (['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent)) return true;
+  if (['SA_PUBLIC_SERVICE_PREPARATION', 'SA_GOVERNMENT_APPLICATION_LIST', 'SA_GOVERNMENT_APPLICATION_RESUME'].includes(item.preparedActionRef?.kind)) return true;
+  return journeys.some((journey) => journey?.actorId === item.actorId &&
+    journey?.taskId === item.taskId && journey?.capability === 'services.sa_administration' &&
+    journey?.data?.adapter === ADAPTER);
 };
 const PREFILL_ENTITY_ALIASES = Object.freeze({
   grant_type: 'grantType', request_type: 'requestType', academic_year: 'academicYear',
@@ -89,7 +59,7 @@ const destinationQuestion = {
   answerContract: { type: 'free_text', maxLength: 1200 }
 };
 const questionFor = (destination, index) => {
-  const step = getHeavyweightGuide(destination)?.steps?.[index];
+  const step = getSaPublicServiceGuide(destination)?.steps?.[index];
   return step ? {
     questionId: 'sa-service:' + destination.toLowerCase() + ':' + step.key,
     text: step.question,
@@ -130,7 +100,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
   }
 
   async function prepare(actorId, task, destination, answers, now) {
-    const guide = getHeavyweightGuide(destination);
+    const guide = getSaPublicServiceGuide(destination);
     if (!guide || typeof guide.officialUrl !== 'string' || !guide.officialUrl.startsWith('https://')) {
       return fail('SA_SERVICE_OFFICIAL_GUIDE_UNAVAILABLE');
     }
@@ -182,7 +152,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         const saved = actorTasks.filter((item) =>
           item.actorId === actorId &&
           item.capabilityId === this.capabilityId &&
-          !['GOVERNMENT_APPLICATIONS_LIST', 'GOVERNMENT_APPLICATION_RESUME'].includes(item.intent) &&
+          isGovernmentServiceTask(item, actorJourneys) &&
           ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status)
         ).sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
         const applications = saved.slice(0, 10).map((item, index) => {
@@ -214,7 +184,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         catch (_) { return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true }); }
         if (!Array.isArray(actorTasks) || !Array.isArray(actorJourneys)) return fail('SA_SERVICE_RESUME_STATE_UNAVAILABLE', { retrySafe: true });
         const saved = actorTasks.filter((item) => item.actorId === actorId && item.capabilityId === this.capabilityId &&
-          !['GOVERNMENT_APPLICATIONS_LIST', 'GOVERNMENT_APPLICATION_RESUME'].includes(item.intent) &&
+          isGovernmentServiceTask(item, actorJourneys) &&
           ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status))
           .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
         const selection = (task.entities || []).find((item) => ['application_number', 'destination', 'service'].includes(String(item?.type || '').toLowerCase()));
@@ -225,7 +195,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
           if (!Number.isInteger(number) || number < 1 || number > 10) return fail('SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
           if (saved[number - 1]) selected = [saved[number - 1]];
         } else {
-          const destination = DESTINATION_ALIASES[normalizeKey(selection.value)];
+          const destination = resolveSaPublicServiceDestination(selection.value);
           if (!destination) return fail('SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND');
           selected = saved.filter((item) => destinationFromTask(item) === destination);
         }
@@ -285,7 +255,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         return fail('SA_SERVICE_JOURNEY_NOT_ACTIVE');
       }
       let destination = destinationFromTask(task);
-      let guide = destination ? getHeavyweightGuide(destination) : null;
+      let guide = destination ? getSaPublicServiceGuide(destination) : null;
       let answers = guide ? answersFromTask(task, guide) : {};
       let index = guide ? nextUnansweredStep(guide, answers) : 0;
       if (destination && guide && index >= guide.steps.length) {
@@ -320,15 +290,14 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
       let accepted = String(answer).trim();
 
       if (!destination) {
-        const normalized = normalizeKey(accepted);
-        destination = DESTINATION_ALIASES[normalized] || null;
+        destination = resolveSaPublicServiceDestination(accepted);
         if (!destination) return fail('SA_SERVICE_DESTINATION_NOT_RECOGNISED');
-        const guide = getHeavyweightGuide(destination);
+        const guide = getSaPublicServiceGuide(destination);
         if (!guide) return fail('SA_SERVICE_OFFICIAL_GUIDE_UNAVAILABLE');
         Object.assign(answers, answersFromTask(taskResult.task, guide));
         index = nextUnansweredStep(guide, answers);
       } else {
-        const guide = getHeavyweightGuide(destination);
+        const guide = getSaPublicServiceGuide(destination);
         const step = guide?.steps?.[index];
         if (!step) return fail('SA_SERVICE_STEP_NOT_FOUND');
         answers[step.key] = accepted;
