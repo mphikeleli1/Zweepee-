@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApproval } from '../src/core/policy/approvalManager.js';
+import { createApproval, consumeApproval } from '../src/core/policy/approvalManager.js';
 import { recordConsent } from '../src/core/policy/consentEvidence.js';
 import {
   attachTenderDocument, buildTenderDocumentPayloadHash,
@@ -118,7 +118,6 @@ test('recovers a Vault write after approval was consumed without downloading twi
   const taskStore = makeTaskStore(task);
   const { approvalStore, consentStore } = await evidence();
   const payloadHash = await buildTenderDocumentPayloadHash(request);
-  const { consumeApproval } = await import('../src/core/policy/approvalManager.js');
   const consumed = await consumeApproval(approvalStore, {
     approvalId: 'approval-1', actorId: request.actorId, taskId: request.taskId,
     actionId: TENDER_DOCUMENT_ATTACHMENT_ACTION, targetRef: request.taskId,
