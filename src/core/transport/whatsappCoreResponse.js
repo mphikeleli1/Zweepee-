@@ -35,7 +35,11 @@ const SAFE_FAILURE_MESSAGES = Object.freeze({
   INTERPRETATION_FAILED_CLOSED: "I couldn't safely understand that request. Nothing has been actioned. Please rephrase it.",
   INBOUND_EVENT_RECOVERY_REQUIRED: "Your request is saved, but its outcome needs checking before it can safely continue. It will not be submitted twice.",
   SA_SERVICE_DESTINATION_NOT_RECOGNISED: "Which South African service do you need: Home Affairs, SASSA, NSFAS, SARS, CIPC, municipal services or CCMA?",
-  SA_SERVICE_ANSWER_REJECTED: "I couldn't use that answer. Please reply to the current question with a short text answer."
+  SA_SERVICE_ANSWER_REJECTED: "I couldn't use that answer. Please reply to the current question with a short text answer.",
+  SA_SERVICE_APPLICATION_SELECTION_REQUIRED: "Which numbered government application would you like to continue?",
+  SA_SERVICE_APPLICATION_SELECTION_NOT_FOUND: "I couldn't match that selection to one of your saved government applications. Please ask me to list them again.",
+  SA_SERVICE_APPLICATION_SELECTION_AMBIGUOUS: "You have more than one saved application for that service. Please ask me to list your applications and choose its number.",
+  SA_SERVICE_APPLICATION_NOT_PAUSED_OR_NOT_RESUMABLE: "That saved application is not currently paused at a resumable step. I haven't changed it."
 });
 
 function merchantOrderSummary(result) {
@@ -510,6 +514,9 @@ export function renderWhatsAppCoreOutcome(result) {
     }
     if (dashboard) {
       return { text: 'Your professional work overview:\n' + dashboard, handled: true, outcome, retrySafe: false };
+    }
+    if (outcome === 'SA_SERVICE_PREPARATION_RESUMED' && detail) {
+      return { text: 'I have reopened your saved government application. Let’s continue:\n' + detail, handled: true, outcome, retrySafe: false };
     }
     if (outcome === 'EXPLAIN_PENDING_QUESTION' && detail) {
       return { text: OUTCOME_MESSAGES[outcome] + "\n" + detail, handled: true, outcome, retrySafe: false };
