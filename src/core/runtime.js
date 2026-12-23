@@ -1050,9 +1050,21 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantCourier.bookOrRecover(input);
     },
-    submitUniversalMerchantOrder(input = {}) {
-      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
-      return universalMerchantCheckout.submitOrRecover(input);
+    async submitUniversalMerchantOrder(input = {}) {
+      if (previewOnly) return { ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const submitted = await universalMerchantCheckout.submitOrRecover(input);
+      if (!submitted?.ok || !['MERCHANT_ORDER_ACCEPTED','MERCHANT_ORDER_ALREADY_ACCEPTED'].includes(submitted.outcome)) {
+        return submitted;
+      }
+      const found = await universalMerchantOrders.getOwnedOrder(input.actorId,input.orderId);
+      if (!found?.ok || found.order.fulfilment_method !== 'DELIVERY') return submitted;
+      const courier = await universalMerchantCourier.bookOrRecover(input);
+      return {
+        ...submitted,
+        courier: courier?.ok
+          ? { ok:true, outcome:courier.outcome, bookingId:courier.bookingId || null, trackingUrl:courier.trackingUrl || null }
+          : { ok:false, code:courier?.code || 'MERCHANT_COURIER_BOOKING_PENDING', retrySafe:courier?.retrySafe === true }
+      };
     },
     settleUniversalMerchantPayment(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
