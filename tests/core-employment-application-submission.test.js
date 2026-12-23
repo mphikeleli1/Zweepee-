@@ -21,7 +21,7 @@ function approvedSnapshot() {
   };
 }
 
-function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,updatedAt=Date.now(),invalidHash=false}={}) {
+function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,updatedAt=Date.now(),invalidHash=false,revokeOnClaim=false,closeVacancyOnClaim=false}={}) {
   const snapshot=approvedSnapshot();
   const snapshotJson=JSON.stringify(snapshot);
   const row={
@@ -94,7 +94,10 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
           const ok=applicationId===row.application_id&&row.status==='QUEUED'&&row.approval_status==='APPROVED'&&
             candidate.application_mandate===1&&!candidate.consent_revoked_at&&vacancy.status==='ACTIVE'&&
             vacancy.source_verified===1&&(vacancy.expires_at==null||vacancy.expires_at>validAt)&&sourceFresh;
-          if(ok){row.status='SUBMITTING';row.updated_at=at;}
+          if(ok){row.status='SUBMITTING';row.updated_at=at;
+            if(revokeOnClaim){candidate.application_mandate=0;candidate.consent_revoked_at=at;}
+            if(closeVacancyOnClaim)vacancy.status='CLOSED';
+          }
           return {meta:{changes:ok?1:0}};
         }
         if(sql.startsWith('UPDATE employment_applications SET status=?')) {
@@ -103,7 +106,9 @@ function makeDb({status='QUEUED',candidateMandate=1,consentRevokedAt=null,update
           if(sql.includes('approval_status=?'))approvalStatus=values[index++];
           const extra=[];
           if(sql.includes('submission_channel=?'))extra.push('submission_channel','provider_reference','submitted_at');
-          const appIndex=values.length-2;
+          const statusList=sql.match(/status IN \\(([^)]*)\\)/);
+          const fromCount=statusList?statusList[1].split(',').length:1;
+          const appIndex=values.length-fromCount-1;
           const applicationId=values[appIndex];
           const from=values.slice(appIndex+1);
           const ok=applicationId===row.application_id&&from.includes(row.status);
@@ -298,4 +303,52 @@ test('concurrent Core dispatchers cannot claim the same application twice',async
   assert.equal(providerCalls,1);
   assert.equal(db.row.status,'SUBMITTED');
   assert.equal(results.reduce((sum,item)=>sum+(item.applicationsSubmitted||0),0),1);
+});
+
+test('a late provider confirmation resolves the same application after stale recovery quarantines it',async()=>{
+  const db=makeDb();
+  let providerCalls=0;
+  let coordinator;
+  coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){
+      providerCalls++;
+      const recovered=await coordinator.reconcileStaleSubmissions({
+        staleAfterMs:60*1000,now:Date.now()+10*60*1000
+      });
+      assert.equal(recovered.reconciled,1);
+      return {success:true,submitted:true,reference:'LATE-CONFIRMED-1',channel:'LEVER'};
+    }}
+  });
+  const result=await coordinator.dispatch();
+  assert.equal(result.applicationsSubmitted,1);
+  assert.equal(providerCalls,1);
+  assert.equal(db.row.status,'SUBMITTED');
+  assert.equal(db.row.provider_reference,'LATE-CONFIRMED-1');
+  assert.equal(db.events.some(item=>item.event_type==='SUBMISSION_UNCERTAIN'),true);
+  assert.equal(db.events.some(item=>item.event_type==='SUBMITTED'),true);
+});
+
+test('Core rechecks vacancy validity after claim and before provider handoff',async()=>{
+  const db=makeDb({closeVacancyOnClaim:true});
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){providerCalls++;return {success:true,submitted:true,reference:'must-not-send'};}}
+  });
+  const result=await coordinator.dispatch();
+  assert.equal(result.applicationsExpired,1);
+  assert.equal(db.row.status,'EXPIRED');
+  assert.equal(providerCalls,0);
+});
+
+test('Core rechecks candidate mandate after claim and before provider handoff',async()=>{
+  const db=makeDb({revokeOnClaim:true});
+  let providerCalls=0;
+  const coordinator=createEmploymentApplicationSubmissionCoordinator({
+    db,provider:{async submitApplication(){providerCalls++;return {success:true,submitted:true,reference:'must-not-send'};}}
+  });
+  const result=await coordinator.dispatch();
+  assert.equal(result.applicationsCancelledAfterClaim,1);
+  assert.equal(db.row.status,'CANCELLED');
+  assert.equal(db.row.approval_status,'REVOKED');
+  assert.equal(providerCalls,0);
 });
