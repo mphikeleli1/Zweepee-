@@ -83,6 +83,98 @@ export function createUniversalMerchantOrderStore(db) {
       return { ok: true, order: saved, replay: Number(result?.meta?.changes || 0) !== 1 };
     },
 
+    async importLegacyPaidFoodOrder(input = {}, now = Date.now()) {
+      const basket = Array.isArray(input.basket) ? input.basket : [];
+      const bookingId = input.existingCourierBookingId || null;
+      const trackingUrl = input.existingCourierTrackingUrl || null;
+      const existingStatus = String(input.existingDeliveryStatus || '').toUpperCase();
+      const provider = String(input.courierProviderId || '').toUpperCase();
+      const orderId = 'food-' + String(input.legacyOrderId || '');
+      const taskId = 'food-task-' + String(input.legacyOrderId || '');
+      const idempotencyKey = 'legacy-food:' + String(input.legacyOrderId || '') + ':paid';
+      const goods = input.goodsSubtotalCents;
+      const courier = input.courierAmountCents;
+      const margin = input.platformMarginCents;
+      const total = input.customerTotalCents;
+      const transactionId = String(input.paymentTransactionId || '');
+      const reference = String(input.paymentReference || '');
+      const expiresAt = input.courierQuoteExpiresAt;
+      const validBooking = bookingId === null ||
+        (typeof bookingId === 'string' && /^[A-Za-z0-9._:-]{6,160}$/.test(bookingId) &&
+         typeof trackingUrl === 'string' && (() => {
+           try { const u = new URL(trackingUrl); return u.protocol === 'https:' && !u.username && !u.password; }
+           catch { return false; }
+         })());
+      if (!id(input.actorId) || !id(orderId) || !id(taskId) || !id(idempotencyKey) ||
+          !/^[a-f0-9]{64}$/i.test(String(input.payloadHash || '')) ||
+          !String(input.legacyOrderId || '').match(/^[A-Za-z0-9_-]{1,80}$/) ||
+          !String(input.restaurantId || '').trim() || !String(input.restaurantName || '').trim() ||
+          !String(input.collectionAddress || '').trim() || !String(input.deliveryAddress || '').trim() ||
+          !validEmail(input.customerEmail) || !Array.isArray(basket) || !basket.length || basket.length > 100 ||
+          !cents(goods) || !cents(courier) || !cents(margin, true) ||
+          !cents(total) || goods + courier + margin !== total ||
+          !/^[A-Z0-9_-]{2,32}$/.test(provider) ||
+          !String(input.courierQuoteId || '').match(/^[A-Za-z0-9._:-]{3,160}$/) ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= 0 ||
+          !/^[A-Za-z0-9._:-]{8,160}$/.test(reference) ||
+          !/^[1-9][0-9]{0,19}$/.test(transactionId) ||
+          BigInt(transactionId) > 18446744073709551615n ||
+          !Number.isSafeInteger(input.paidAt) || input.paidAt <= 0 || !validBooking) {
+        return fail('LEGACY_FOOD_ORDER_IMPORT_INVALID');
+      }
+      for (const item of basket) {
+        if (!String(item?.itemId || '').trim() || !String(item?.name || '').trim() ||
+            !Number.isSafeInteger(item?.quantity) || item.quantity < 1 ||
+            !cents(item?.unitPriceCents) || !cents(item?.lineTotalCents) ||
+            item.lineTotalCents !== item.quantity * item.unitPriceCents) {
+          return fail('LEGACY_FOOD_ORDER_BASKET_INVALID');
+        }
+      }
+      if (basket.reduce((sum,item) => sum + item.lineTotalCents,0) !== goods) {
+        return fail('LEGACY_FOOD_ORDER_SUBTOTAL_MISMATCH');
+      }
+      let deliveryStatus = 'NOT_BOOKED';
+      let lifecycleStatus = Number(expiresAt) > now ? 'READY_FOR_COURIER' : 'RECONCILIATION_REQUIRED';
+      let bookingProvider = null;
+      if (bookingId) {
+        const map = {
+          BOOKED:'BOOKED', COURIER_BOOKED:'BOOKED', PICKED_UP:'PICKED_UP',
+          IN_TRANSIT:'IN_TRANSIT', DELIVERED:'DELIVERED', DELIVERY_FAILED:'FAILED'
+        };
+        deliveryStatus = map[existingStatus] || 'BOOKED';
+        bookingProvider = provider;
+        lifecycleStatus = deliveryStatus === 'DELIVERED' ? 'COMPLETED' :
+          deliveryStatus === 'FAILED' ? 'RECONCILIATION_REQUIRED' : 'IN_DELIVERY';
+      } else if (lifecycleStatus === 'RECONCILIATION_REQUIRED') {
+        deliveryStatus = 'UNCERTAIN';
+      }
+      const result = await db.prepare(\`
+        INSERT OR IGNORE INTO core_v2_merchant_orders
+          (order_id,actor_id,task_id,idempotency_key,payload_hash,merchant_id,merchant_name,merchant_category,
+           collection_address,delivery_address,fulfilment_method,basket_json,goods_subtotal_cents,
+           courier_provider_id,courier_quote_id,courier_amount_cents,courier_quote_expires_at,
+           platform_margin_cents,customer_total_cents,currency,customer_email,payment_provider,
+           payment_reference,payment_status,payment_transaction_id,payment_paid_at,
+           merchant_order_reference,merchant_status,courier_booking_id,courier_tracking_url,
+           courier_booking_provider,delivery_status,lifecycle_status,version,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,? ,?,'DELIVERY',?,?,?,?,?,?,?,?, 'ZAR',?,'PAYSTACK',?,'PAID',?,?,?,'ACCEPTED',?,?,?,?,?,1,?,?)
+      \`).bind(
+        orderId,input.actorId,taskId,idempotencyKey,input.payloadHash,
+        String(input.restaurantId),String(input.restaurantName).slice(0,160),'FOOD',
+        String(input.collectionAddress).slice(0,500),String(input.deliveryAddress).slice(0,500),
+        JSON.stringify(basket),goods,provider,String(input.courierQuoteId),courier,expiresAt,
+        margin,total,String(input.customerEmail).toLowerCase(),reference,transactionId,
+        input.paidAt,'FOOD-'+String(input.legacyOrderId),
+        bookingId,trackingUrl,bookingProvider,deliveryStatus,lifecycleStatus,now,now
+      ).run();
+      const saved = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE order_id=? LIMIT 1')
+        .bind(orderId).first();
+      if (!saved || saved.actor_id !== input.actorId ||
+          saved.payment_reference !== reference || saved.payment_transaction_id !== transactionId ||
+          saved.payload_hash !== input.payloadHash) return fail('LEGACY_FOOD_ORDER_IMPORT_CONFLICT');
+      return { ok:true, order:saved, replay:Number(result?.meta?.changes || 0) !== 1 };
+    },
+
     async getOwnedOrder(actorId, orderId) {
       if (!id(actorId) || !id(orderId)) return fail('MERCHANT_ORDER_IDENTITY_INVALID');
       const order = await db.prepare('SELECT * FROM core_v2_merchant_orders WHERE actor_id=? AND order_id=? LIMIT 1')
