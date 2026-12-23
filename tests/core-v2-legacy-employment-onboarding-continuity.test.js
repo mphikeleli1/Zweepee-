@@ -28,6 +28,7 @@ test('prepares a Core employment journey from the exact active legacy KV intervi
   assert.match(result.journeyInput.currentQuestion.text, /kind of work/i);
   assert.deepEqual(result.journeyInput.data.onboardingState, state);
   assert.equal(result.journeyInput.data.legacySource.sourceHash, result.sourceHash);
+  assert.equal(result.journeyInput.data.legacySource.verifiedPhone,'27821234567');
   assert.equal(result.writesPerformed, false);
   assert.equal(result.migrationReady, false);
 });
@@ -48,7 +49,7 @@ test('preserves a role-specific work-history interview without rebuilding its an
     }
   };
   const result = await inspectLegacyEmploymentOnboardingState({
-    snapshot: snapshot(state), identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-456'
+    snapshot: snapshot(state), identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1', senderAddress:'27821234567@c.us' }, taskId: 'task-456'
   });
   assert.equal(result.ok, true);
   assert.equal(result.journeyInput.currentQuestion.questionId,
@@ -67,7 +68,7 @@ test('paused, upload-dependent and completed employment states remain with legac
     { step: 'COMPLETED', data: {} }
   ]) {
     const result = await inspectLegacyEmploymentOnboardingState({
-      snapshot: snapshot(state), identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-789'
+      snapshot: snapshot(state), identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1', senderAddress:'27821234567@c.us' }, taskId: 'task-789'
     });
     assert.equal(result.ok, false);
     assert.equal(result.writesPerformed, undefined);
@@ -77,7 +78,7 @@ test('paused, upload-dependent and completed employment states remain with legac
 test('rejects malformed or unrecognised employment state without exposing a partial import', async () => {
   const malformed = await inspectLegacyEmploymentOnboardingState({
     snapshot: { ok: true, source: 'job_onboard_kv', key: 'job_onboard:27821234567@c.us', rawValue: '{bad json' },
-    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1' }, taskId: 'task-999'
+    identity: { actorId: 'actor:verified-123', verified: true, provider: 'META_WEBHOOK', channel: 'WHATSAPP', identityVersion: 'v1', senderAddress:'27821234567@c.us' }, taskId: 'task-999'
   });
   assert.equal(malformed.code, 'LEGACY_EMPLOYMENT_STATE_INVALID');
 
