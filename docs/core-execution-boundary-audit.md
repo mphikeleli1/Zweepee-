@@ -231,3 +231,5 @@ Remaining cutover gates:
 - Failed split-ledger writes, paid-order compare-and-set conflicts, and other settlement failures remain failed webhook processing outcomes so the provider can retry against the transaction-ID-idempotent settlement path.
 - Only a successful settlement result or a separately persisted unmatched/mismatch reconciliation result is acknowledged as handled.
 - Added a regression test for a split-ledger write failure; it has not been run. This is source-level correction only, not runtime verification.
+
+- The Worker now releases the exact owned Paystack webhook claim before returning 503 for a failed Core settlement, allowing provider retries to re-enter immediately instead of waiting for the stale-lease window. The release is token-scoped by the existing idempotency manager.
