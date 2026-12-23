@@ -260,9 +260,12 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   // Core owns application submission/recovery; the existing Lever adapter is
   // injected only as the external provider connection. The coordinator writes
   // the preserved Worker employment records through the same sender fence.
+  if (employmentApplicationProvider && (!fencedLegacyStateDb || !assertWriteOwnership)) {
+    throw new TypeError('Core employment submission requires the existing Worker employment D1 behind an active ownership fence');
+  }
   const employmentApplicationSubmission = employmentApplicationProvider
     ? createEmploymentApplicationSubmissionCoordinator({
-        db:employmentDomainDb, provider:employmentApplicationProvider, assertWriteOwnership
+        db:fencedLegacyStateDb, provider:employmentApplicationProvider, assertWriteOwnership
       })
     : null;
   // Food menu access is an explicit read-only compatibility dependency on the existing commerce DB.
