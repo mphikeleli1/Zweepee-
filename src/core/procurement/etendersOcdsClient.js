@@ -1,3 +1,5 @@
+import { tenderTerms } from './tenderMatching.js';
+
 /**
  * Direct read-only client for National Treasury's public eTenders OCDS API.
  *
@@ -11,7 +13,6 @@ const OFFICIAL_TENDERS_URL = 'https://www.etenders.gov.za/';
 const MAX_PAGE_SIZE = 1000;
 const MAX_PAGES = 3;
 const REQUEST_TIMEOUT_MS = 12000;
-const GENERIC_TERMS = new Set(['the', 'and', 'for', 'with', 'from', 'supply', 'delivery', 'goods', 'services', 'service', 'work', 'works', 'business', 'company', 'looking']);
 
 const fail = (code, extra = {}) => ({
   ok: false, code, source: 'NATIONAL_TREASURY_ETENDERS_OCDS', results: [], ...extra
@@ -62,11 +63,8 @@ function releaseToTender(release) {
 }
 
 function termsFor(input) {
-  return [input?.workScope, input?.industryCategory]
-    .filter((value) => typeof value === 'string')
-    .flatMap((value) => value.toLowerCase().split(/[^a-z0-9]+/))
-    .filter((word) => word.length >= 3 && !GENERIC_TERMS.has(word))
-    .slice(0, 24);
+  return tenderTerms([input?.workScope, input?.industryCategory]
+    .filter((value) => typeof value === 'string').join(' ')).slice(0, 24);
 }
 
 export function createEtendersOcdsClient({
