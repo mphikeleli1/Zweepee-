@@ -158,3 +158,17 @@ The existing Green-API workflows now share the same bounded request-scoped downl
 The Vault's source-event replay check now compares a SHA-256 digest of the actual bytes and the workflow/custody metadata, not merely filename and size. Reuse of one event key for different content or a different provider/workflow is rejected. Typed inbound recovery now catches adapter reconciliation exceptions and records a retry-safe recovery result rather than allowing the exception to escape the coordinator.
 
 **Remaining activation requirements, not code to guess at:** Meta media needs the actual configured Graph API access token/version and a normalized Meta media event from the Worker. Core's generic DOCUMENT/IMAGE adapter needs an explicit event-bound consent provider, a verified workflow-purpose resolver and an ownership-fenced Vault store; it is not registered by default. The D1+R2 write is not a cross-service atomic transaction, so hard-crash orphan-object cleanup remains a separate storage-maintenance requirement. Migration 0093 remains unapplied. No tests/builds/deployments were run.
+
+
+### Meta document/image intake wired to the existing secure engagement route — 23 December 2026
+
+The Worker now normalizes Meta Cloud API `document` and `image` message objects into request-local media metadata (media ID, declared MIME type and safe filename) and sends them through the same existing relationship-checked professional engagement upload path as Green-API. The provider media ID is not copied into a Core record or treated as a public URL.
+
+`saveWhatsAppDocumentToVault()` now selects the provider-specific resolver:
+- Green-API continues to use its trusted-host URL resolver.
+- Meta uses `createMetaMediaResolver()`, which resolves the media ID through Graph API, validates the returned HTTPS download host, rejects redirects, bounds download size/time, and keeps the access token and signed URL inside the adapter.
+- Both paths still require the existing engagement relationship and `UPLOAD_DOCUMENTS` authorization before the Vault write, and the encrypted Vault checks actual file bytes/MIME before accepting the document.
+
+Meta runtime configuration is intentionally explicit: `META_WHATSAPP_ACCESS_TOKEN` and `META_GRAPH_API_VERSION`. If either is absent or invalid, the upload fails closed and tells the sender that the file was not saved. No token or signed URL is logged or persisted.
+
+This is source integration only. It does not enable the generic Core DOCUMENT/IMAGE modality adapter, does not change Core database isolation, and does not apply migration 0093. Meta upload behavior has not been runtime-tested; verify the Meta app permissions, configured token/version and a real signed webhook in a controlled preview before enabling this route in production. No tests, builds, deployments or migrations were run.
