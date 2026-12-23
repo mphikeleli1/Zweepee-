@@ -4440,8 +4440,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                     throw new Error('FOOD_NOTIFICATION_RECIPIENT_NOT_VERIFIED');
                   }
                   const recipient = await foodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
-                  const phone = recipient?.address?.replace(/@c\\.us$/,'');
-                  const expectedPhone = String(o.to || '').replace(/@c\\.us$/,'').replace(/^\\+/,'');
+                  const phone = recipient?.address?.replace(/@c\.us$/,'');
+                  const expectedPhone = String(o.to || '').replace(/@c\.us$/,'').replace(/^\+/,'');
                   if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
                       recipient.provider !== 'GREEN_API' || typeof phone !== 'string' ||
                       !/^\\d{7,15}$/.test(phone) || phone !== expectedPhone) {
