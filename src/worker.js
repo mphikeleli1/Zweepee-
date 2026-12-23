@@ -2497,7 +2497,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               executionService: null,
               capabilityAdapters: {}, modalityAdapters: {},
               previewOnly: false,
-              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload)
+              sendResponseMessage: (to, payload) => transportAdapter.sendMessage(to, payload),
+              sendInteractiveApproval: (to, payload) => transportAdapter.sendInteractiveButtonsReply(to, payload)
             });
             coreResult = await coreBridge.handleFrontDoor({
               frontDoorInterpretation, messageText: incomingForIntent,
