@@ -143,7 +143,7 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
 
   return Object.freeze({
     capabilityId: 'services.sa_administration',
-    supportedIntents: Object.freeze(['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']),
+    supportedIntents: Object.freeze(['GOVERNMENT_APPLICATIONS_LIST', 'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']),
 
     async start({ actorId, task, now = Date.now() } = {}) {
       if (!actorId || task?.actorId !== actorId ||
@@ -152,6 +152,46 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
       }
       const found = await getTask(taskStore, actorId, task.taskId);
       if (!found.ok) return found;
+      if (task.intent === 'GOVERNMENT_APPLICATIONS_LIST') {
+        if (typeof taskStore.listByActor !== 'function') return fail('SA_SERVICE_APPLICATION_LIST_UNAVAILABLE', { retrySafe: true });
+        let actorTasks;
+        let actorJourneys;
+        try {
+          [actorTasks, actorJourneys] = await Promise.all([
+            taskStore.listByActor(actorId), journeyStore.listByActor(actorId)
+          ]);
+        } catch (_) { return fail('SA_SERVICE_APPLICATION_LIST_UNAVAILABLE', { retrySafe: true }); }
+        if (!Array.isArray(actorTasks) || !Array.isArray(actorJourneys)) {
+          return fail('SA_SERVICE_APPLICATION_LIST_UNAVAILABLE', { retrySafe: true });
+        }
+        const saved = actorTasks.filter((item) =>
+          item.actorId === actorId &&
+          item.capabilityId === this.capabilityId &&
+          ['GOV_APPLICATION', 'NSFAS', 'SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION'].includes(item.intent) &&
+          ['WAITING_FOR_USER_INPUT', 'PREPARED'].includes(item.status)
+        ).sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+        const applications = saved.slice(0, 10).map((item, index) => {
+          const journey = actorJourneys.find((entry) => entry.taskId === item.taskId &&
+            ['ACTIVE', 'PARKED'].includes(entry.status) &&
+            entry.capability === this.capabilityId && entry.data?.adapter === ADAPTER);
+          const destination = destinationFromTask(item) || item.preparedActionRef?.destination || 'South African public service';
+          return {
+            number: index + 1,
+            destination,
+            status: journey?.status === 'PARKED' ? 'PAUSED' :
+              item.status === 'WAITING_FOR_USER_INPUT' ? 'IN_PROGRESS' : 'PREPARED',
+            updatedAt: Number(item.updatedAt || item.createdAt || 0)
+          };
+        });
+        const listAction = { kind: 'SA_GOVERNMENT_APPLICATION_LIST', applications };
+        const savedList = await transitionTask(taskStore, {
+          actorId, taskId: task.taskId, expectedVersion: found.task.version,
+          nextStatus: 'PREPARED', patch: { preparedActionRef: listAction }
+        }, now);
+        return savedList.ok
+          ? { ok: true, outcome: 'SA_GOVERNMENT_APPLICATIONS_LISTED', task: savedList.task, applications }
+          : fail('SA_SERVICE_APPLICATION_LIST_SAVE_PENDING', { retrySafe: true });
+      }
       if (found.task.status === 'PREPARED') {
         return { ok: true, outcome: 'SA_SERVICE_PACK_ALREADY_PREPARED', task: found.task, replay: true };
       }
