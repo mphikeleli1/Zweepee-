@@ -161,3 +161,8 @@ Remaining cutover gates:
 - The Durable Object Core-owner commit is idempotent for the exact same actor, source hash and reservation; mismatched reservations remain rejected.
 - Added regression coverage for Durable Object commit replay, actor/source mismatch rejection, and exact-reservation abort. Tests are saved but have not been run.
 - The handover operation is exposed but is not yet invoked for live users. The legacy checkpoint inventory still marks employment profile/application state as requiring domain review, and the Core employment adapter's complete live ingress, profile/document continuity, application-pack continuity and provider execution have not been proven. Do not initiate a production ownership transfer or enable Core employment ingress until those remaining gates are closed.
+
+
+- The production Worker Core handoff now explicitly excludes employment tasks and employment-owned active-journal replies while the sender owner is `LEGACY`. Those requests continue through the legacy writer; a `CORE` owner enters Core only when the production Core flag, non-preview side-effect guards and Core D1 binding are present. This prevents the global Core ingress switch from accidentally sending a legacy-owned employment journey to Core before its handover.
+- Handover finalization can now complete after the original inbound webhook has finished: it updates only the identity-verified event's Core linkage fields, retaining the original sender alias and message binding, without requiring its old processing lease to remain active.
+- The source audit now checks that the Durable Object/Core handover API exists, the Core-owner path is explicitly gated, and legacy employment writes remain owner-restricted.
