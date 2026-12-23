@@ -59,7 +59,7 @@ No tender submission is enabled. Do not add a generic browser submission route. 
 
 ## Release gates
 
-1. Run the focused tender routing, OCDS client and task-adapter tests plus the full Core test suite. The focused tests cover Core task/journey ownership, replay, no-submission invariants, source failures, location uncertainty, and absence of the legacy TENDERS destination/guide.
+1. Run the focused tender routing, OCDS client, task-adapter and WhatsApp-response renderer tests plus the full Core test suite. The focused tests cover Core task/journey ownership, replay, no-submission invariants, source failures, location uncertainty, and absence of the legacy TENDERS destination/guide.
 2. Verify the live API response shape and pagination against real pages; record rate/timeout behaviour and malformed-page handling.
 3. Add durable source cursor/cache and scheduled refresh using the existing shared Core scheduling/outbox infrastructure, not a tender-specific scheduler.
 4. Add official source connectors only where their access terms and interfaces are verified.
