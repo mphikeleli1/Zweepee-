@@ -4,6 +4,7 @@ ALTER TABLE core_v2_merchant_orders ADD COLUMN customer_email TEXT;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_checkout_url TEXT;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_expires_at INTEGER;
 ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_transaction_id TEXT;
+ALTER TABLE core_v2_merchant_orders ADD COLUMN payment_paid_at INTEGER;
 
 CREATE TABLE IF NOT EXISTS core_v2_merchant_refunds (
   refund_id TEXT PRIMARY KEY,
