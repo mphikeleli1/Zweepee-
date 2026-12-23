@@ -119,14 +119,38 @@ export class IdempotencyManager {
       error.code = 'IDEMPOTENCY_OWNERSHIP_UNAVAILABLE';
       throw error;
     }
-    const row = await this.db.prepare(`SELECT status, lock_token FROM idempotency_events
+    const row = await this.db.prepare(`SELECT status, lock_token, updated_at FROM idempotency_events
       WHERE idempotency_key=? LIMIT 1`).bind(keyValue).first();
     if (row?.status !== 'PROCESSING' || row.lock_token !== ownerToken ||
+        Date.now() - Number(row.updated_at || 0) >= 120000 ||
         this.leaseLost.get(keyValue)?.() === true) {
       const error = new Error('Idempotency claim ownership was lost');
       error.code = 'IDEMPOTENCY_OWNERSHIP_LOST';
       throw error;
     }
+    return true;
+  }
+
+  // Stop renewing an unresolved claim without deleting it. The durable row
+  // remains PROCESSING for the stale window, then a later owner may reclaim it
+  // with the existing updated_at + lock_token compare-and-set.
+  async abandon(idempotencyKey, ownerToken = this.claimTokens.get(String(idempotencyKey))) {
+    const keyValue = String(idempotencyKey || '');
+    if (!this.db?.prepare || !keyValue || typeof ownerToken !== 'string' || !ownerToken) {
+      const error = new Error('A live D1 idempotency claim is required to abandon');
+      error.code = 'IDEMPOTENCY_OWNERSHIP_UNAVAILABLE';
+      throw error;
+    }
+    const lost = await this.stopLeaseRenewal(keyValue);
+    const row = await this.db.prepare(`SELECT status, lock_token FROM idempotency_events
+      WHERE idempotency_key=? LIMIT 1`).bind(keyValue).first();
+    if (lost || row?.status !== 'PROCESSING' || row.lock_token !== ownerToken) {
+      this.claimTokens.delete(keyValue);
+      const error = new Error('Idempotency claim ownership was lost before abandonment');
+      error.code = 'IDEMPOTENCY_OWNERSHIP_LOST';
+      throw error;
+    }
+    this.claimTokens.delete(keyValue);
     return true;
   }
 
