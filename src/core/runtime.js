@@ -1054,7 +1054,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return { ok:false,code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       const imported = await universalMerchantOrders.importLegacyPaidFoodOrder(input,input.now);
       if (!imported?.ok) return imported;
-      if (imported.order.lifecycle_status !== 'READY_FOR_COURIER') {
+      const mayBookOrRecover = imported.order.lifecycle_status === 'READY_FOR_COURIER' ||
+        (imported.order.lifecycle_status === 'IN_DELIVERY' &&
+         imported.order.delivery_status === 'BOOKING_PENDING' && !imported.order.courier_booking_id);
+      if (!mayBookOrRecover) {
         return { ...imported, courier:{ok:true,outcome:'LEGACY_FOOD_ORDER_IMPORTED_WITHOUT_NEW_BOOKING'} };
       }
       const courier = await universalMerchantCourier.bookOrRecover({
