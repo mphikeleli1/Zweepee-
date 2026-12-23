@@ -216,3 +216,72 @@ test('resumes the exact numbered actor-owned saved government application', asyn
   assert.equal(records.get(original.taskId).status, 'WAITING_FOR_USER_INPUT');
   assert.deepEqual(records.get(original.taskId).pendingQuestion, result.journey.currentQuestion);
 });
+
+
+test('resumed government application keeps its original task through preparation and portal handoff readiness', async () => {
+  const actorId = 'wa:27820000000';
+  const records = new Map();
+  const store = {
+    async get(owner, id) {
+      const value = records.get(id);
+      return owner === actorId && value?.actorId === owner ? structuredClone(value) : null;
+    },
+    async compareAndSwap(owner, id, version, status, next) {
+      const current = records.get(id);
+      if (owner !== actorId || !current || current.version !== version || current.status !== status) return false;
+      records.set(id, structuredClone(next));
+      return true;
+    },
+    async listByActor(owner) {
+      return owner === actorId ? [...records.values()].filter((item) => item.actorId === owner).map((item) => structuredClone(item)) : [];
+    }
+  };
+  const original = {
+    taskId: 'saved-sassa-continuation', actorId, capabilityId: 'services.sa_administration',
+    intent: 'SASSA', status: 'PLANNED', version: 1, entities: [],
+    pendingQuestion: null, confirmedInputs: [], createdAt: 10, updatedAt: 10
+  };
+  records.set(original.taskId, structuredClone(original));
+  const journeys = journeyStore();
+  const adapter = createSaServicePreparationTaskAdapter({ taskStore: store, journeyStore: journeys });
+  const started = await adapter.start({ actorId, task: original, now: 100 });
+  const firstAnswer = await adapter.advance({
+    actorId, journey: started.journey, answer: 'SASSA',
+    inboundEventId: 'resume-continuation:1', now: 110
+  });
+  assert.equal(firstAnswer.ok, true);
+  const parked = await interruptJourney(journeys, {
+    actorId, journeyId: firstAnswer.journey.journeyId, interruptingTaskId: 'task-interrupted-again'
+  }, 120);
+  assert.equal(parked.ok, true);
+
+  const request = {
+    taskId: 'resume-sassa-continuation', actorId, capabilityId: 'services.sa_administration',
+    intent: 'GOVERNMENT_APPLICATION_RESUME', status: 'PLANNED', version: 1,
+    entities: [{ type: 'application_number', value: '1' }], pendingQuestion: null,
+    confirmedInputs: [], createdAt: 30, updatedAt: 30
+  };
+  records.set(request.taskId, structuredClone(request));
+  const resumed = await adapter.start({ actorId, task: request, now: 130 });
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.resumedTask.taskId, original.taskId);
+
+  let journey = resumed.journey;
+  let outcome;
+  for (const [index, answer] of ['Older persons', 'New application', 'Gauteng', 'No notice received'].entries()) {
+    outcome = await adapter.advance({
+      actorId, journey, answer,
+      inboundEventId: 'resume-continuation:' + (index + 2),
+      now: 140 + index
+    });
+    assert.equal(outcome.ok, true);
+    journey = outcome.journey;
+  }
+  assert.equal(outcome.outcome, 'SA_SERVICE_PACK_PREPARED');
+  assert.equal(outcome.task.taskId, original.taskId);
+  assert.equal(outcome.task.status, 'PREPARED');
+  assert.equal(outcome.preparation.kind, 'SA_PUBLIC_SERVICE_PREPARATION');
+  assert.equal(outcome.preparation.destination, 'SASSA');
+  assert.equal(outcome.preparation.submissionStatus, 'NOT_SUBMITTED');
+  assert.equal(records.get(original.taskId).preparedActionRef.kind, 'SA_PUBLIC_SERVICE_PREPARATION');
+});
