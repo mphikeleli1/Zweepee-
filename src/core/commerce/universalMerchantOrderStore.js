@@ -118,10 +118,14 @@ export function createUniversalMerchantOrderStore(db) {
       return this.getOwnedOrder(actorId,orderId);
     },
 
-    async recordPaymentSession({ actorId, orderId, expectedVersion, provider, reference }, now = Date.now()) {
+    async recordPaymentSession({ actorId, orderId, expectedVersion, provider, reference, checkoutUrl, expiresAt }, now = Date.now()) {
+      let parsedUrl;
+      try { parsedUrl = new URL(checkoutUrl); } catch { return fail('MERCHANT_PAYMENT_SESSION_BINDING_INVALID'); }
       if (!id(actorId) || !id(orderId) || !Number.isSafeInteger(expectedVersion) ||
           typeof provider !== 'string' || !/^[A-Z0-9_-]{2,32}$/.test(provider) ||
-          typeof reference !== 'string' || !/^[A-Za-z0-9._:-]{8,160}$/.test(reference)) {
+          typeof reference !== 'string' || !/^[A-Za-z0-9._:-]{8,160}$/.test(reference) ||
+          parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= now) {
         return fail('MERCHANT_PAYMENT_SESSION_BINDING_INVALID');
       }
       const current = await this.getOwnedOrder(actorId, orderId);
@@ -129,15 +133,16 @@ export function createUniversalMerchantOrderStore(db) {
       const order = current.order;
       if (order.lifecycle_status !== 'PAYMENT_PENDING') return fail('MERCHANT_PAYMENT_NOT_PENDING');
       if (order.payment_status === 'PENDING' && order.payment_provider === provider &&
-          order.payment_reference === reference) return { ok: true, order, replay: true };
+          order.payment_reference === reference && order.payment_checkout_url === parsedUrl.toString() &&
+          Number(order.payment_expires_at) === expiresAt) return { ok: true, order, replay: true };
       if (order.version !== expectedVersion || order.payment_status !== 'INITIALIZING' ||
           order.payment_reference) return fail('MERCHANT_PAYMENT_SESSION_STATE_CONFLICT');
       const saved = await db.prepare(`UPDATE core_v2_merchant_orders
-        SET payment_provider=?,payment_reference=?,payment_status='PENDING',
-            version=version+1,updated_at=?
+        SET payment_provider=?,payment_reference=?,payment_checkout_url=?,payment_expires_at=?,
+            payment_status='PENDING',version=version+1,updated_at=?
         WHERE actor_id=? AND order_id=? AND version=? AND lifecycle_status='PAYMENT_PENDING'
           AND payment_status='INITIALIZING' AND payment_reference IS NULL`)
-        .bind(provider,reference,now,actorId,orderId,expectedVersion).run();
+        .bind(provider,reference,parsedUrl.toString(),expiresAt,now,actorId,orderId,expectedVersion).run();
       if (Number(saved?.meta?.changes || 0) !== 1) return fail('MERCHANT_PAYMENT_SESSION_STATE_CONFLICT');
       return this.getOwnedOrder(actorId,orderId);
     },
