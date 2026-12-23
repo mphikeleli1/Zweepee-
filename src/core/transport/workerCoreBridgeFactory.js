@@ -1149,7 +1149,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
             actorId: identity.actorId, provider: input.provider, inboundEventId: input.eventId,
             taskId: tenderResult.task.taskId,
             executionId: 'public-tender-response:' + tenderResult.task.taskId + ':' + tenderResult.outcome,
-            recipient: identity.address.replace(/@c\\.us$/, ''), responseText: tenderResponseText
+            recipient: identity.address.replace(/@c\.us$/, ''), responseText: tenderResponseText
           }, typeof input.now === 'function' ? input.now() : Date.now());
           if (!queued?.ok) {
             return { ...result, tenderResponseDelivery: { ok: false, code: queued.code || 'TENDER_RESPONSE_QUEUE_FAILED' } };
