@@ -1066,6 +1066,14 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantRefunds.requestRefund(input);
     },
+    getUniversalMerchantRefundReviewers(orderId, now = Date.now()) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantOrders.listRefundReviewersForOrder(orderId, now);
+    },
+    getUniversalMerchantRefund(refundId) {
+      if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
+      return universalMerchantOrders.getRefundById(refundId);
+    },
     approveAndSubmitUniversalMerchantRefund(input = {}) {
       if (previewOnly) return Promise.resolve({ ok: false, code: 'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' });
       return universalMerchantRefunds.approveAndSubmitRefund(input);
