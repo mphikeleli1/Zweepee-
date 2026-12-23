@@ -123,7 +123,6 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const workerLegacyDispatchMarkers = [
     'new WhatsAppSessionEngine(',
     'sessionEngine.handleIncomingMessage(',
-    'new JobSeekerOnboardingEngine(',
     'new AgentExecutionEngine(',
     'new PersonalAgent(',
     'classifyMessage(env,'
@@ -137,7 +136,6 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     "if (greenMessage?.media?.kind === 'document')",
     "if (greenMessage?.media)",
     "sessionEngine.universalExecution?.googleOAuth",
-    "new JobSeekerOnboardingEngine(env.USERS_KV)",
     "new RestaurantMenuService(env?.DB)",
     "fulfillVerifiedFoodOrder({ env, restaurantOrders"
   ].filter(marker => worker.includes(marker));
@@ -173,6 +171,7 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
   const executionAuthorities = [
     ['src/execution/index.js', /export class ExecutionService/],
     ['src/core/adapters/employmentCandidateJourneyCoordinator.js', /export class EmploymentCandidateJourneyCoordinator/],
+    ['src/core/adapters/jobSeekerOnboardingCoordinator.js', /export class CoreJobSeekerOnboardingCoordinator/],
     ['src/whatsapp/sessionEngine.js', /export class WhatsAppSessionEngine/]
   ].filter(([file, pattern]) => pattern.test(get(file))).map(([file]) => file);
 
@@ -402,8 +401,9 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
       employmentJourney.includes('async saveCandidateApplicationAnswer('),
     legacyEmploymentEngineFileRetired:
       !contents.has('src/employment/journeyEngine.js') &&
-      !worker.includes('EmploymentJourneyEngine') &&
-      !session.includes('EmploymentJourneyEngine'),
+      !contents.has('src/employment/jobOnboarding.js') &&
+      !worker.includes('EmploymentJourneyEngine') && !session.includes('EmploymentJourneyEngine') &&
+      !worker.includes('JobSeekerOnboardingEngine') && !session.includes('JobSeekerOnboardingEngine'),
     candidateMatchingRemainsSeparateAndFenced:
       employmentMatchRefreshTask.includes('refreshAuthorisedCampaigns()') &&
       employmentMatchRefreshTask.includes('createCoreV2Runtime({env,assertWriteOwnership:assertLeaseOwnership})') &&
