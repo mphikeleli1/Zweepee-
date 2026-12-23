@@ -1831,6 +1831,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         const recipient = input?.envelope?.authenticatedRecipientPhone;
         const provider = input?.envelope?.provider;
         const inboundEventId = input?.envelope?.eventId;
+        let paymentNotice = null;
         if (order && typeof recipient === 'string' && /^\d{7,15}$/.test(recipient) &&
             typeof provider === 'string' && typeof inboundEventId === 'string') {
           const money = Number.isSafeInteger(order.customer_total_cents)
@@ -1842,7 +1843,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
             : 'Your order approval is recorded. Secure checkout is not available yet (' +
               String(payment?.code || 'PAYMENT_SETUP_UNAVAILABLE') +
               '). No payment has been taken. mrAI will not submit the order until payment is verified.';
-          await responseOutbox.enqueue({
+          paymentNotice = await responseOutbox.enqueue({
             actorId: input.actorId, provider, inboundEventId,
             taskId: order.task_id,
             executionId: 'merchant-payment:' + approved.orderId,
@@ -1853,7 +1854,9 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
           outcome: payment.outcome, provider: payment.provider,
           amountCents: payment.amountCents, currency: payment.currency,
           expiresAt: payment.expiresAt
-        } : { ok: false, code: payment?.code || 'PAYMENT_SETUP_UNAVAILABLE' } };
+        } : { ok: false, code: payment?.code || 'PAYMENT_SETUP_UNAVAILABLE' },
+        paymentNotice: paymentNotice?.ok ? { queued: true, created: paymentNotice.created === true } :
+          { queued: false, code: paymentNotice?.code || 'PAYMENT_NOTICE_CONTEXT_UNAVAILABLE' } };
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-collected:')) {
         return merchantCollectionConfirmationAdapter[method](input);
