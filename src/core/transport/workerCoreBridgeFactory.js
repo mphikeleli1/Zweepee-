@@ -1465,6 +1465,37 @@ export function createWorkerCoreBridge({
         quickReplies,delivery};
     },
     prepareAndSendUniversalMerchantOrderApproval,
+    async submitUniversalMerchantOrder(input = {}) {
+      if (previewOnly) return { ok:false, code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
+      const identity = await resolveActor({
+        provider:input.provider,eventId:input.eventId,
+        workerClaimToken:input.workerClaimToken,senderAddress:input.senderAddress,
+        now:Number.isSafeInteger(input.now)?input.now:Date.now()
+      });
+      if (!identity?.ok) return identity;
+      const now = Number.isSafeInteger(input.now)?input.now:Date.now();
+      const result = await runtime.submitUniversalMerchantOrder({
+        actorId:identity.actorId,orderId:input.orderId,now
+      });
+      if (!result?.ok) return result;
+      const found = await runtime.universalMerchantOrders.getOwnedOrder(identity.actorId,input.orderId);
+      if (found?.ok && responseDispatcher && typeof input.eventId === 'string') {
+        const phone = identity.address.replace(/@c\\.us$/,'');
+        if (/^\\d{7,15}$/.test(phone)) {
+          const courier = result.courier;
+          const responseText = courier?.ok && courier.trackingUrl
+            ? 'Your order '+input.orderId+' has been accepted and your courier is booked. Track it here: '+courier.trackingUrl
+            : 'Your order '+input.orderId+' has been accepted by the merchant. Courier booking is being confirmed; I will update you when it is verified.';
+          const queued = await runtime.responseOutbox.enqueue({
+            actorId:identity.actorId,provider:'GREEN_API',inboundEventId:input.eventId,
+            taskId:found.order.task_id,executionId:'merchant-fulfilment:'+input.orderId,
+            recipient:phone,responseText
+          },now);
+          if (queued?.ok) await responseDispatcher.deliverPending(identity.actorId,{now});
+        }
+      }
+      return result;
+    },
     async bookUniversalMerchantCourier(input = {}) {
       if (previewOnly) return { ok:false, code:'CORE_PREVIEW_DOMAIN_ADAPTERS_DISABLED' };
       const identity = await resolveActor({
