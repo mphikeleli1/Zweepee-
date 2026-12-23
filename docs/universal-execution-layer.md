@@ -43,7 +43,7 @@ Each provider adapter implements:
 - verify(submission, context) -> verified flag + evidence from provider state.
 - Recommended: lookupByIdempotencyKey(key, context) to reconcile uncertain outcomes before retrying.
 
-The shared service owns lifecycle and policy. Provider adapters own API details. AI intent discovery cannot invent execution parameters.
+The shared service owns lifecycle and policy. Provider adapters own API details. AI intent discovery cannot invent execution parameters. Structural provider validation is centralised in `src/core/execution/providerAdapterContract.js` and reused by typed Core coordinators and the generic connector registry. The registry accepts one registration per provider identity, with all supported domains declared together; duplicate registrations are rejected rather than silently replacing an adapter. Typed payment, refund, merchant checkout, courier, travel, employment and professional-tool workflows retain their domain-specific state transitions and evidence rules, but must not create parallel generic registries or bypass Core ownership, approval, idempotency and reconciliation.
 
 ## Persistence
 The production store must provide durable, atomic compare-and-set transitions. The in-memory store shipped with this first implementation is for tests/local development only. Implement the production store with Cloudflare D1 transactions or Durable Objects. Store OAuth secrets in an encrypted token store, not execution rows.
