@@ -15,6 +15,7 @@ import { buildAssistantOperatingDashboard } from './orchestration/assistantOpera
 import { interruptJourney, getJourney } from './journeys/journeyManager.js';
 import { getTask, transitionTask, transitionTaskWithResponse } from './tasks/taskManager.js';
 import { createEmploymentTaskAdapter } from './adapters/employmentTaskAdapter.js';
+import { createWorkLifeTaskAdapter, resolveWorkLifeAnswerSchema } from './adapters/workLifeTaskAdapter.js';
 import { createEmploymentApplicationSubmissionCoordinator } from './adapters/employmentApplicationSubmissionCoordinator.js';
 import { EmploymentCandidateJourneyCoordinator } from './adapters/employmentCandidateJourneyCoordinator.js';
 import { CoreJobSeekerOnboardingCoordinator } from './adapters/jobSeekerOnboardingCoordinator.js';
@@ -296,6 +297,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     : null);
   const tradesProviderVerification = createTradesProviderVerificationService({ db, provider: tradesTrustProvider });
   const saServicePreparation = createSaServicePreparationTaskAdapter({ taskStore, journeyStore });
+  const workLife = createWorkLifeTaskAdapter({ taskStore, journeyStore });
   const marketplaceStore = createD1MarketplaceStore(db, approvalStore);
   const marketplacePreparation = createMarketplacePreparationTaskAdapter({ taskStore, journeyStore, marketplaceStore });
   const legalNavigation = createLegalNavigationTaskAdapter({ taskStore, journeyStore });
@@ -565,6 +567,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   const taskAdapterMap = {
     'employment.candidate': employment,
     'employment.cv': employment,
+    'employment.worklife': workLife,
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
@@ -580,6 +583,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
   };
   const journeyAdapterMap = {
     [employment.capabilityId]: employment,
+    'employment.worklife': workLife,
     'commerce.food': publicMerchantDelivery,
     'commerce.retail': publicMerchantDelivery,
     'transport.ground': groundTransportQuotes,
@@ -1914,7 +1918,7 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
         adapterContext: tradesNotificationHandler ? { queueTradesNotification: tradesNotificationHandler } : {},
         resolveProfessionalWorkContext: resolveProfessionalContextForActor,
         resolveProfessionalToolContext: ({ actorId }) => professionalToolRegistry.list({ actorId }),
-        resolveAnswerSchema: (journey) => resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveMarketplacePreparationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
+        resolveAnswerSchema: (journey) => resolveWorkLifeAnswerSchema(journey) || resolveApplicationPackAnswerSchema(journey) || resolveEmploymentOnboardingAnswerSchema(journey) || resolvePublicClickCollectAnswerSchema(journey) || resolveGroundTransportAnswerSchema(journey) || resolveTradesIntakeAnswerSchema(journey) || resolveSaServicePreparationAnswerSchema(journey) || resolveLegalNavigationAnswerSchema(journey) || resolveTravelPreparationAnswerSchema(journey) || resolveHealthNavigationAnswerSchema(journey) || resolveInsuranceNavigationAnswerSchema(journey) || resolveMarketplacePreparationAnswerSchema(journey) || resolveSchoolAdmissionsAnswerSchema(journey)
       });
     },
     coordinateInboundEnvelope({ envelope, validatedInterpretation = null, workerClaimToken = null, now } = {}) {
