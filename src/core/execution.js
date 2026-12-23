@@ -42,9 +42,13 @@ export async function reconcileAttempt({ store, attempt, adapter }) {
       typeof adapter.verifyReceipt!=="function") throw new CoreError("RECONCILIATION_CONTRACT_INVALID");
   const result=await adapter.reconcile({idempotencyKey:attempt.idempotencyKey,
     providerReference:attempt.providerReference,attemptId:attempt.attemptId});
-  if (!result || result.status!=="succeeded") return {status:"RECONCILING",attemptId:attempt.attemptId};
+  if (!result || result.status!=="succeeded") {
+    if (attempt.leaseToken) await store.releaseRecovery({attemptId:attempt.attemptId,actorId:attempt.actorId,leaseToken:attempt.leaseToken});
+    return {status:"RECONCILING",attemptId:attempt.attemptId};
+  }
   const verified=await adapter.verifyReceipt(result.receipt,{attempt});
   if (!verified || verified.verified!==true || !verified.providerReference) {
+    if (attempt.leaseToken) await store.releaseRecovery({attemptId:attempt.attemptId,actorId:attempt.actorId,leaseToken:attempt.leaseToken});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   return store.completeVerified({attemptId:attempt.attemptId,actorId:attempt.actorId,

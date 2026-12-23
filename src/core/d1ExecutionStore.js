@@ -63,6 +63,16 @@ export class D1ExecutionStore {
     return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
   }
 
+  async releaseRecovery({ attemptId, actorId, leaseToken }) {
+    required([attemptId,actorId,leaseToken], "RECOVERY_LEASE_REQUIRED");
+    const result=await this.db.prepare(`UPDATE mrai_execution_attempts
+      SET recovery_lease_token=NULL,recovery_lease_expires_at=NULL,updated_at=?
+      WHERE attempt_id=? AND actor_id=? AND status='RECONCILING' AND recovery_lease_token=?`)
+      .bind(this.clock(),attemptId,actorId,leaseToken).run();
+    if (result.meta?.changes!==1) throw new CoreError("RECOVERY_LEASE_LOST");
+    return {released:true};
+  }
+
   async markUncertain({ attemptId, actorId, failureCode="PROVIDER_OUTCOME_UNKNOWN" }) {
     const now=this.clock();
     const attempt=await this.db.prepare("SELECT task_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
@@ -101,12 +111,21 @@ export class D1ExecutionStore {
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
-      this.db.prepare("INSERT INTO mrai_execution_receipts(receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,json(receipt),now),
-      this.db.prepare("UPDATE mrai_execution_attempts SET status='SUCCEEDED',provider_reference=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')")
-        .bind(providerReference,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING')")
-        .bind(now,attempt.task_id,actorId)
+      this.db.prepare(`UPDATE mrai_execution_attempts SET status='SUCCEEDED',provider_reference=?,updated_at=?,
+        recovery_lease_token=NULL,recovery_lease_expires_at=NULL
+        WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')
+        AND (? IS NULL OR recovery_lease_token=?)`)
+        .bind(providerReference,now,attemptId,actorId,leaseToken,leaseToken),
+      this.db.prepare(`INSERT INTO mrai_execution_receipts
+        (receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at)
+        SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_execution_attempts
+          WHERE attempt_id=? AND actor_id=? AND status='SUCCEEDED' AND provider_reference=?)`)
+        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,json(receipt),now,
+          attemptId,actorId,providerReference),
+      this.db.prepare(`UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=?
+        WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING')
+        AND EXISTS(SELECT 1 FROM mrai_execution_receipts WHERE attempt_id=? AND actor_id=?)`)
+        .bind(now,attempt.task_id,actorId,attemptId,actorId)
     ]);
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("RECEIPT_COMMIT_CONFLICT");
     return { status:"COMPLETED",receiptId,providerReference };
