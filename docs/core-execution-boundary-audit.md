@@ -198,7 +198,7 @@ Remaining cutover gates:
 - A Core `CV_REQUEST` with an existing candidate profile now requires the Worker delivery adapter before the task can be marked prepared. The adapter renders PDF and editable DOCX from the Core-prepared CV, stores them in the private resume store, and sends them through short-lived existing CV download URLs.
 - Delivery is idempotent by actor/task. Provider message IDs are required; ambiguous sends are marked `UNCERTAIN` and are not blindly resent. The task records the CV object key, delivery receipt and `PENDING_CANDIDATE_REVIEW` status. This is a draft only; it is not approved, shared or submitted.
 - If the candidate profile is incomplete, Core continues its onboarding journey; the user can request the CV again after the profile is completed.
-- Source integration is saved, but no tests or live Green-API delivery have been run. A dedicated WhatsApp CV correction/approval interaction remains to be verified against the Core task lifecycle.
+- Source integration is saved, but no tests or live Green-API delivery have been run. The exact-version approval and candidate correction flows are now implemented in Core source; they still require test and runtime verification.
 
 
 ### Replay-safety corrections — employment ownership and food payments
@@ -240,7 +240,7 @@ Remaining cutover gates:
 - Replayed approval is idempotent only for the same approved CV hash. An approval cannot silently transfer to a regenerated or changed CV.
 - A Core response-outbox confirmation tells the candidate that approval applies only to the reviewed version and does not share the CV with an employer or submit an application.
 - Added focused source tests for actor isolation, exact-hash binding and idempotent approval replay. Tests and the static architecture audit have not been run.
-- This implements the explicit approval step only. Candidate-requested corrections and regeneration into a new review version remain outstanding; no CV is shared or submitted by this approval.
+- Approval records only that the candidate accepted the exact draft version. It does not share the CV or submit an application. Candidate-requested corrections regenerate a new draft version and invalidate older pending reviews; the corrected version must be reviewed and approved separately.
 ### Candidate CV correction and supersession
 - CV_REQUEST UPDATE_SECTION now accepts only grounded WORK_EXPERIENCE, EDUCATION, or CONTACT_DETAILS corrections. Contact edits require an explicit NAME, EMAIL, PHONE, or LOCATION field and the exact replacement value. Unsupported presentation/whole-document edits fail closed rather than silently changing facts.
 - Candidate profile correction updates the existing employment_candidates and employment_candidate_identities records together through the sender-fenced D1 boundary, using old-row version/content predicates and D1 batch guards. Existing work history and education are retained when appending candidate-provided updates.
@@ -256,3 +256,7 @@ Remaining cutover gates:
 - The imported journey binds candidate persistence to the verified WhatsApp phone separately from the Core actor ID, so opaque Core actor identifiers are not written as candidate phone numbers.
 - Other active employment states remain legacy-owned/manual-review. This is not a complete employment cutover: pending application packs, employer screening, CV document intake, CV review and unsupported onboarding steps still require their own verified migration paths.
 - Tests and static audit were updated for policy version 2, exact journey identity continuity, profile phone binding and owner transfer. None have been run.
+
+### Candidate CV approval sender-fence hardening
+- The structured CV approval handler now fails closed when no sender-ownership assertion is supplied. It rechecks the Durable Object sender fence after its approval/task/profile lookups and immediately before consuming the single-use approval, so a lease lost during those reads cannot consume the approval.
+- Regression tests cover missing ownership and ownership loss before approval consumption. The source audit now checks this fence and its previous candidate-correction predicate syntax error has been repaired. None of these checks have been run; no deployment has occurred.
