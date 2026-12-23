@@ -147,8 +147,8 @@ export async function updatePreparedTaskMetadata(store, {
   actorId, taskId, expectedVersion, expectedCapabilityId, expectedIntent,
   expectedKind, update
 }, now = Date.now()) {
-  if (typeof update !== 'function' || !isText(actorId) || !isText(taskId) ||
-      !isText(expectedCapabilityId) || !isText(expectedIntent) || !isText(expectedKind) ||
+  if (typeof update !== 'function' ||
+      ![actorId, taskId, expectedCapabilityId, expectedIntent, expectedKind].every((value) => typeof value === 'string' && value.trim().length > 0 && value.length <= 512) ||
       !Number.isInteger(expectedVersion) || expectedVersion < 1) {
     return fail('PREPARED_TASK_METADATA_INPUT_INVALID');
   }
