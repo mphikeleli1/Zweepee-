@@ -35,6 +35,7 @@ test('renders only source-backed discovery matches and clearly labels coverage',
   });
   assert.match(result, /Supply of protective clothing/);
   assert.match(result, /TND-123/);
+  assert.match(result, /Text relevance: 75% \(not an eligibility score\)/);
   assert.match(result, /operating area could not be confirmed/i);
   assert.match(result, /not a complete list/i);
   assert.match(result, /Nothing has been submitted/i);
