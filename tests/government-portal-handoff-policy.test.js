@@ -3,20 +3,18 @@ import assert from 'node:assert/strict';
 import { shouldUseManagedGovernmentPortalHandoff } from '../src/core/transport/governmentPortalHandoffPolicy.js';
 
 const ready = {
-  enabled: true,
   officialPortalUrl: 'https://services.example.gov.za/apply',
   browser: { startGovernmentPortalHandoff() {} },
   sessionStore: { create() {} },
   responseEncryptionKey: 'k'.repeat(48)
 };
 
-test('official portal handoff defaults to the user's own device', () => {
-  assert.equal(shouldUseManagedGovernmentPortalHandoff({ ...ready, enabled: false }), false);
-  assert.equal(shouldUseManagedGovernmentPortalHandoff({ ...ready, enabled: undefined }), false);
-  assert.equal(shouldUseManagedGovernmentPortalHandoff({ ...ready }), true);
+test('managed applicant-controlled portal continuation is selected when all secure dependencies exist', () => {
+  assert.equal(shouldUseManagedGovernmentPortalHandoff(ready), true);
+  assert.equal(shouldUseManagedGovernmentPortalHandoff({ ...ready, enabled: true }), true);
 });
 
-test('managed browser requires every secure dependency and explicit opt-in', () => {
+test('managed browser requires every secure dependency and can be explicitly disabled', () => {
   for (const patch of [
     { officialPortalUrl: null },
     { officialPortalUrl: 'http://services.example.gov.za/apply' },
