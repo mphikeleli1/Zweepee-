@@ -120,7 +120,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           WHERE a.application_id=? AND a.status='SUBMISSION_UNCERTAIN'
             AND a.updated_at=? AND c.application_mandate=1 AND c.consent_revoked_at IS NULL`).bind(
           makeId('candidate_notification',at),
-          `I could not confirm whether your application for ${approvedTitle} at ${approvedCompany} reached the employer. Please do not apply again yet; that could create a duplicate. It is marked for checking and will not be retried automatically. Reference: ${row.application_ref}.`,
+          `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not apply again yet; that could create a duplicate. It is marked for checking and will not be retried automatically. Reference: ${row.application_ref}.`,
           at,at,row.application_id,at
         )
       ]);
@@ -333,7 +333,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           extraValues:[submitted.channel||null,submitted.reference,at],
           eventType:'SUBMITTED',detail:'Provider confirmed application submission.',
           evidenceReference:submitted.reference,
-          notification:notifyCandidate?{type:'APPLICATION_SUBMITTED',message:`✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference}. This is not a job offer.`}:null,
+          notification:notifyCandidate?{type:'APPLICATION_SUBMITTED',message:`✅ Your application for ${approvedTitle} at ${approvedCompany} was received by the recruitment system. Reference: ${submitted.reference}. This is not a job offer.`}:null,
           now:at
         });
         if (saved.ok) result.applicationsSubmitted++;
@@ -345,7 +345,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           eventType:'EXTERNAL_APPLICATION_ACTION_REQUIRED',
           detail:'No authorised employer ATS connection is available. Candidate was given the employer application link; mrAI did not submit the application.',
           evidenceReference:submitted.externalUrl,
-          notification:notifyCandidate?{type:'EXTERNAL_APPLICATION_ACTION_REQUIRED',message:`Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer portal is not connected to mrAI, so I cannot submit it directly. Complete it here: ${submitted.externalUrl}\n\nWhen finished, reply APPLIED ${row.application_ref}. I will record that you reported submitting it; it will not be independently verified.`}:null,
+          notification:notifyCandidate?{type:'EXTERNAL_APPLICATION_ACTION_REQUIRED',message:`Your reviewed application for ${approvedTitle} at ${approvedCompany} is ready. This employer portal is not connected to mrAI, so I cannot submit it directly. Complete it here: ${submitted.externalUrl}\n\nWhen finished, reply APPLIED ${row.application_ref}. I will record that you reported submitting it; it will not be independently verified.`}:null,
           now:at
         });
         if (saved.ok) result.applicationsAwaitingExternalAction++;
@@ -359,7 +359,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
             (submitted?.success===true&&submitted?.submitted===true&&!submitted?.reference)
               ?'Provider indicated submission but omitted a verifiable receipt reference. Do not retry automatically; reconcile with employer first.'
               :'Provider response was inconclusive. Do not retry automatically; reconcile with employer first.',
-          notification:notifyCandidate?{type:'APPLICATION_SUBMISSION_UNCERTAIN',message:`I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. It is marked for checking and will not be retried automatically.`}:null,
+          notification:notifyCandidate?{type:'APPLICATION_SUBMISSION_UNCERTAIN',message:`I could not confirm whether your application for ${approvedTitle} at ${approvedCompany} reached the employer. Please do not submit it again yet; that could create a duplicate. It is marked for checking and will not be retried automatically.`}:null,
           now:at
         });
         if (saved.ok) result.submissionUncertain++;
@@ -384,7 +384,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
           applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'AWAITING_CANDIDATE_ANSWERS',
           eventType:'AWAITING_CANDIDATE_ANSWERS',
           detail:'Employer form requires additional candidate answers. Existing approval remains recorded; no application was submitted.',
-          notification:notifyCandidate?{type:'APPLICATION_ANSWERS_REQUIRED',message:`The employer needs additional answers for your approved application to ${row.title} at ${row.company_name}. No application has been submitted. Please answer: ${label}`}:null,
+          notification:notifyCandidate?{type:'APPLICATION_ANSWERS_REQUIRED',message:`The employer needs additional answers for your approved application to ${approvedTitle} at ${approvedCompany}. No application has been submitted. Please answer: ${label}`}:null,
           now:at
         });
         if (saved.ok) result.applicationsAwaitingCandidateAnswers++;
@@ -397,7 +397,7 @@ export function createEmploymentApplicationSubmissionCoordinator({
         applicationId:row.application_id,fromStatus:'SUBMITTING',toStatus:'SUBMISSION_FAILED',
         eventType:'SUBMISSION_FAILED',
         detail:`Provider did not confirm submission (${String(failureStatus).slice(0,120)}). Candidate action or operator review is required; no success receipt was issued.`,
-        notification:notifyCandidate?{type:'APPLICATION_SUBMISSION_FAILED',message:`Your application for ${row.title} at ${row.company_name} was not submitted. The employer system did not confirm receipt. No automatic retry will be made.`}:null,
+        notification:notifyCandidate?{type:'APPLICATION_SUBMISSION_FAILED',message:`Your application for ${approvedTitle} at ${approvedCompany} was not submitted. The employer system did not confirm receipt. No automatic retry will be made.`}:null,
         now:at
       });
       if (failed.ok) result.applicationsFailed++;
