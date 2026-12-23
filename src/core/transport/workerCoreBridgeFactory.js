@@ -20,6 +20,8 @@ import { createProfessionalClientRoomAccessStore } from '../profession/professio
 import { createPaystackUniversalMerchantPaymentAdapter } from '../commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createPayFastUniversalMerchantPaymentAdapter } from '../commerce/payfastUniversalMerchantPaymentAdapter.js';
 import { createUniversalMerchantCourierAdapter } from '../commerce/universalMerchantCourierAdapter.js';
+import { CloudflareBrowserRunBridge } from '../commerce/cloudflareBrowserRun.js';
+import { createD1GovernmentPortalSessionStore } from './d1GovernmentPortalSessionStore.js';
 
 export function createWorkerCoreBridge({
   env,
@@ -115,6 +117,17 @@ export function createWorkerCoreBridge({
       deliveryResult: delivery
     };
   };
+  const governmentPortalSessionStore = !previewOnly && env?.CORE_DB?.prepare &&
+      typeof env?.GOV_PORTAL_SESSION_ENCRYPTION_KEY === 'string' &&
+      env.GOV_PORTAL_SESSION_ENCRYPTION_KEY.length >= 32
+    ? createD1GovernmentPortalSessionStore({
+        db: env.CORE_DB,
+        encryptionSecret: env.GOV_PORTAL_SESSION_ENCRYPTION_KEY
+      })
+    : null;
+  const governmentPortalBrowser = !previewOnly && env?.BROWSER
+    ? new CloudflareBrowserRunBridge(env)
+    : null;
   const configuredPaymentProvider = String(env?.CORE_MERCHANT_PAYMENT_PROVIDER || 'PAYSTACK').toUpperCase();
   const resolvedMerchantPaymentAdapter = previewOnly ? null : (merchantPaymentAdapter ||
     (configuredPaymentProvider === 'PAYFAST' &&
@@ -821,11 +834,37 @@ export function createWorkerCoreBridge({
               preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
             } };
           }
+          let applicantPortalUrl = officialPortalUrl;
+          let liveSessionRecordId = null;
+          if (governmentPortalBrowser && governmentPortalSessionStore) {
+            const handoff = await governmentPortalBrowser.startGovernmentPortalHandoff({
+              destination, channelUrl: officialPortalUrl
+            });
+            if (handoff?.ok) {
+              const stored = await governmentPortalSessionStore.create({
+                actorId: identity.actorId, taskId: saPreparation.task.taskId, destination,
+                sessionId: handoff.sessionId, targetId: handoff.targetId,
+                liveViewUrl: handoff.liveViewUrl, finalUrl: handoff.finalUrl,
+                expiresAt: handoff.expiresAt, liveViewExpiresAt: handoff.liveViewExpiresAt
+              });
+              if (stored?.ok) {
+                applicantPortalUrl = handoff.liveViewUrl;
+                liveSessionRecordId = stored.sessionRecordId;
+              } else {
+                try { await governmentPortalBrowser.browser?.closeSession?.(handoff.sessionId); } catch {}
+              }
+            }
+          }
           const portalText = [
             'Your government-service preparation is saved.',
-            'Official portal: ' + officialPortalUrl,
-            'Please open the official site and sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
+            liveSessionRecordId
+              ? 'Your private, time-limited official portal session is ready: ' + applicantPortalUrl
+              : 'Official portal: ' + applicantPortalUrl,
+            'Sign in yourself. Complete the portal steps, review every detail and submit only when you are satisfied.',
             'mrAI has not logged in, uploaded documents, signed declarations or submitted this application.',
+            liveSessionRecordId
+              ? 'This private browser session expires automatically. Do not forward its link.'
+              : 'Open the official site directly; a managed browser session is not available yet.',
             'Preparation checklist: ' + (Array.isArray(saPreparation.preparation.checklist)
               ? saPreparation.preparation.checklist.map((item) => String(item).slice(0, 180)).join('; ').slice(0, 1200)
               : 'Review the information and documents requested by the official portal.')
@@ -836,10 +875,18 @@ export function createWorkerCoreBridge({
             executionId: 'government-portal-handoff:' + saPreparation.task.taskId,
             recipient: senderPhoneNumber, responseText: portalText
           }, typeof input.now === 'function' ? input.now() : Date.now());
-          if (!queued?.ok) return { ...result, governmentPortalHandoff: {
-            ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
-            preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
-          } };
+          if (!queued?.ok) {
+            if (liveSessionRecordId) {
+              await governmentPortalSessionStore.revoke({
+                actorId: identity.actorId, taskId: saPreparation.task.taskId,
+                sessionRecordId: liveSessionRecordId, reason: 'OUTBOX_QUEUE_FAILED'
+              });
+            }
+            return { ...result, governmentPortalHandoff: {
+              ok: false, code: queued?.code || 'GOVERNMENT_PORTAL_HANDOFF_QUEUE_FAILED',
+              preparationSaved: true, submissionStatus: 'NOT_SUBMITTED'
+            } };
+          }
           const delivery = await responseDispatcher.deliverPending(identity.actorId, {
             now: typeof input.now === 'function' ? input.now() : Date.now()
           });
@@ -848,6 +895,8 @@ export function createWorkerCoreBridge({
               ? 'OFFICIAL_GOVERNMENT_PORTAL_LINK_DELIVERED'
               : 'OFFICIAL_GOVERNMENT_PORTAL_LINK_QUEUED',
             taskId: saPreparation.task.taskId, destination,
+            sessionRecordId: liveSessionRecordId,
+            handoffMode: liveSessionRecordId ? 'MANAGED_APPLICANT_LIVE_VIEW' : 'OFFICIAL_URL_ONLY',
             submissionStatus: 'NOT_SUBMITTED',
             delivery: delivery?.ok ? 'SENT' : 'QUEUED_PENDING'
           } };
