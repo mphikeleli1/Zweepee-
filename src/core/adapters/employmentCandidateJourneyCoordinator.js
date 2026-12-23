@@ -1120,6 +1120,83 @@ export class EmploymentCandidateJourneyCoordinator {
     return { success: true, applications: result.results || [] };
   }
 
+  async approveApplication(phone, applicationRef, approvedSnapshot = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const row = await this.db.prepare(`
+      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+             c.updated_at AS candidate_updated_at, v.vacancy_id,
+             v.status AS vacancy_status, v.source_verified, v.expires_at,
+             v.title, v.company_name, v.application_url, v.source_name, v.updated_at
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number = ? AND a.application_ref = ?
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
+        (row.expires_at != null && Number(row.expires_at) <= now()) ||
+        (['Lever public job board — ', 'Greenhouse public job board — '].some((prefix) => String(row.source_name || '').startsWith(prefix)) &&
+          Number(row.updated_at || 0) <= now() - LEVER_SOURCE_FRESHNESS_MS)) {
+      await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
+        .bind(now(), row.application_id).run();
+      await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
+      return { success: false, status: 'VACANCY_STALE' };
+    }
+    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !/^[a-f0-9]{64}$/.test(approvedSnapshot.cvSha256 || '') || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
+    const candidateProfileUpdatedAt = approvedSnapshot.profileRevisionRequired === true &&
+      Number.isSafeInteger(approvedSnapshot.candidateProfile.profileUpdatedAt)
+      ? approvedSnapshot.candidateProfile.profileUpdatedAt : null;
+    if (candidateProfileUpdatedAt !== null &&
+        Number(row.candidate_updated_at) !== candidateProfileUpdatedAt) {
+      return { success:false, status:'CANDIDATE_PROFILE_CHANGED' };
+    }
+    if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') ||
+        String(approvedSnapshot.candidateId || '') !== String(row.candidate_id || '') ||
+        String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.approved !== true ||
+        approvedSnapshot.candidateProfile.applicationCvDocuments?.[ref]?.sha256 !== approvedSnapshot.cvSha256) {
+      return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
+    }
+    const snapshotJson = JSON.stringify(approvedSnapshot);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
+    const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const approvedAt = now();
+    const updated = await this.db.prepare(`
+      UPDATE employment_applications
+      SET status='QUEUED', approval_status='APPROVED', approved_snapshot_json=?, approved_snapshot_hash=?, approved_at=?, updated_at=?
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.phone_number=? AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
+            AND (? IS NULL OR c.updated_at = ?)
+        )
+        AND EXISTS (
+          SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at > ?)
+            AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
+        )
+    `).bind(snapshotJson, snapshotHash, approvedAt, approvedAt, row.application_id,
+      phoneNumber, candidateProfileUpdatedAt, candidateProfileUpdatedAt, approvedAt,
+      approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    }
+    await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
+    return {
+      success: true, status: 'APPROVED', applicationId: row.application_id,
+      applicationRef: ref, title: row.title, companyName: row.company_name,
+      applicationUrl: row.application_url || null
+    };
+  }
+
   async recordCandidateReportedApplication(phone, applicationRef) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
@@ -1204,6 +1281,27 @@ export class EmploymentCandidateJourneyCoordinator {
       applicationRef: ref, title: row.title, companyName: row.company_name,
       verified: false
     };
+  }
+
+  async declineApplication(phone, applicationRef) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const row = await this.db.prepare(`
+      SELECT a.application_id FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      WHERE c.phone_number = ? AND a.application_ref = ? AND a.status = 'AWAITING_APPROVAL'
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
+    const updated = await this.db.prepare(`
+      UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=?
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+    `).bind(now(), row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_STATE_CHANGED' };
+    }
+    await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
+    return { success: true, status: 'DECLINED', applicationRef: ref };
   }
 
   async startCandidateCampaign({ phone, name, profile = {} } = {}) {
