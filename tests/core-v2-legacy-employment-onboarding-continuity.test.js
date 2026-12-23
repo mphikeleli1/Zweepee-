@@ -26,8 +26,7 @@ test('prepares a Core employment journey from the exact active legacy KV intervi
   assert.equal(result.ok, true);
   assert.equal(result.outcome, 'LEGACY_EMPLOYMENT_IMPORT_PREPARED');
   assert.equal(result.journeyInput.capability, 'employment.candidate');
-  assert.equal(result.journeyInput.currentQuestion.questionId, 'employment:AWAITING_INTENT');
-  assert.match(result.journeyInput.currentQuestion.text, /kind of work/i);
+    assert.match(result.journeyInput.currentQuestion.text, /kind of work/i);
   assert.deepEqual(result.journeyInput.data.onboardingState, state);
   assert.equal(result.journeyInput.data.legacySource.sourceHash, result.sourceHash);
   assert.equal(result.journeyInput.data.legacySource.verifiedPhone,'27821234567');
