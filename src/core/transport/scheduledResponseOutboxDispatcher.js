@@ -8,7 +8,7 @@ const fail = (code, extra = {}) => ({ ok:false, code, ...extra });
 async function acquireRecipientLock(namespace, address) {
   if (!namespace || typeof address !== 'string') return null;
   const phone = address.replace(/[^0-9]/g, '');
-  if (!/^\\d{7,15}$/.test(phone)) return null;
+  if (!/^\d{7,15}$/.test(phone)) return null;
   const stub = namespace.get(namespace.idFromName('whatsapp:' + phone));
   const token = crypto.randomUUID();
   const response = await stub.fetch('https://user-passport-do/inbound-lock/acquire', {
@@ -69,6 +69,7 @@ async function releaseRecipientLock(lock) {
  */
 export async function dispatchCoreResponseOutbox({env, now=Date.now(), limit=100} = {}) {
   if (!env?.CORE_DB?.prepare || !env?.DB?.prepare || !env?.USER_PASSPORT_DO ||
+      env?.CORE_DB_ISOLATION_CONFIRMED !== 'true' || !env?.AI || typeof env.AI.run !== 'function' ||
       env?.CORE_V2_WHATSAPP_ENABLED !== 'true' || env?.APP_ENV === 'preview' ||
       env?.DISABLE_EXTERNAL_SIDE_EFFECTS === 'true' ||
       !Number.isSafeInteger(now) || now < 0 ||
@@ -98,8 +99,8 @@ export async function dispatchCoreResponseOutbox({env, now=Date.now(), limit=100
       if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
           !['GREEN_API','META_WEBHOOK'].includes(recipient.provider) ||
           typeof recipient.address !== 'string') { skipped++; continue; }
-      const phone = recipient.address.replace(/@c\\.us$|@s\\.whatsapp\\.net$/,'');
-      if (!/^\\d{7,15}$/.test(phone)) { skipped++; continue; }
+      const phone = recipient.address.replace(/@c\.us$|@s\.whatsapp\.net$/,'');
+      if (!/^\d{7,15}$/.test(phone)) { skipped++; continue; }
 
       const listed = await runtime.responseOutbox.listPending(actorId,25);
       if (!listed?.ok || !Array.isArray(listed.items) || !listed.items.length) continue;
