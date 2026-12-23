@@ -30,7 +30,7 @@ const approvedCandidate = {
         fileName: 'mrAI-application-CV.pdf',
         contentType: 'application/pdf',
         classification: 'CV',
-        approved: true
+        approved: true, sha256: 'a'.repeat(64)
       }
     }
   }
@@ -51,7 +51,7 @@ test('Lever adapter blocks vacancy-required documents even when the ATS form has
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'private/cv.pdf', fileName: 'cv.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true
+            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: 'a'.repeat(64)
           }
         }
       }
@@ -204,10 +204,11 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'job-resumes/private-owner/cv.pdf',
+            sha256: 'd7d3fa30a41d7d1fd8c42d5760ebaf1d0f8946cb1e640dc9875a0389ffd11128',
             fileName: 'candidate.pdf',
             contentType: 'application/pdf',
             classification: 'CV',
-            approved: true
+            approved: true, sha256: 'a'.repeat(64)
           }
         }
       }
@@ -319,7 +320,7 @@ test('Lever adapter refuses to collect required EEO details in WhatsApp', async 
       profile: {
         ...candidate.profile,
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         }
       }
     }
@@ -354,7 +355,7 @@ test('Lever adapter maps candidate-supplied screening answers only by exact empl
       profile: {
         email: 'person@example.com',
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         },
         leverAnswers: { [exactQuestion]: 'I managed warehouse dispatch for three years.' }
       }
@@ -385,7 +386,7 @@ test('Lever adapter does not fuzzy-match a candidate answer to a differently wor
       profile: {
         ...candidate.profile,
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         },
         leverAnswers: { 'Describe your warehouse operations experience': 'I managed warehouse dispatch.' }
       }
@@ -429,7 +430,7 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
       profile: {
         ...candidate.profile,
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         },
         pendingDocuments: [{
           objectKey: 'job-documents/private-owner/degree.pdf',
@@ -474,7 +475,7 @@ test('Lever reuses a saved exact-label answer when a later vacancy uses a differ
       profile: {
         email: 'person@example.com',
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         },
         leverAnswers: {
           'old-vacancy-field-123': 'Yes',
@@ -508,7 +509,7 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
       profile: {
         email: 'person@example.com',
         applicationCvDocuments: {
-          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, sha256: 'a'.repeat(64), classification: 'CV' }
         },
         leverAnswers: {
           'same-field-id': 'Yes',
@@ -552,7 +553,7 @@ test('Lever records a separate document-upload disclosure when the application P
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true
+            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: '1d25f97acff330d8621a832bc8a08ff48c046c3c04122c6bad46fb077d6f983a'
           }
         }
       }
@@ -593,7 +594,7 @@ test('Lever records an unknown document-transfer outcome when upload acknowledge
         applicationCvDocuments: {
           'MR-APP-123': {
             objectKey: 'approved/application-cv.pdf', fileName: 'mrAI-application-CV.pdf',
-            contentType: 'application/pdf', classification: 'CV', approved: true
+            contentType: 'application/pdf', classification: 'CV', approved: true, sha256: 'a'.repeat(64)
           }
         }
       }
