@@ -1153,8 +1153,8 @@ export function createWorkerCoreBridge({
           notifications.push({ role: reviewer.role, status: 'RECIPIENT_NOT_VERIFIED' });
           continue;
         }
-        const phone = target.address.replace(/@c\\.us$/,'');
-        if (!/^\\d{7,15}$/.test(phone)) {
+        const phone = target.address.replace(/@c\.us$/,'');
+        if (!/^\d{7,15}$/.test(phone)) {
           notifications.push({ role: reviewer.role, status: 'RECIPIENT_INVALID' });
           continue;
         }
