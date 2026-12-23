@@ -155,6 +155,13 @@ test('lists only the authenticated actor saved government applications', async (
       taskId: 'unrelated-capability-task', actorId,
       capabilityId: 'services.sa_administration', intent: 'UNRELATED_INTERNAL_TASK',
       status: 'PREPARED', version: 1, entities: [], createdAt: 6, updatedAt: 16
+    },
+    {
+      taskId: 'old-list-request', actorId,
+      capabilityId: 'services.sa_administration', intent: 'GOVERNMENT_APPLICATIONS_LIST',
+      status: 'PREPARED', version: 1, entities: [],
+      preparedActionRef: { kind: 'SA_GOVERNMENT_APPLICATION_LIST', applications: [] },
+      createdAt: 7, updatedAt: 17
     }
   ] : [];
   const journeys = journeyStore();
