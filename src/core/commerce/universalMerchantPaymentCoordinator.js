@@ -129,7 +129,7 @@ export function createUniversalMerchantPaymentCoordinator({ orderStore, paymentA
     try {
       session = await paymentAdapter.lookupSession({
         idempotencyKey, reference: order.payment_reference || null,
-        orderId, amountCents: order.customer_total_cents, currency: order.currency
+        orderId, actorId, amountCents: order.customer_total_cents, currency: order.currency
       });
     } catch (_) {
       return fail('PAYMENT_SESSION_LOOKUP_UNCERTAIN', { retrySafe: true, sideEffects: 'UNKNOWN' });
