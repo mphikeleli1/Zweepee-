@@ -646,8 +646,8 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       const ownerMessage = quoteExpired
         ? 'Paid order '+order.order_id+' has no courier booking because its quote expired. Do not hand over the order until a new delivery arrangement is confirmed.'
         : 'Paid order '+order.order_id+' has an uncertain courier outcome. Do not hand over the order until support reconciles the provider record.';
-      await queueCoreNotice(actorId,customerPhone,'CUSTOMER',customerMessage,'customer-courier-review');
-      await queueCoreNotice(ownerActorId,ownerPhone,'OWNER',ownerMessage,'owner-courier-review');
+      await queueCoreNotice(actorId,customerPhone,customerMessage,'customer-courier-review');
+      await queueCoreNotice(ownerActorId,ownerPhone,ownerMessage,'owner-courier-review');
     }
     if (booked) {
       const bookingId = imported.order.courier_booking_id || courier.bookingId;
