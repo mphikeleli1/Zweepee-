@@ -1148,7 +1148,7 @@ export function createWorkerCoreBridge({
       const notifications = [];
       for (const reviewer of reviewerList.reviewers) {
         const target = await actorLinkStore.resolveRecipient({ actorId: reviewer.actor_id, now });
-        if (!target?.ok || !['GREEN_API','META_WEBHOOK'].includes(target.provider) ||
+        if (!target?.ok || target.provider !== 'GREEN_API' ||
             typeof target.address !== 'string') {
           notifications.push({ role: reviewer.role, status: 'RECIPIENT_NOT_VERIFIED' });
           continue;
