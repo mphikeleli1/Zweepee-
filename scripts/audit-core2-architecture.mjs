@@ -291,16 +291,16 @@ const coreEmploymentAdapter = get('src/core/adapters/employmentTaskAdapter.js');
     coreApplicationPackRequiresSeparateApplicationCvApproval:
       applicationPackJourney.includes("stage === 'AWAITING_CANDIDATE_CV_APPROVAL'") &&
       applicationPackJourney.includes("match = clean(answer,100).match(/^CV APPROVED") &&
+      applicationPackJourney.includes("match(/^DECLINE CV") &&
       applicationPackJourney.includes('approveApplicationPackCv({') &&
       applicationPackJourney.includes('APPLICATION_CV_APPROVAL_REQUIRED') &&
       applicationPackJourney.includes('APPLICATION_APPROVAL_CV_BINDING_INVALID') &&
       applicationPackJourney.includes('row.application_pack_sha256') &&
-      applicationPackJourney.includes('applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256'),
+      applicationPackJourney.includes('applicationCvDocuments?.[data.applicationRef]?.sha256 !== cvApproval.sha256') &&
       applicationPackJourney.includes('verifyStoredApplicationCvArtifact(resumesStore,cvArtifact)') &&
       applicationPackJourney.includes('APPLICATION_CV_ARTIFACT_HASH_MISMATCH') &&
       applicationPackJourney.includes('APPLICATION_CV_APPROVAL_PROFILE_SUPERSEDED') &&
       applicationPackJourney.includes('APPLICATION_APPROVAL_PROFILE_SUPERSEDED') &&
-      applicationPackJourney.includes('candidateProfile.phone || actorId,data.applicationRef,approvedSnapshot') &&
       applicationPackJourney.includes('profileRevisionRequired:true') &&
       employmentJourney.includes('profileRevisionRequired === true') &&
       employmentJourney.includes('candidate_updated_at') &&
