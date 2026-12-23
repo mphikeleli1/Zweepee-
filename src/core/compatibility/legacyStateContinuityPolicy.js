@@ -48,9 +48,9 @@ const POLICIES = Object.freeze({
     fields: Object.freeze({
       jobOnboardingActive: 'manual_review',
       parkedJobOnboarding: 'manual_review',
-      pendingLeverQuestions: 'discard_pending',
+      pendingLeverQuestions: 'manual_review',
       pendingApplicationPack: 'manual_review',
-      cvAwaiting: 'discard_pending'
+      cvAwaiting: 'manual_review'
     })
   }),
   'employment.employer.review': Object.freeze({
