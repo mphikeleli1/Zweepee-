@@ -145,10 +145,14 @@ export function createCrossDatabaseLegacyHandover({ workerDb, coreDb, senderPhon
     const source = await guardedWorkerDb.prepare(`SELECT 1 AS ok FROM mrai_journey_state
       WHERE phone_number=? AND journey_owner='TRANSFER_PENDING' AND updated_at=? AND state_json=? LIMIT 1`)
       .bind(intent.phone_number,intent.source_version,intent.source_payload).first();
+    // The original inbound event proves identity at reservation time. It need
+    // not remain PROCESSING during recovery: a Worker may have safely failed or
+    // timed out after the durable handover reservation was written. The sender
+    // fence plus immutable intent/source hash are revalidated on every recovery.
     const event = await guardedWorkerDb.prepare(`SELECT 1 AS ok FROM whatsapp_inbound_events
-      WHERE provider=? AND message_id=? AND processing_token=? AND identity_verified=1
-        AND status='PROCESSING' LIMIT 1`)
-      .bind(intent.provider,intent.message_id,intent.processing_token).first();
+      WHERE provider=? AND message_id=? AND identity_verified=1
+        AND actor_id=? LIMIT 1`)
+      .bind(intent.provider,intent.message_id,intent.actor_id).first();
     if (!source || !event) return {ok:false,code:'CROSS_DB_SOURCE_OR_EVENT_NOT_RECOVERABLE',retrySafe:true};
     if (!HASH.test(intent.source_hash || '') || !HASH.test(intent.message_hash || '') ||
         await hash(intent.source_payload) !== intent.source_hash) {
