@@ -547,7 +547,16 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
     courier:Number(order.expected_courier_share_cents),
     platform:Number(order.expected_platform_share_cents),
     total:Number(order.customer_total_cents),paymentReference:String(paymentReference),
-    transactionId:String(order.paystack_transaction_id),quoteId:String(order.courier_quote_id),
+    transactionId:String(order.paystack_transaction_id),
+    restaurantSubaccount:String(order.paystack_restaurant_subaccount_code || ''),
+    courierSubaccount:String(order.paystack_courier_subaccount_code || ''),
+    actualRestaurant:Number(order.actual_restaurant_share_cents),
+    actualCourier:Number(order.actual_courier_share_cents),
+    actualIntegration:Number(order.actual_integration_share_cents),
+    actualPaystack:Number(order.actual_paystack_share_cents),
+    paystackFee:order.paystack_fee_cents === null || order.paystack_fee_cents === undefined
+      ? null : Number(order.paystack_fee_cents),
+    quoteId:String(order.courier_quote_id),
     quoteProvider:String(order.courier_provider),quoteExpiresAt:Number(order.quote_expires_at)
   };
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical)));
@@ -569,6 +578,17 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       courierQuoteExpiresAt:canonical.quoteExpiresAt,platformMarginCents:canonical.platform,
       customerTotalCents:canonical.total,customerEmail:String(order.customer_email || ''),
       paymentReference:String(paymentReference),paymentTransactionId:String(order.paystack_transaction_id),
+      paystackRestaurantSubaccountCode:String(order.paystack_restaurant_subaccount_code || ''),
+      paystackCourierSubaccountCode:String(order.paystack_courier_subaccount_code || ''),
+      expectedRestaurantShareCents:Number(order.expected_restaurant_share_cents),
+      expectedCourierShareCents:Number(order.expected_courier_share_cents),
+      expectedPlatformShareCents:Number(order.expected_platform_share_cents),
+      actualRestaurantShareCents:Number(order.actual_restaurant_share_cents),
+      actualCourierShareCents:Number(order.actual_courier_share_cents),
+      actualIntegrationShareCents:Number(order.actual_integration_share_cents),
+      actualPaystackShareCents:Number(order.actual_paystack_share_cents),
+      paystackFeeCents:order.paystack_fee_cents === null || order.paystack_fee_cents === undefined
+        ? null : Number(order.paystack_fee_cents),
       paidAt:Number(order.paid_at) || Date.now(),collectionAddress:String(order.pickup_address || ''),
       deliveryAddress:String(order.delivery_address || ''),existingCourierBookingId:order.courier_booking_id || null,
       existingCourierTrackingUrl:order.courier_tracking_url || null,
