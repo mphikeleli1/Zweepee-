@@ -304,7 +304,7 @@ export async function advanceEmploymentOnboardingJourney({
         journey: advanced.journey, retrySafe: true
       });
     }
-    const candidatePhone = journey.data?.legacySource?.verifiedPhone || actorId;
+    const candidatePhone = journey.data?.legacySource?.verifiedPhone || verifiedPhone || actorId;
     let saved;
     try {
       saved = await new EmploymentJourneyEngine(db).upsertCandidate({
