@@ -146,19 +146,35 @@ export function createPaystackUniversalMerchantPaymentAdapter({
       };
     },
 
-    async createRefund({ transactionReference, refundReference, amountCents, customerNote, merchantNote }) {
+    async createRefund({ transactionReference, refundReference, amountCents, expectedPaymentAmountCents, customerNote, merchantNote }) {
+      if (!Number.isSafeInteger(expectedPaymentAmountCents) || expectedPaymentAmountCents <= 0 ||
+          !Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > expectedPaymentAmountCents) {
+        throw new Error('PAYSTACK_REFUND_AMOUNT_EXCEEDS_VERIFIED_PAYMENT');
+      }
+      const transaction = await gateway.lookupTransactionByReference(transactionReference);
+      if (transaction.status !== 'success' || transaction.amountCents !== expectedPaymentAmountCents ||
+          transaction.currency !== 'ZAR') {
+        throw new Error('PAYSTACK_REFUND_ORIGINAL_PAYMENT_NOT_VERIFIED');
+      }
       return gateway.processRefund({
         transactionReference, refundReference, amountCents, customerNote, merchantNote
       });
     },
 
-    async lookupRefund({ refundReference, transactionReference }) {
+    async lookupRefund({ refundReference, transactionReference, expectedPaymentAmountCents }) {
+      if (!Number.isSafeInteger(expectedPaymentAmountCents) || expectedPaymentAmountCents <= 0) {
+        throw new Error('PAYSTACK_REFUND_EXPECTED_PAYMENT_AMOUNT_REQUIRED');
+      }
       const refund = await gateway.getRefundByReference(refundReference);
       if (refund?.found !== true) return refund;
       if (typeof transactionReference !== 'string' || !transactionReference.trim()) {
         throw new Error('PAYSTACK_REFUND_ORIGINAL_TRANSACTION_REFERENCE_REQUIRED');
       }
       const transaction = await gateway.lookupTransactionByReference(transactionReference);
+      if (transaction.status !== 'success' || transaction.amountCents !== expectedPaymentAmountCents ||
+          transaction.currency !== 'ZAR') {
+        throw new Error('PAYSTACK_REFUND_ORIGINAL_PAYMENT_NOT_VERIFIED');
+      }
       if (!refund.transactionId || refund.transactionId !== transaction.transactionId) {
         throw new Error('PAYSTACK_REFUND_ORIGINAL_TRANSACTION_ID_MISMATCH');
       }
