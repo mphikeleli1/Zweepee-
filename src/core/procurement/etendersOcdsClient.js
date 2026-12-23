@@ -104,6 +104,67 @@ export function createEtendersOcdsClient({
     }
   }
 
+  async function lookupReference(reference) {
+    const value = typeof reference === 'string' ? reference.trim() : '';
+    if (!value || value.length > 180 || !/^[A-Za-z0-9._/-]+$/.test(value)) {
+      return fail('TENDER_REFERENCE_INVALID');
+    }
+    const checkedAt = new Date(now()).toISOString();
+    if (/^ocds-/i.test(value)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const url = API_ROOT + '/api/OCDSReleases/release/' + encodeURIComponent(value);
+        const response = await fetchImpl(url, {
+          method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal
+        });
+        if (response.status === 404) {
+          return { ok: true, found: false, lookupScope: 'EXACT_OCID', reference: value,
+            source: 'NATIONAL_TREASURY_ETENDERS_OCDS', checkedAt, coverageWarning: 'The OCID was not found in this National Treasury feed. This does not prove the notice does not exist.' };
+        }
+        if (!response.ok) return fail('ETENDERS_HTTP_ERROR', { httpStatus: response.status });
+        let body;
+        try { body = await response.json(); } catch (_) { return fail('ETENDERS_INVALID_JSON'); }
+        const tender = releaseToTender(body?.release || body);
+        if (!tender || tender.sourceId !== value) {
+          return { ok: true, found: false, lookupScope: 'EXACT_OCID', reference: value,
+            source: 'NATIONAL_TREASURY_ETENDERS_OCDS', checkedAt, coverageWarning: 'The API did not return a matching release for this OCID.' };
+        }
+        return { ok: true, found: true, lookupScope: 'EXACT_OCID', reference: value,
+          source: 'NATIONAL_TREASURY_ETENDERS_OCDS', checkedAt, tender,
+          coverageWarning: 'Verify the current notice and amendments on the issuing authority portal before acting.' };
+      } catch (error) {
+        return fail(error?.name === 'AbortError' ? 'ETENDERS_REQUEST_TIMEOUT' : 'ETENDERS_NETWORK_ERROR');
+      } finally { clearTimeout(timer); }
+    }
+
+    let pagesScanned = 0;
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const result = await fetchPage(page, MAX_PAGE_SIZE, null, null);
+      if (!result.ok) {
+        if (page === 1) return fail(result.code, { httpStatus: result.httpStatus || null });
+        break;
+      }
+      pagesScanned += 1;
+      const match = result.body.releases
+        .map(releaseToTender)
+        .find((item) => item && (item.tenderReference === value || item.sourceId === value));
+      if (match) return {
+        ok: true, found: true, lookupScope: 'BOUNDED_RECENT_RELEASE_SCAN',
+        reference: value, source: 'NATIONAL_TREASURY_ETENDERS_OCDS',
+        checkedAt: new Date(now()).toISOString(), pagesScanned, tender: match,
+        coverageWarning: 'Verify the current notice and amendments on the issuing authority portal before acting.'
+      };
+      if (!result.body.releases.length || !result.body.links?.next) break;
+    }
+    return {
+      ok: true, found: false, lookupScope: 'BOUNDED_RECENT_RELEASE_SCAN',
+      reference: value, source: 'NATIONAL_TREASURY_ETENDERS_OCDS',
+      checkedAt: new Date(now()).toISOString(), pagesScanned,
+      coverageWarning: 'No exact match was found in the bounded recent feed scan. This does not prove the tender does not exist; verify it on the official portal.'
+    };
+  }
+
   async function search({ workScope, industryCategory, dateFrom, dateTo, limit = 20 } = {}) {
     const terms = termsFor({ workScope, industryCategory });
     if (!terms.length) return fail('TENDER_SEARCH_TERMS_REQUIRED');
@@ -168,5 +229,5 @@ export function createEtendersOcdsClient({
     };
   }
 
-  return Object.freeze({ search });
+  return Object.freeze({ search, lookupReference });
 }
