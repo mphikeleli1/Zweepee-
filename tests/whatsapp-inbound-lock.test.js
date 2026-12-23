@@ -212,3 +212,37 @@ test('employment owner can abort only its exact pending reservation and restore 
   assert.equal(body.owner, 'LEGACY');
   assert.equal(state.values.get('employment-onboarding-owner').owner, 'LEGACY');
 });
+
+
+test('clean employment activation moves only a LEGACY owner to Core and is replay-safe', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'d'.repeat(64), reservationId:'44444444-4444-4444-8444-444444444444'
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  const activated = await employmentOwnerRequest(instance, 'activate-core', proof);
+  assert.equal(activated.status, 200);
+  assert.equal((await activated.json()).owner, 'CORE');
+  const replay = await employmentOwnerRequest(instance, 'activate-core', proof);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).replay, true);
+  assert.equal(state.values.get('employment-onboarding-owner').activation, 'CLEAN_EMPLOYMENT_STATE');
+});
+
+test('clean employment activation cannot override a pending legacy handover', async () => {
+  const state = makeState();
+  const instance = new UserPassportDO(state, {});
+  const lockToken = '11111111-1111-4111-8111-111111111111';
+  const proof = {
+    lockToken, lockFence:1, actorId:'actor-27820000000',
+    sourceHash:'e'.repeat(64), reservationId:'55555555-5555-4555-8555-555555555555'
+  };
+  assert.equal((await lockRequest(instance, '/inbound-lock/acquire', lockToken)).status, 200);
+  assert.equal((await employmentOwnerRequest(instance, 'reserve', proof)).status, 200);
+  const activation = await employmentOwnerRequest(instance, 'activate-core', proof);
+  assert.equal(activation.status, 409);
+  assert.equal(state.values.get('employment-onboarding-owner').owner, 'TRANSFER_PENDING');
+});
