@@ -1591,6 +1591,34 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           if (!coreResult?.ok) {
             return await rejectApprovalHandoff(coreResult?.code || 'CORE_APPROVAL_HANDOFF_FAILED', coreResult?.retrySafe === true);
           }
+          let marketplaceEnquiryDelivery = null;
+          if (coreResult.outcome === 'MARKETPLACE_ENQUIRY_CREATED') {
+            if (coreResult.replayed !== true && coreResult.replay !== true &&
+                typeof coreResult.notificationRecipientActorId === 'string') {
+              marketplaceEnquiryDelivery = await coreBridge.notifyMarketplaceSellerEnquiry({
+                sellerActorId:coreResult.notificationRecipientActorId,
+                enquiryId:coreResult.enquiry?.enquiryId,
+                listingTitle:coreResult.listingTitle,
+                buyerMessage:coreResult.enquiry?.initialMessage,
+                provider:providerType,eventId:inboundMessageId,now:Date.now()
+              });
+            }
+            try {
+              await sessionEngine.assertWriteOwnership();
+              const sent = await transportAdapter.sendMessage(sender,{
+                text:'Your enquiry has been sent to the seller through mrAI. Your phone number has not been shared. You can continue the conversation through your Marketplace enquiries.'
+              });
+              marketplaceEnquiryDelivery = {
+                ...(marketplaceEnquiryDelivery || {}),
+                buyerConfirmation:sent?.success===true?'SENT':'DELIVERY_UNCERTAIN'
+              };
+            } catch (_) {
+              marketplaceEnquiryDelivery = {
+                ...(marketplaceEnquiryDelivery || {}),
+                buyerConfirmation:'DELIVERY_UNCERTAIN'
+              };
+            }
+          }
           let marketplaceConfirmation = null;
           if (coreResult.outcome === 'MARKETPLACE_LISTING_PUBLISHED' && coreResult.replayed !== true) {
             try {
@@ -1623,6 +1651,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             handled: 'core-typed-button',
             coreResult,
             ...(marketplaceConfirmation ? {marketplaceConfirmation} : {}),
+            ...(marketplaceEnquiryDelivery ? {marketplaceEnquiryDelivery} : {}),
             responseDelivery: delivery
           }), { headers: { 'Content-Type': 'application/json' } });
         }
