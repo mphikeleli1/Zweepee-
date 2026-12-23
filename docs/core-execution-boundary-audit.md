@@ -88,3 +88,10 @@ Remaining cutover gates:
 2. Verify all Paystack webhook, operator-recovery and scheduled-recovery paths against existing ledger rows and provider callbacks.
 3. Prove duplicate payment webhooks, concurrent recovery, courier timeouts, ambiguous booking lookups and notice retries cannot duplicate charges, orders, bookings or messages.
 4. Only then plan a lossless migration and remove the legacy restaurant ledger.
+
+
+### Legacy restaurant-order compatibility boundary
+- Added `src/core/compatibility/legacyFoodOrderStore.js` as the sender-fenced Core compatibility store for legacy restaurant-order courier projection and Paystack/operations reconciliation audit writes.
+- Core runtime creates it only from the existing ownership-guarded Worker D1 binding. Settlement and fulfilment call Core runtime methods; those coordinators no longer issue direct Worker D1 writes for reconciliation events, operator audit entries, or courier projection updates.
+- Existing legacy records and tables are retained. This is boundary consolidation, not data migration or production cutover. Legacy order lookup and payment-state CAS remain on the existing restaurant-order service pending a separately verified authoritative read/settlement migration.
+- Tests remain unrun.
