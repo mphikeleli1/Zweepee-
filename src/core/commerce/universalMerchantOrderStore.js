@@ -290,7 +290,10 @@ export function createUniversalMerchantOrderStore(db) {
           split.actualPaystack,split.paystackFee,now).run();
       const splitSaved = await db.prepare(`SELECT * FROM core_v2_food_payment_split_evidence
         WHERE order_id=? LIMIT 1`).bind(orderId).first();
-      if (!splitSaved || splitSaved.payment_reference !== reference ||
+      if (!splitSaved || splitSaved.legacy_order_id !== String(input.legacyOrderId) ||
+          splitSaved.split_state !== 'VERIFIED' ||
+          Number(splitSaved.payment_amount_cents) !== total ||
+          splitSaved.payment_reference !== reference ||
           splitSaved.payment_transaction_id !== transactionId ||
           splitSaved.restaurant_subaccount_code !== split.restaurantCode ||
           splitSaved.courier_subaccount_code !== split.courierCode ||
