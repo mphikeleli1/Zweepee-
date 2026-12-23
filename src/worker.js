@@ -2519,7 +2519,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           ['JOB_SEEKING','CV_REQUEST','APPLICATION_PACK_ANSWER','APPLICATION_ANSWER_CORRECTION'].includes(task.intent)
         ) || ['employment','employer-screening-questions'].includes(
           String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '')
-        ) || String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('application-pack-');
+        ) || String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('cv-') ||
+          String(frontDoorInterpretation?.interpretation?.active_journey_response?.journey_type || '').startsWith('application-pack-');
         // Production Core handoff is opt-in and requires its separately provisioned
         // database. The existing AI front door remains the sole interpreter.
         if (env?.CORE_V2_WHATSAPP_ENABLED === 'true' &&
