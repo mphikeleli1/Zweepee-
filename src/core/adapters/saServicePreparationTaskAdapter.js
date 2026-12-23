@@ -86,7 +86,7 @@ const nextUnansweredStep = (guide, answers, fromIndex = 0) => {
 const destinationQuestion = {
   questionId: 'sa-service-destination',
   text: 'Which South African department, regulator or public service do you need? You can name the department, licence, permit, grant, municipal service or explain what you are trying to do.',
-  answerContract: { type: 'free_text', maxLength: 40 }
+  answerContract: { type: 'free_text', maxLength: 1200 }
 };
 const questionFor = (destination, index) => {
   const step = getHeavyweightGuide(destination)?.steps?.[index];
