@@ -8,17 +8,23 @@ import { createD1WhatsAppActorLinkStore } from '../identity/d1WhatsAppActorLinkS
  * courier booking is provider-lookup-first, and legacy rows are projections only.
  */
 export async function processLegacyFoodPaymentWebhook({ runtime, env, restaurantOrders, paymentData, eventId } = {}) {
+    const reference = typeof paymentData?.reference === 'string' ? paymentData.reference.trim() : '';
+    const transactionId = String(paymentData?.transactionId || '');
+    const amountCents = Number(paymentData?.amountCents);
     if (!runtime || typeof runtime.recordLegacyFoodPaymentReconciliation !== 'function' ||
         typeof runtime.settleLegacyFoodPayment !== 'function' ||
         !restaurantOrders || typeof restaurantOrders.getOrderByPaymentReference !== 'function' ||
-        !paymentData || typeof paymentData.reference !== 'string' ||
-        typeof eventId !== 'string' || !eventId.trim()) {
+        !reference || reference.length > 180 ||
+        typeof eventId !== 'string' || !eventId.trim() || eventId.length > 256 ||
+        !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+        String(paymentData?.currency || '').toUpperCase() !== 'ZAR' ||
+        !/^[1-9][0-9]{0,19}$/.test(transactionId)) {
       return { ok:false, reason:'CORE_FOOD_WEBHOOK_INPUT_INVALID', fulfillmentStarted:false };
     }
-    const order = await restaurantOrders.getOrderByPaymentReference(paymentData.reference);
+    const order = await restaurantOrders.getOrderByPaymentReference(reference);
     if (!order) {
       const recorded = await runtime.recordLegacyFoodPaymentReconciliation({
-        eventId:String(eventId),paymentReference:String(paymentData.reference),
+        eventId:String(eventId),paymentReference:reference,
         amountCents:Number(paymentData.amountCents),status:'NEEDS_RECONCILIATION',now:Date.now()
       });
       if (!recorded?.ok) return { ok:false, reason:recorded?.code || 'CORE_RECONCILIATION_STORE_UNAVAILABLE', fulfillmentStarted:false };
