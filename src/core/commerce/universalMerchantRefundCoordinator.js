@@ -78,6 +78,7 @@ export function createUniversalMerchantRefundCoordinator({
     if (existing?.found === true) {
       provider = {
         refundId: existing.refundId, refundReference: existing.refundReference,
+        transactionReference: existing.transactionReference,
         amountCents: existing.amountCents, currency: existing.currency, status: existing.status
       };
     } else if (existing?.found === false) {
@@ -106,6 +107,7 @@ export function createUniversalMerchantRefundCoordinator({
     const status = String(provider?.status || '').toUpperCase().replaceAll('-', '_');
     if (provider?.success === false || !validStatus(status) ||
         String(provider.refundReference || '') !== refund.refund_reference ||
+        String(provider.transactionReference || '') !== String(refund.payment_reference) ||
         Number(provider.amountCents) !== Number(refund.amount_cents) ||
         String(provider.currency || '').toUpperCase() !== 'ZAR' ||
         !Number.isSafeInteger(Number(provider.refundId)) || Number(provider.refundId) <= 0) {
@@ -136,7 +138,8 @@ export function createUniversalMerchantRefundCoordinator({
     const status = String(providerRecord.status || '').toUpperCase().replaceAll('-', '_');
     if (!validStatus(status) || Number(providerRecord.amountCents) !== Number(found.refund.amount_cents) ||
         String(providerRecord.currency || '').toUpperCase() !== 'ZAR' ||
-        String(providerRecord.refundReference || '') !== refundReference) {
+        String(providerRecord.refundReference || '') !== refundReference ||
+        String(providerRecord.transactionReference || '') !== String(found.refund.payment_reference)) {
       return fail('MERCHANT_REFUND_PROVIDER_EVIDENCE_MISMATCH');
     }
     return orderStore.recordRefundProviderResult({
