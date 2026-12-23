@@ -219,17 +219,35 @@ export function createEmploymentApplicationSubmissionCoordinator({
                 AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at>?))`)
         .bind(claimedAt,row.application_id,claimedAt,claimedAt-LEVER_SOURCE_FRESHNESS_MS).run();
       if (changed(claim) !== 1) {
-        const current = await db.prepare(`SELECT v.status,v.source_verified,v.expires_at FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id WHERE a.application_id=? AND a.status='QUEUED' AND a.approval_status='APPROVED'`).bind(row.application_id).first();
-        const isExpired = current && (current.status !== 'ACTIVE' || Number(current.source_verified) !== 1 || (current.expires_at != null && Number(current.expires_at) <= Date.now()));
-        if (!isExpired) continue;
+        const current = await db.prepare(`SELECT c.application_mandate,c.consent_revoked_at,v.status,v.source_verified,v.expires_at,v.source_name,v.updated_at
+          FROM employment_applications a JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+          JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
+          WHERE a.application_id=? AND a.status='QUEUED' AND a.approval_status='APPROVED'`).bind(row.application_id).first();
+        if (!current) continue;
         const at = Date.now();
-        const expired = await transition({
-          applicationId:row.application_id,fromStatus:'QUEUED',toStatus:'EXPIRED',approvalStatus:'EXPIRED',
-          eventType:'EXPIRED',
-          detail:'Vacancy became closed, unverified or expired before provider submission. No external application was sent.',
-          now:at
-        });
-        if (expired.ok) result.applicationsExpired++;
+        if (Number(current.application_mandate) !== 1 || current.consent_revoked_at) {
+          const revoked = await transition({
+            applicationId:row.application_id,fromStatus:'QUEUED',toStatus:'CANCELLED',approvalStatus:'REVOKED',
+            eventType:'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF',
+            detail:'Candidate application permission was no longer active when Core attempted to claim the approved application. No provider request was sent.',
+            now:at
+          });
+          if (revoked.ok) result.applicationsCancelledAfterClaim++;
+          continue;
+        }
+        const sourceStale = ['Lever public job board — ','Greenhouse public job board — '].some(prefix => String(current.source_name || '').startsWith(prefix)) &&
+          Number(current.updated_at || 0) <= at - LEVER_SOURCE_FRESHNESS_MS;
+        const isExpired = current.status !== 'ACTIVE' || Number(current.source_verified) !== 1 ||
+          (current.expires_at != null && Number(current.expires_at) <= at) || sourceStale;
+        if (isExpired) {
+          const expired = await transition({
+            applicationId:row.application_id,fromStatus:'QUEUED',toStatus:'EXPIRED',approvalStatus:'EXPIRED',
+            eventType:'EXPIRED',
+            detail:'Vacancy became closed, unverified, expired or stale before provider submission. No external application was sent.',
+            now:at
+          });
+          if (expired.ok) result.applicationsExpired++;
+        }
         continue;
       }
 
