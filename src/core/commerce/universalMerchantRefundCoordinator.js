@@ -93,10 +93,11 @@ export function createUniversalMerchantRefundCoordinator({
     let existing;
     try { existing = await paymentAdapter.lookupRefund({
       refundReference: refund.refund_reference, transactionReference: refund.payment_reference,
+      paymentTransactionId: orderEvidence.order.payment_transaction_id || null,
       expectedPaymentAmountCents
     }); }
     catch {
-      await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_LOOKUP_UNCERTAIN', now);
+      await orderStore.markRefundUncertain(refundId, 'UNIVERSAL_REFUND_LOOKUP_UNCERTAIN', now);
       return fail('MERCHANT_REFUND_RECONCILIATION_REQUIRED', { retrySafe: false });
     }
     let provider;
@@ -115,6 +116,7 @@ export function createUniversalMerchantRefundCoordinator({
       try {
         provider = await paymentAdapter.createRefund({
           transactionReference: refund.payment_reference,
+          paymentTransactionId: orderEvidence.order.payment_transaction_id || null,
           refundReference: refund.refund_reference,
           amountCents: Number(refund.amount_cents),
           expectedPaymentAmountCents,
@@ -122,11 +124,11 @@ export function createUniversalMerchantRefundCoordinator({
           merchantNote: refund.merchant_note
         });
       } catch {
-        await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_SUBMISSION_OUTCOME_UNKNOWN', now);
+        await orderStore.markRefundUncertain(refundId, 'UNIVERSAL_REFUND_SUBMISSION_OUTCOME_UNKNOWN', now);
         return fail('MERCHANT_REFUND_SUBMISSION_UNCERTAIN', { retrySafe: false, reconciliationRequired: true });
       }
     } else {
-      await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_LOOKUP_NOT_DEFINITIVE', now);
+      await orderStore.markRefundUncertain(refundId, 'UNIVERSAL_REFUND_LOOKUP_NOT_DEFINITIVE', now);
       return fail('MERCHANT_REFUND_RECONCILIATION_REQUIRED', { retrySafe: false });
     }
 
@@ -137,7 +139,7 @@ export function createUniversalMerchantRefundCoordinator({
         Number(provider.amountCents) !== Number(refund.amount_cents) ||
         String(provider.currency || '').toUpperCase() !== 'ZAR' ||
         !Number.isSafeInteger(Number(provider.refundId)) || Number(provider.refundId) <= 0) {
-      await orderStore.markRefundUncertain(refundId, 'PAYSTACK_REFUND_EVIDENCE_MISMATCH', now);
+      await orderStore.markRefundUncertain(refundId, 'UNIVERSAL_REFUND_PROVIDER_EVIDENCE_MISMATCH', now);
       return fail('MERCHANT_REFUND_PROVIDER_EVIDENCE_INVALID', { reconciliationRequired: true });
     }
     const saved = await orderStore.recordRefundProviderResult({
@@ -168,6 +170,7 @@ export function createUniversalMerchantRefundCoordinator({
     }
     try { providerRecord = await paymentAdapter.lookupRefund({
       refundReference, transactionReference: found.refund.payment_reference,
+      paymentTransactionId: orderEvidence.order.payment_transaction_id || null,
       expectedPaymentAmountCents: Number(orderEvidence.order.customer_total_cents)
     }); }
     catch { return fail('MERCHANT_REFUND_RECONCILIATION_UNAVAILABLE', { retrySafe: true }); }
