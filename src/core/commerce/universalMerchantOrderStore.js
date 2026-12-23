@@ -28,6 +28,70 @@ const safeJson = (value) => JSON.stringify(value);
 export function createUniversalMerchantOrderStore(db) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('Core D1 database is required');
   return Object.freeze({
+    async recordFoodPaymentSplitEvidence(input = {}, now = Date.now()) {
+      const legacyOrderId = String(input.legacyOrderId || '');
+      const orderId = 'food-' + legacyOrderId;
+      const amount = Number(input.paymentAmountCents);
+      const transactionId = String(input.paymentTransactionId || '');
+      const reference = String(input.paymentReference || '');
+      const restaurantCode = String(input.paystackRestaurantSubaccountCode || '');
+      const courierCode = String(input.paystackCourierSubaccountCode || '');
+      const expectedRestaurant = Number(input.expectedRestaurantShareCents);
+      const expectedCourier = Number(input.expectedCourierShareCents);
+      const expectedPlatform = Number(input.expectedPlatformShareCents);
+      const actual = {
+        restaurant:input.actualRestaurantShareCents == null ? null : Number(input.actualRestaurantShareCents),
+        courier:input.actualCourierShareCents == null ? null : Number(input.actualCourierShareCents),
+        integration:input.actualIntegrationShareCents == null ? null : Number(input.actualIntegrationShareCents),
+        paystack:input.actualPaystackShareCents == null ? null : Number(input.actualPaystackShareCents)
+      };
+      const fee = input.paystackFeeCents == null ? null : Number(input.paystackFeeCents);
+      const state = input.splitVerified === true ? 'VERIFIED' : 'MISMATCH';
+      if (!Number.isSafeInteger(now) || now < 0 || !/^[A-Za-z0-9_-]{1,80}$/.test(legacyOrderId) ||
+          !id(orderId) || !/^[A-Za-z0-9._:-]{8,160}$/.test(reference) ||
+          !/^[1-9][0-9]{0,19}$/.test(transactionId) ||
+          BigInt(transactionId) > 18446744073709551615n ||
+          !cents(amount) || !/^ACCT_[A-Za-z0-9]{6,}$/.test(restaurantCode) ||
+          !/^ACCT_[A-Za-z0-9]{6,}$/.test(courierCode) || restaurantCode === courierCode ||
+          !cents(expectedRestaurant) || !cents(expectedCourier) ||
+          !cents(expectedPlatform,true) ||
+          expectedRestaurant + expectedCourier + expectedPlatform !== amount ||
+          Object.values(actual).some(value => value !== null && !cents(value,true)) ||
+          (fee !== null && !cents(fee,true)) ||
+          (state === 'VERIFIED' &&
+            (actual.restaurant !== expectedRestaurant || actual.courier !== expectedCourier ||
+             actual.integration === null || actual.paystack === null ||
+             actual.integration + actual.paystack !== expectedPlatform ||
+             actual.restaurant + actual.courier + actual.integration + actual.paystack !== amount))) {
+        return fail('FOOD_PAYMENT_SPLIT_EVIDENCE_INVALID');
+      }
+      const reason = state === 'MISMATCH'
+        ? String(input.mismatchReason || 'PAYSTACK_SPLIT_MISMATCH').slice(0,160) : null;
+      await db.prepare(`INSERT OR IGNORE INTO core_v2_food_payment_split_evidence
+        (order_id,legacy_order_id,payment_provider,payment_reference,payment_transaction_id,
+         payment_amount_cents,currency,restaurant_subaccount_code,courier_subaccount_code,
+         expected_restaurant_share_cents,expected_courier_share_cents,expected_platform_share_cents,
+         actual_restaurant_share_cents,actual_courier_share_cents,actual_integration_share_cents,
+         actual_paystack_share_cents,paystack_fee_cents,split_state,mismatch_reason,recorded_at)
+        VALUES (?,?,'PAYSTACK',?, ?,?,'ZAR',?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(orderId,legacyOrderId,reference,transactionId,amount,restaurantCode,courierCode,
+          expectedRestaurant,expectedCourier,expectedPlatform,actual.restaurant,actual.courier,
+          actual.integration,actual.paystack,fee,state,reason,now).run();
+      const saved = await db.prepare('SELECT * FROM core_v2_food_payment_split_evidence WHERE order_id=? LIMIT 1')
+        .bind(orderId).first();
+      if (!saved || saved.legacy_order_id !== legacyOrderId ||
+          saved.payment_reference !== reference || saved.payment_transaction_id !== transactionId ||
+          Number(saved.payment_amount_cents) !== amount || saved.split_state !== state ||
+          saved.restaurant_subaccount_code !== restaurantCode ||
+          saved.courier_subaccount_code !== courierCode ||
+          Number(saved.expected_restaurant_share_cents) !== expectedRestaurant ||
+          Number(saved.expected_courier_share_cents) !== expectedCourier ||
+          Number(saved.expected_platform_share_cents) !== expectedPlatform) {
+        return fail('FOOD_PAYMENT_SPLIT_EVIDENCE_CONFLICT');
+      }
+      return {ok:true,evidence:saved,replay:true};
+    },
+
     async createPreparedOrder(input, now = Date.now()) {
       const basket = Array.isArray(input?.basket) ? input.basket : [];
       const goods = input?.goodsSubtotalCents;
@@ -209,13 +273,13 @@ export function createUniversalMerchantOrderStore(db) {
         return fail('LEGACY_FOOD_PAYMENT_SPLIT_EVIDENCE_INVALID');
       }
       await db.prepare(`INSERT OR IGNORE INTO core_v2_food_payment_split_evidence
-        (order_id,payment_provider,payment_reference,payment_transaction_id,currency,
-         restaurant_subaccount_code,courier_subaccount_code,
+        (order_id,legacy_order_id,payment_provider,payment_reference,payment_transaction_id,
+         payment_amount_cents,currency,restaurant_subaccount_code,courier_subaccount_code,
          expected_restaurant_share_cents,expected_courier_share_cents,expected_platform_share_cents,
          actual_restaurant_share_cents,actual_courier_share_cents,actual_integration_share_cents,
-         actual_paystack_share_cents,paystack_fee_cents,split_state,recorded_at)
-        VALUES (?,'PAYSTACK',?,?,'ZAR',?,?,?,?,?,?,?,?,?,?,'VERIFIED',?)`)
-        .bind(orderId,reference,transactionId,split.restaurantCode,split.courierCode,
+         actual_paystack_share_cents,paystack_fee_cents,split_state,mismatch_reason,recorded_at)
+        VALUES (?,?,'PAYSTACK',?,?,?,'ZAR',?,?,?,?,?,?,?,?,?,?,'VERIFIED',NULL,?)`)
+        .bind(orderId,String(input.legacyOrderId),reference,transactionId,total,split.restaurantCode,split.courierCode,
           split.expectedRestaurant,split.expectedCourier,split.expectedPlatform,
           split.actualRestaurant,split.actualCourier,split.actualIntegration,
           split.actualPaystack,split.paystackFee,now).run();
