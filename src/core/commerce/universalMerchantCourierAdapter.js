@@ -33,19 +33,6 @@ export function createUniversalMerchantCourierAdapter({ env, fetchImpl = globalT
     },
 
     async bookDelivery({ idempotencyKey, orderId, quoteId, collectionAddress, deliveryAddress, merchantOrderReference }) {
-      const found = await transport.lookupLiveBooking({
-        idempotencyKey, orderId, quoteId, providerId
-      });
-      if (found?.found === true) {
-        const booking = found.booking || {};
-        return {
-          success: true, provider: providerId, bookingId: booking.bookingId,
-          trackingUrl: booking.trackingUrl
-        };
-      }
-      if (found?.definitive !== true) {
-        return { success: false, errorCode: 'COURIER_BOOKING_LOOKUP_NOT_DEFINITIVE' };
-      }
       const result = await transport.bookLiveDelivery({
         orderId, providerId, providerQuoteId: quoteId,
         pickupLocation: collectionAddress, dropoffLocation: deliveryAddress,
