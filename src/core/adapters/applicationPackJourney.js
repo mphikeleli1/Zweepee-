@@ -414,6 +414,10 @@ async function markApplicationPackReviewed({ db, applicationId, candidateId, vac
       typeof row.application_pack_json !== 'string' || !row.application_pack_json) {
     return fail('APPLICATION_PACK_REVIEW_RECORD_INVALID');
   }
+  if (!row.application_pack_sha256 ||
+      await sha256Hex(row.application_pack_json) !== row.application_pack_sha256) {
+    return fail('APPLICATION_PACK_REVIEW_SNAPSHOT_INTEGRITY_FAILED');
+  }
   let snapshot;
   try { snapshot = JSON.parse(row.application_pack_json); } catch (_) {
     return fail('APPLICATION_PACK_REVIEW_SNAPSHOT_INVALID');
