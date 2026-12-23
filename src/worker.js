@@ -2797,13 +2797,27 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             const pendingEmployerState = await new EmploymentJourneyEngine(env.DB)
               .getPendingLeverQuestions(sender);
             const candidateRecord = await env.DB.prepare(
-              'SELECT candidate_id FROM employment_candidates WHERE phone_number = ? LIMIT 1'
+              "SELECT candidate_id FROM employment_candidates WHERE phone_number = ? AND status = 'ACTIVE' LIMIT 1"
             ).bind(phoneKey).first();
+            // The old KV pointer is not authoritative for every application:
+            // Core/legacy application rows can remain awaiting approval after
+            // that pointer is cleared or expires. Check the candidate's durable
+            // application ledger before allowing a clean ownership activation.
+            const pendingApplicationRecord = candidateRecord ? await env.DB.prepare(`
+              SELECT application_id FROM employment_applications
+              WHERE candidate_id = ?
+                AND (
+                  UPPER(COALESCE(status,'')) IN ('PENDING','AWAITING_APPROVAL','SUBMISSION_PENDING')
+                  OR UPPER(COALESCE(approval_status,'')) IN ('PENDING','AWAITING_APPROVAL')
+                )
+              LIMIT 1
+            `).bind(candidateRecord.candidate_id).first() : null;
             const noActiveOnboarding = onboardingRecordValid &&
               (!onboardingRecord || (onboardingRecord.step === 'COMPLETED' && onboardingRecord.isPaused !== true)) &&
               savedWhatsAppSession?.jobOnboardingActive !== true &&
               savedWhatsAppSession?.parkedJobOnboarding !== true;
-            const noPendingApplicationPack = !activePackRef && !pendingApplicationPackQuestionContext;
+            const noPendingApplicationPack = !activePackRef &&
+              !pendingApplicationPackQuestionContext && !pendingApplicationRecord;
             const noPendingEmployerQuestions =
               (pendingEmployerState?.success === true && pendingEmployerState.pending === null) ||
               pendingEmployerState?.status === 'CANDIDATE_NOT_FOUND';
