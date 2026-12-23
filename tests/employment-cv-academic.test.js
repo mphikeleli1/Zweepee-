@@ -69,13 +69,13 @@ test('academic PDF renderer supports academic headings, 11-point body text and p
 });
 
 test('doctoral onboarding collects academic evidence in a resumable sequence', async () => {
-  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const { CoreJobSeekerOnboardingCoordinator } = await import('../src/core/adapters/jobSeekerOnboardingCoordinator.js');
   let saved = null;
   const kv = {
     get: async () => saved,
     put: async (_key, value) => { saved = value; }
   };
-  const engine = new JobSeekerOnboardingEngine(kv);
+  const engine = new CoreJobSeekerOnboardingCoordinator(kv);
   await engine.saveOnboardingState('27820000001', {
     step: 'EMPLOYMENT_MANDATE',
     seekerType: 'GRADUATE',
