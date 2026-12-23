@@ -2637,6 +2637,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 ? 'Your vacancy-specific cover letter. Review every detail; nothing has been sent to the employer.'
                 : 'Your vacancy-specific CV draft. Review every detail; nothing has been sent to the employer.';
               const receipt = await transportAdapter.sendGreenApiFile(sender,downloadUrl,fileName,caption);
+              await assertDeliveryOwnership();
               if (receipt?.success !== true || typeof receipt.messageId !== 'string' || !receipt.messageId) {
                 state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
                 state.status = 'DELIVERY_UNCERTAIN';
@@ -2647,9 +2648,12 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
               messageIds.push(receipt.messageId);
             } catch (_) {
-              state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
-              state.status = 'DELIVERY_UNCERTAIN';
-              await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+              try {
+                await assertDeliveryOwnership();
+                state.artifacts[objectKey] = { status:'UNCERTAIN', token, fileName };
+                state.status = 'DELIVERY_UNCERTAIN';
+                await env.USERS_KV.put(deliveryKey,JSON.stringify(state),{expirationTtl:7*24*60*60});
+              } catch {}
               return { success:false, status:'DELIVERY_UNCERTAIN' };
             }
           }
