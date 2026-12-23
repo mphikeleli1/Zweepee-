@@ -34,7 +34,7 @@ test('mixed blocked operations are isolated for exact domain ownership review', 
       continuity: [{ field: 'blockedOperations', action: 'manual_review' }]
     }
   ]);
-  assert.equal(result.continuityPolicyVersion, 1);\n  assert.equal(result.migrationReady, false);
+  assert.equal(result.continuityPolicyVersion, 2);\n  assert.equal(result.migrationReady, false);
   assert.equal(Object.hasOwn(result, 'state'), false);
 });
 
