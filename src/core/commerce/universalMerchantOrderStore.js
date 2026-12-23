@@ -197,12 +197,12 @@ export function createUniversalMerchantOrderStore(db) {
 
     async listRefundReviewersForOrder(orderId, now = Date.now()) {
       if (!id(orderId) || !Number.isSafeInteger(now) || now < 0) return fail('MERCHANT_REFUND_REVIEWER_QUERY_INVALID');
-      const rows = await db.prepare(`SELECT v.actor_id,v.role
+      const rows = await db.prepare(`SELECT MIN(v.actor_id) AS actor_id,v.role
         FROM core_v2_merchant_orders o
         JOIN core_v2_merchant_refund_reviewers v ON v.merchant_id=o.merchant_id
         WHERE o.order_id=? AND v.status='ACTIVE'
           AND (v.expires_at IS NULL OR v.expires_at>?)
-        ORDER BY v.role,v.actor_id`).bind(orderId,now).all();
+        GROUP BY v.role ORDER BY v.role`).bind(orderId,now).all();
       return { ok: true, reviewers: Array.isArray(rows?.results) ? rows.results : [] };
     },
 
