@@ -60,6 +60,7 @@ import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBr
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
 import { createCoreV2Runtime } from './core/runtime.js';
 import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
+import { createPayFastUniversalMerchantPaymentAdapter } from './core/commerce/payfastUniversalMerchantPaymentAdapter.js';
 import { createD1WhatsAppActorLinkStore } from './core/identity/d1WhatsAppActorLinkStore.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
@@ -4820,6 +4821,76 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         console.error('[paystack-webhook] processing failed; releasing event for retry:', error?.message || 'unknown');
         try { await idempotency.release(`paystack_${eventId}`); } catch (releaseError) { console.error('[paystack-webhook] idempotency release failed:', releaseError?.message || 'unknown'); }
         return new Response('Payment event processing failed; retry required', { status: 500 });
+      }
+    }
+
+    if (path === '/api/v25/payments/payfast/checkout' && method === 'GET') {
+      if (!env?.CORE_DB || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+        return new Response('Secure Core payment is unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const adapter = createPayFastUniversalMerchantPaymentAdapter({ env });
+        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter });
+        const token = new URL(request.url).searchParams.get('token') || '';
+        const verified = await adapter.verifyHandoffToken(token);
+        if (!verified) return new Response('This payment link is invalid or expired.', { status: 410, headers: { 'Cache-Control': 'no-store' } });
+        const found = await runtime.universalMerchantOrders.getByPaymentReference('PAYFAST', verified.r);
+        if (!found.ok) return new Response('This payment link is invalid or expired.', { status: 410, headers: { 'Cache-Control': 'no-store' } });
+        return adapter.renderHostedCheckout({ token, order: found.order });
+      } catch (error) {
+        console.error('[core-payfast-checkout] handoff unavailable:', error?.message || 'unknown');
+        return new Response('Secure payment is temporarily unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    if (path === '/api/v25/webhook/payfast' && method === 'POST') {
+      const raw = await readTextBodyLimited(request, 64 * 1024);
+      if (!raw.ok) return new Response(raw.code, { status: raw.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      if (!env?.CORE_DB || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+        return new Response(JSON.stringify({ status: 'core_payment_reconciliation_required', paymentRecorded: false }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+      }
+      try {
+        const adapter = createPayFastUniversalMerchantPaymentAdapter({ env });
+        const runtime = createCoreV2Runtime({ env, merchantPaymentAdapter: adapter });
+        const params = new URLSearchParams(raw.value);
+        const reference = String(params.get('m_payment_id') || '');
+        const settled = await runtime.settleUniversalMerchantPayment({
+          provider: 'PAYFAST', reference, rawPayload: raw.value, signature: params.get('signature') || ''
+        });
+        let customerNotice = 'NOT_QUEUED';
+        if (settled?.ok) {
+          try {
+            const found = await runtime.universalMerchantOrders.getByPaymentReference('PAYFAST', reference);
+            if (found.ok) {
+              const linked = await createD1WhatsAppActorLinkStore(env.DB).resolveRecipient({ actorId: found.order.actor_id });
+              if (linked?.ok && linked.provider === 'GREEN_API' && typeof linked.address === 'string') {
+                const phone = linked.address.replace(/@c\\.us$/,'');
+                if (/^\\d{7,15}$/.test(phone)) {
+                  const queued = await runtime.responseOutbox.enqueue({
+                    actorId: found.order.actor_id, provider: 'GREEN_API',
+                    inboundEventId: 'payfast-payment:' + reference,
+                    taskId: found.order.task_id,
+                    executionId: 'merchant-payment-confirmed:' + found.order.order_id,
+                    recipient: phone,
+                    responseText: 'Your payment of R' + (Number(found.order.customer_total_cents)/100).toFixed(2) +
+                      ' has been verified directly with PayFast. Your order is now moving to merchant fulfilment.'
+                  });
+                  customerNotice = queued?.ok ? 'QUEUED' : 'QUEUE_REJECTED';
+                }
+              }
+            }
+          } catch { customerNotice = 'QUEUE_FAILED'; }
+        }
+        return new Response(JSON.stringify({
+          status: settled?.ok ? settled.outcome : 'core_payment_not_settled',
+          paymentRecorded: settled?.ok === true, customerNotice, reason: settled?.code || null
+        }), { status: settled?.ok ? 200 : settled?.retrySafe ? 503 : 200,
+          headers: { 'Content-Type': 'application/json', ...(settled?.retrySafe ? { 'Retry-After': '60' } : {}) } });
+      } catch (error) {
+        console.error('[core-payfast-payment] settlement unavailable:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'core_payment_reconciliation_required', paymentRecorded: false }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
       }
     }
 
