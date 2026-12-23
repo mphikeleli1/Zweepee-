@@ -704,11 +704,11 @@ export function createWorkerCoreBridge({
         const currencyRaw = String(entityValue('currency') || '').trim().toUpperCase();
         const reason = entityValue('reason');
         const amountText = typeof amountRaw === 'string' ? amountRaw.trim() : '';
-        const amountMatch = amountText.match(/^(?:R\\s*|ZAR\\s*)?((?:\\d{1,3}(?:,\\d{3})+|\\d+))(?:\\.(\\d{1,2}))?$/i);
+        const amountMatch = amountText.match(/^(?:R\s*|ZAR\s*)?((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?$/i);
         const amountCents = amountMatch
           ? Number(amountMatch[1].replace(/,/g, '')) * 100 + Number((amountMatch[2] || '').padEnd(2, '0'))
           : NaN;
-        const embeddedRand = /^R\\s*/i.test(amountText) || /^ZAR\\s*/i.test(amountText);
+        const embeddedRand = /^R\s*/i.test(amountText) || /^ZAR\s*/i.test(amountText);
         const currencyValid = ['ZAR','R','RAND'].includes(currencyRaw) || embeddedRand;
         const missing = [];
         if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{2,159}$/.test(orderId)) missing.push('the exact mrAI order reference');
