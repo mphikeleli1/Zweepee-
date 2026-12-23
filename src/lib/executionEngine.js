@@ -1,11 +1,11 @@
 /**
- * Universal, fail-closed execution engine.
+ * Legacy execution-record compatibility for the existing agent_executions
+ * table and signed provider-evidence callback.
  *
- * Every destination adapter follows the same contract:
- * prepare -> explicit user approval of the exact payload -> provider execution
- * -> provider-confirmed evidence -> tracked outcome.
- * This module never treats a prepared pack, attempted request, or unverified
- * response as a completed external action.
+ * New service actions must use Core's src/execution ExecutionService and
+ * task-bound Core execution gateway. Do not register new providers or route
+ * new journeys through this legacy engine. Keep this boundary only until the
+ * existing callback/table state has been migrated with verified continuity.
  */
 const nowIso = () => new Date().toISOString();
 const makeId = () => `exec_${crypto.randomUUID()}`;
