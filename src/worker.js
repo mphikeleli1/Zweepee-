@@ -3021,7 +3021,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             `).bind(candidateRecord.candidate_id).first() : null;
             const noActiveOnboarding = onboardingRecordValid &&
               (!onboardingRecord || (onboardingRecord.step === 'COMPLETED' && onboardingRecord.isPaused !== true)) &&
-              savedWhatsAppSession?.jobSeekerOnboardingActive !== true &&
+              savedWhatsAppSession?.jobOnboardingActive !== true &&
               savedWhatsAppSession?.parkedJobOnboarding !== true;
             const noPendingApplicationPack = !activePackRef &&
               !pendingApplicationPackQuestionContext && !pendingApplicationRecord;
@@ -3101,7 +3101,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               const checkpoint = await handoverBridge.readLegacyJourneyCheckpoint();
               if (typeof rawOnboarding === 'string' && rawOnboarding &&
                   checkpoint?.ok === true && checkpoint.owner === 'LEGACY' &&
-                  checkpoint.state?.jobSeekerOnboardingActive === true) {
+                  checkpoint.state?.jobOnboardingActive === true) {
                 const onboardingDigest = await crypto.subtle.digest(
                   'SHA-256',new TextEncoder().encode(rawOnboarding)
                 );
@@ -3335,7 +3335,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           delete savedEmploymentState.data.workHistoryInterviewPausedAt;
           await savedEmploymentCoordinator.saveOnboardingState(sender, savedEmploymentState);
           savedWhatsAppSession.parkedJobOnboarding = false;
-          savedWhatsAppSession.jobSeekerOnboardingActive = true;
+          savedWhatsAppSession.jobOnboardingActive = true;
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
           await transportAdapter.sendMessage(sender, { text: getWorkHistoryInterviewQuestion(savedEmploymentState) });
           return await inboundResponse(JSON.stringify({
@@ -3770,8 +3770,8 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             onboardingState.isPaused = false;
             await jobSeekerOnboarding.saveOnboardingState(sender, onboardingState);
             const activeSession = await sessionEngine.getSession(sender);
-            if (activeSession.jobSeekerOnboardingActive || activeSession.parkedJobOnboarding) {
-              activeSession.jobSeekerOnboardingActive = false;
+            if (activeSession.jobOnboardingActive || activeSession.parkedJobOnboarding) {
+              activeSession.jobOnboardingActive = false;
               activeSession.parkedJobOnboarding = false;
               await sessionEngine.saveSession(sender, activeSession);
             }
