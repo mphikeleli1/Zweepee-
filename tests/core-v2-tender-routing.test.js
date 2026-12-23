@@ -5,6 +5,8 @@ import { ENTITY_SCHEMAS, CONFIDENCE_THRESHOLDS } from '../src/core/interpretatio
 import { DEFAULT_CAPABILITY_REGISTRY } from '../src/core/planning/capabilityRegistry.js';
 import { CORE_V2_FEATURE_CATALOG } from '../src/core/planning/featureCatalog.js';
 import { TENDER_INTENT_STEPS, isTenderIntent } from '../src/core/procurement/tenderOperations.js';
+import { getDestination, resolveDestination } from '../src/lib/destinationRegistry.js';
+import { getHeavyweightGuide } from '../src/lib/heavyweightGuides.js';
 
 const intents = [
   'PUBLIC_TENDER_DISCOVERY',
@@ -37,4 +39,10 @@ test('tender intake asks for operation-specific facts and never claims submissio
     assert.ok(steps.length > 0);
     assert.ok(steps.every((step) => typeof step.key === 'string' && typeof step.question === 'string'));
   }
+});
+
+test('legacy destination and heavyweight guide cannot start a parallel tender journey', () => {
+  assert.equal(getDestination('TENDERS'), null);
+  assert.equal(resolveDestination('public tenders'), null);
+  assert.equal(getHeavyweightGuide('TENDERS'), null);
 });
