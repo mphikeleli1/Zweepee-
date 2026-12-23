@@ -4824,11 +4824,14 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       // A genuine successful charge with no matching internal order is not
       // silently discarded. Persist a minimal reconciliation record before
       // acknowledging Paystack; never call it an internally recorded payment.
-      await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at)
-        VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?)
-        ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-        .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now()).run();
+      const paymentClaimKey = `paystack_${eventId}`;
+      const assertPaymentClaimOwnership = () => idempotency.assertOwned(paymentClaimKey);
+      const unmatchedRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertPaymentClaimOwnership});
+      const recorded = await unmatchedRuntime.recordLegacyFoodPaymentReconciliation({
+        eventId:String(eventId),paymentReference:String(txId),amountCents,
+        status:'NEEDS_RECONCILIATION',now:Date.now()
+      });
+      if (!recorded?.ok) return new Response(JSON.stringify({status:'reconciliation_unavailable',reason:recorded?.code||'CORE_RECONCILIATION_STORE_UNAVAILABLE'}),{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
       await idempotency.complete(`paystack_${eventId}`, {
         processed: true, paymentRecorded: false, reconciliationRequired: true
       });
