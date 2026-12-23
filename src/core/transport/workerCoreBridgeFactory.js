@@ -1181,7 +1181,7 @@ Open your secure shared engagement room: ${roomLink.url}\nThis single-use link e
           let handoffMode = 'OFFICIAL_URL_ONLY';
           let liveSessionRecordId = null;
           const managedHandoffReady = shouldUseManagedGovernmentPortalHandoff({
-            enabled: env?.GOV_PORTAL_MANAGED_BROWSER_ENABLED === 'true',
+            enabled: env?.GOV_PORTAL_MANAGED_BROWSER_ENABLED !== 'false',
             officialPortalUrl,
             browser: governmentPortalBrowser,
             sessionStore: governmentPortalSessionStore,
