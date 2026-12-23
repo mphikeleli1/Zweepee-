@@ -1795,6 +1795,29 @@ export function createWorkerCoreBridge({
         ? { ...prepared, approvalDelivery: delivered }
         : { ok: false, code: delivered.code, retrySafe: delivered.retrySafe === true, prepared };
     },
+    async revokeGovernmentPortalHandoff(input = {}) {
+      if (previewOnly || !governmentPortalSessionStore || !governmentPortalBrowser) {
+        return { ok: false, code: 'GOVERNMENT_PORTAL_SESSION_REVOCATION_UNAVAILABLE' };
+      }
+      const identity = await resolveActor({
+        provider: input.provider, eventId: input.eventId,
+        workerClaimToken: input.workerClaimToken, senderAddress: input.senderAddress,
+        now: Number.isSafeInteger(input.now) ? input.now : Date.now()
+      });
+      if (!identity?.ok) return identity;
+      const owned = await governmentPortalSessionStore.getOwned({
+        actorId: identity.actorId, taskId: input.taskId,
+        sessionRecordId: input.sessionRecordId
+      });
+      if (owned?.ok) {
+        try { await governmentPortalBrowser.browser?.closeSession?.(owned.session.sessionId); } catch {}
+      }
+      const revoked = await governmentPortalSessionStore.revoke({
+        actorId: identity.actorId, taskId: input.taskId,
+        sessionRecordId: input.sessionRecordId, reason: 'ACTOR_REQUESTED'
+      });
+      return revoked;
+    },
     sendTaskApprovalButton,
     resolveActor,
     handleFrontDoor,
