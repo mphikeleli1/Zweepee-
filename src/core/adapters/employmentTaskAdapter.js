@@ -146,7 +146,7 @@ export function createEmploymentTaskAdapter({ db, journeyStore, taskStore, env, 
     throw new TypeError('D1, journey store and task store are required');
   }
   const verifiedPhone = verifiedWhatsAppPhone == null ? null : String(verifiedWhatsAppPhone).replace(/[^0-9]/g,'');
-  if (verifiedWhatsAppPhone != null && !/^\\d{7,15}$/.test(verifiedPhone || '')) {
+  if (verifiedWhatsAppPhone != null && ! /^\d{7,15}$/.test(verifiedPhone || '')) {
     throw new TypeError('A verified WhatsApp phone is required for candidate employment ownership');
   }
   const resolveCandidateProfile = createWhatsAppCandidateProfileResolver({ db });
