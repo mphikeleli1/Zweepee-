@@ -17,6 +17,7 @@ import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { createGreenApiMediaReferenceRegistry } from './whatsapp/greenApiMediaReferenceRegistry.js';
+import { createMetaMediaResolver } from './whatsapp/metaMediaResolver.js';
 import { quarantineWhatsAppInboundEvent } from './whatsapp/inboundQuarantine.js';
 import { claimWhatsAppInboundAction, completeWhatsAppInboundAction, markWhatsAppInboundActionUncertain, createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { reconcileStaleWhatsAppInboundEvents, wrapInboundExecutionService } from './whatsapp/inboundRecovery.js';
@@ -1305,6 +1306,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           let messageText;
           let buttonPayload;
           let locationObj;
+          let inboundMedia = null;
           let inboundMessageId = null;
           if (greenMessage) {
             ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
@@ -1315,6 +1317,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             messageText = metaMessage?.text?.body || '';
             buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
+            const metaMediaType = metaMessage?.type;
+            const metaMedia = metaMediaType === 'document' ? metaMessage?.document : metaMediaType === 'image' ? metaMessage?.image : null;
+            if (metaMedia && typeof metaMedia.id === 'string') inboundMedia = { kind: metaMediaType, mediaId: metaMedia.id, mimeType: String(metaMedia.mime_type || '').toLowerCase(), fileName: String(metaMedia.filename || (metaMediaType === 'image' ? (metaMedia.mime_type === 'image/png' ? 'image.png' : 'image.jpg') : 'document')).slice(0,160) };
           }
           // Validate the same provider-ID contract used by durable deduplication.
           // Meta messages also require a sender identity before any session handling.
@@ -1456,7 +1461,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
             sender, messageText, buttonPayload, location: locationObj,
-            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text'),
+            replayableText: !buttonPayload && !locationObj && !greenMessage?.media && !inboundMedia && !greenMessage?.audio && !greenMessage?.unsupportedMedia && (!metaMessage || metaMessage.type === 'text'),
             // Meta always requires a valid signed webhook. Green-API is only
             // identity-proofing eligible when its configured bearer secret is present.
             identityProofVerified: providerType === 'META_WEBHOOK' ||
@@ -1469,7 +1474,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         }
         // Acknowledge receipt immediately with WhatsApp's native typing indicator.
         // Keep it off the critical path: a slow presence API must never delay the actual reply.
-        if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media)) {
+        if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media || inboundMedia)) {
           const typingTransport = new WhatsAppTransportAdapter(providerType, env);
           const typingTask = typingTransport.sendTyping(sender, 20000).catch((error) => {
             console.warn('[whatsapp-typing] indicator unavailable:', error?.message || 'unknown');
@@ -1505,7 +1510,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }
         }
 
-        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media && !inboundMedia)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
@@ -1627,10 +1632,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        if (greenMessage?.media?.kind === 'document' || greenMessage?.media?.kind === 'image') {
-          const mediaMime = String(greenMessage.media.mimeType || greenMessage.media.mimetype || '').toLowerCase();
+        const inboundFile = greenMessage?.media || inboundMedia;
+        if (inboundFile?.kind === 'document' || inboundFile?.kind === 'image') {
+          const mediaMime = String(inboundFile.mimeType || inboundFile.mimetype || '').toLowerCase();
           const fallbackImageName = mediaMime === 'image/png' ? 'image.png' : mediaMime === 'image/jpeg' ? 'image.jpg' : '';
-          const fileName = String(greenMessage.media.fileName || fallbackImageName || 'document').slice(0, 120);
+          const fileName = String(inboundFile.fileName || fallbackImageName || 'document').slice(0, 120);
           const supportedFile = /\.(pdf|doc|docx|jpg|jpeg|png)$/i.test(fileName);
           if (!supportedFile || (greenMessage.media.kind === 'image' && !/\.(jpg|jpeg|png)$/i.test(fileName))) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC, DOCX, JPG, JPEG and PNG files. Please send one of those formats.' });
@@ -1699,7 +1705,10 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
               });
               const uploaded = await saveWhatsAppDocumentToVault({
                 vaultStore:clientSubmissionVault,actorId:professionalVaultOwner.vaultOwnerId,
-                media:{...greenMessage.media,fileName},eventId:inboundMessageId
+                media:{...inboundFile,fileName},eventId:inboundMessageId,
+                provider:providerType,
+                metaAccessToken:providerType === 'META_WEBHOOK' ? env?.META_WHATSAPP_ACCESS_TOKEN : null,
+                metaGraphApiVersion:providerType === 'META_WEBHOOK' ? env?.META_GRAPH_API_VERSION : null
               });
               if (!uploaded?.ok) {
                 const uploadMessage = uploaded?.code === 'VAULT_DOCUMENT_TOO_LARGE'
