@@ -260,3 +260,11 @@ Remaining cutover gates:
 ### Candidate CV approval sender-fence hardening
 - The structured CV approval handler now fails closed when no sender-ownership assertion is supplied. It rechecks the Durable Object sender fence after its approval/task/profile lookups and immediately before consuming the single-use approval, so a lease lost during those reads cannot consume the approval.
 - Regression tests cover missing ownership and ownership loss before approval consumption. The source audit now checks this fence and its previous candidate-correction predicate syntax error has been repaired. None of these checks have been run; no deployment has occurred.
+
+
+### Exact approved CV file integrity for employer applications
+- The application-specific CV approval path now computes SHA-256 over the exact stored PDF bytes when the candidate approves the tailored CV for a named application. The hash is persisted alongside that application's CV object key and approval metadata.
+- The subsequent application approval snapshot must bind the same application reference, immutable object key and PDF hash. The Core/legacy application approval boundary rejects missing or mismatched CV hash evidence; the submission dispatcher rechecks the same binding before provider execution.
+- The Lever adapter retrieves the exact stored CV bytes and verifies their SHA-256 against the application-specific approval record immediately before upload. Missing or changed bytes fail closed; an older/general CV cannot substitute for the approved application CV.
+- This is separate from standalone candidate CV approval. Approving a general CV draft does not grant permission to share it with an employer, approve an application, or submit an application. The per-application CV review and separate application approval remain mandatory.
+- Regression fixtures were updated and a missing-hash approval test was added. Tests and the architecture audit have not been run; this remains source-level work only.
