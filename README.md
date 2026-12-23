@@ -1,17 +1,20 @@
 # mrAI — Clean Rebuild
 
-This branch is a clean-slate implementation. The previous Worker application is frozen as a reference and is not imported as an execution authority.
+This branch is a fresh implementation. The previous Worker is a frozen reference and is not imported as a runtime or execution authority.
 
-## Non-negotiable architecture
+## Architecture rules
 
-- One Core owns every actor, task, journey, permission, approval, execution and recovery decision.
-- Every free-form message enters one interpretation port. Typed protocol events enter typed handlers but remain subject to Core policy.
-- Interpretation proposes structured intent; Core validates ownership, state, policy and evidence before any side effect.
-- No service-specific engines, legacy fallbacks, phrase routers or parallel task lifecycles.
-- Providers are thin adapters. They never own user/task authority.
-- Fail closed with an actionable clarification. Never silently drop a user request or guess an action.
-- Preserve existing production data and history. No cutover or production mutation is part of this rebuild.
+- One Core owns actors, tasks, interpretation, permissions, approvals, execution, audit and recovery.
+- All free-form text and transcribed voice use one interpretation gateway. Authenticated structured protocol events use typed handlers under the same Core.
+- AI proposes intent, entities and clarification only. Deterministic Core validates ownership, task state, capability readiness, consent and exact approval before execution.
+- No service-specific orchestration engines, parallel task lifecycles, phrase routers or legacy fallbacks.
+- Providers are thin adapters. Direct APIs and official portal workflows take priority over third parties.
+- Uncertain provider outcomes are reconciled; completion requires a verified receipt.
+- User documents are encrypted before Vault storage. Task records contain references, not document bytes or public media URLs.
+- Preserve all existing production data. No cutover or production mutation is part of this rebuild.
 
-## Status
+## Current state
 
-This is the initial clean foundation, not a production-ready service. Persistence, authenticated transport, provider integrations and end-to-end recovery are deliberately not claimed complete.
+The branch contains the clean Core, D1 schema, WhatsApp webhook/Worker composition, PIN-gated identity/session foundation, structured interpretation gateway, encrypted Vault foundation, provider capability registry and execution/recovery boundary.
+
+The SQL migrations and critical approval/consent, inbound-lease and completion statements have been checked locally against SQLite. Cloudflare D1 behaviour, Node test suite, live WhatsApp Flow setup, AI model binding, media adapters and service-provider integrations are not yet verified. This is not production-ready.
