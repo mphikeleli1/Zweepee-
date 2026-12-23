@@ -86,3 +86,60 @@ test('Core refuses operator notification resolution without sufficient evidence'
   assert.equal(result.code,'LEGACY_FOOD_NOTIFICATION_RESOLUTION_INVALID');
   assert.equal(calls.length,0);
 });
+
+test('Core stores Paystack settlement evidence and aggregates account checks under one fence',async()=>{
+  const calls=[];
+  const db={
+    prepare(sql){
+      let values=[];
+      return {
+        bind(...args){values=args;return this;},
+        async run(){calls.push({kind:'run',sql,values});return {meta:{changes:1}};},
+        async all(){
+          calls.push({kind:'all',sql,values});
+          return {results:[
+            {account_role:'restaurant',state:'SETTLED',scan_complete:1,match_count:1},
+            {account_role:'courier',state:'SETTLED',scan_complete:1,match_count:1},
+            {account_role:'platform',state:'SETTLED',scan_complete:1,match_count:1}
+          ]};
+        }
+      };
+    },
+    async batch(statements){
+      calls.push({kind:'batch',count:statements.length});
+      const results=[];for(const statement of statements)results.push(await statement.run());
+      return results;
+    }
+  };
+  let ownershipChecks=0;
+  const store=createLegacyFoodOrderStore(createOwnershipGuardedD1(db,async()=>{ownershipChecks++;}));
+  const result=await store.recordFoodSettlementReconciliation({
+    orderId:'order_123',accountRole:'restaurant',accountCode:'ACCT_ABCDEF',
+    accountState:'SETTLED',scanComplete:true,
+    matches:[{settlementId:'settlement-1',settlementStatus:'success',transactionStatus:'success',
+      transactionId:'123456',transactionReference:'mrai-ref-123',settlementDate:'2026-12-23',currency:'ZAR'}],
+    checkedAt:900000,reason:null,transactionId:'123456'
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.aggregateState,'SETTLED');
+  assert.equal(calls[0].kind,'batch');
+  assert.equal(calls[0].count,2);
+  assert.equal(calls[1].kind,'run');
+  assert.equal(calls[2].kind,'run');
+  assert.equal(calls[3].kind,'all');
+  assert.equal(calls[4].kind,'run');
+  assert.equal(ownershipChecks,3);
+  assert.match(calls[4].sql,/settlement_reconciliation_state/);
+});
+
+test('Core rejects settlement evidence that is not tied to a valid paid transaction reference',async()=>{
+  const {db,calls}=makeDb();
+  const store=createLegacyFoodOrderStore(db);
+  const result=await store.recordFoodSettlementReconciliation({
+    orderId:'order_123',accountRole:'platform',accountCode:'none',
+    accountState:'UNKNOWN',scanComplete:false,matches:[],checkedAt:900000,
+    transactionId:''
+  });
+  assert.equal(result.code,'LEGACY_FOOD_SETTLEMENT_RECONCILIATION_INVALID');
+  assert.equal(calls.length,0);
+});
