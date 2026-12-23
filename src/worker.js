@@ -5194,7 +5194,17 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           });
         }
         const eventId = `VERIFY_${transactionId}`;
-        const coreFoodRuntime = createFoodCoreRuntime(env);
+        const recoveryClaimKey = `food_operator_recovery_${orderId}_${transactionId}`;
+        const recoveryIdempotency = new IdempotencyManager(env.DB, env.SESSIONS_KV);
+        const recoveryClaim = await recoveryIdempotency.checkAndLock(recoveryClaimKey);
+        if (recoveryClaim.isDuplicate) {
+          return new Response(JSON.stringify({
+            status:'recovery_already_claimed_or_completed',stateChanged:false,
+            reason:'A matching operator recovery is already processing or has completed.'
+          }), {status:202,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+        }
+        const assertRecoveryClaimOwnership = () => recoveryIdempotency.assertOwned(recoveryClaimKey);
+        const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertRecoveryClaimOwnership});
         const settlement = await coreFoodRuntime.settleLegacyFoodPayment({
           env, restaurantOrders: new RestaurantMenuService(env.DB), order,
           paymentData: {
@@ -5209,6 +5219,11 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
             fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference, runtime: coreFoodRuntime }),
           isRetryableCourierBookingFailure
         });
+        if (settlement.ok && !settlement.retryRequired) {
+          await recoveryIdempotency.complete(recoveryClaimKey,{
+            orderId,transactionId,settlementRecorded:true,courierBooked:settlement.courierBooked===true
+          });
+        }
         if (!settlement.ok) return new Response(JSON.stringify({
           status: 'settlement_rejected', reason: settlement.reason,
           stateChanged: false, fulfillmentStarted: false
@@ -6117,12 +6132,31 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
       for (const order of pendingCourierOrders.results || []) {
-        // Core owns booking recovery and queues all customer/restaurant notices
-        // through its durable response outbox. This compatibility table is not
-        // permitted to send WhatsApp notifications directly.
-        await fulfillVerifiedFoodOrder({
-          env,restaurantOrders:menuService,order,paymentReference:order.payment_reference
-        });
+        // A durable per-order lease fences every Core/legacy write. A failed or
+        // ambiguous attempt is left PROCESSING; after lease expiry, Core's
+        // provider-lookup-first recovery may safely reconcile it.
+        const recoveryClaimKey = 'food_scheduled_courier_' + String(order.order_id);
+        const recoveryIdempotency = new IdempotencyManager(env.DB,env.SESSIONS_KV);
+        let recoveryClaim;
+        try { recoveryClaim = await recoveryIdempotency.checkAndLock(recoveryClaimKey); }
+        catch (_) { continue; }
+        if (recoveryClaim.isDuplicate) continue;
+        const assertRecoveryClaimOwnership = () => recoveryIdempotency.assertOwned(recoveryClaimKey);
+        try {
+          const coreFoodRuntime = createFoodCoreRuntime(env,{assertWriteOwnership:assertRecoveryClaimOwnership});
+          const result = await fulfillVerifiedFoodOrder({
+            env,restaurantOrders:menuService,order,paymentReference:order.payment_reference,runtime:coreFoodRuntime
+          });
+          if (result?.booking?.success === true) {
+            await recoveryIdempotency.complete(recoveryClaimKey,{
+              orderId:String(order.order_id),bookingId:result.booking.bookingId || null,booked:true
+            });
+          }
+          // Do not release an uncertain claim. Its lease expires and a later
+          // run must ask the courier provider before any possible retry.
+        } catch (_) {
+          // Leave the lease for safe stale-claim recovery; no blind resubmission.
+        }
       }
     } });
     tasks.push(courier_retryTask);
