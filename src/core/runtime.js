@@ -1418,9 +1418,10 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
       );
       const sourceEventKey = Array.from(new Uint8Array(sourceEventDigest))
         .map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const alreadyAttached = found.task.preparedActionRef.bidPack?.vaultDocuments?.find(
-        (entry) => entry?.sourceEventKey === sourceEventKey
-      );
+      const savedVaultDocuments = found.task.preparedActionRef.bidPack?.vaultDocuments;
+      const alreadyAttached = Array.isArray(savedVaultDocuments)
+        ? savedVaultDocuments.find((entry) => entry?.sourceEventKey === sourceEventKey)
+        : null;
       if (alreadyAttached?.vaultItemId) {
         return {
           ok: true, outcome: 'TENDER_DOCUMENT_ALREADY_ATTACHED',
