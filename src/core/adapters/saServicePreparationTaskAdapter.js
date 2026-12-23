@@ -168,8 +168,12 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
         return fail('SA_SERVICE_JOURNEY_NOT_ACTIVE');
       }
       let destination = destinationFromTask(task);
-      let index = 0;
-      let answers = {};
+      let guide = destination ? getHeavyweightGuide(destination) : null;
+      let answers = guide ? answersFromTask(task, guide) : {};
+      let index = guide ? nextUnansweredStep(guide, answers) : 0;
+      if (destination && guide && index >= guide.steps.length) {
+        return prepare(actorId, task, destination, answers, now);
+      }
       let question = destination ? questionFor(destination, index) : destinationQuestion;
       if (!question) return fail('SA_SERVICE_GUIDE_HAS_NO_INTAKE_STEPS');
       const created = await createJourney(journeyStore, {
@@ -199,16 +203,19 @@ export function createSaServicePreparationTaskAdapter({ taskStore, journeyStore 
       let accepted = String(answer).trim();
 
       if (!destination) {
-        const normalized = accepted.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-        destination = DESTINATIONS[normalized] || null;
+        const normalized = normalizeKey(accepted);
+        destination = DESTINATION_ALIASES[normalized] || null;
         if (!destination) return fail('SA_SERVICE_DESTINATION_NOT_RECOGNISED');
-        index = 0;
+        const guide = getHeavyweightGuide(destination);
+        if (!guide) return fail('SA_SERVICE_OFFICIAL_GUIDE_UNAVAILABLE');
+        Object.assign(answers, answersFromTask(taskResult.task, guide));
+        index = nextUnansweredStep(guide, answers);
       } else {
         const guide = getHeavyweightGuide(destination);
         const step = guide?.steps?.[index];
         if (!step) return fail('SA_SERVICE_STEP_NOT_FOUND');
         answers[step.key] = accepted;
-        index += 1;
+        index = nextUnansweredStep(guide, answers, index + 1);
       }
       const nextQuestion = questionFor(destination, index);
       const advanced = await advanceJourney(journeyStore, {
