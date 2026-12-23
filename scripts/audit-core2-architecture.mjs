@@ -170,6 +170,8 @@ const personalAgent = get('src/agents/personalAgent.js');
     coreOwnedEmploymentRequiresCoreIngress: worker.includes("employmentOwnerState.owner === 'CORE'") &&
       worker.includes("env?.CORE_V2_WHATSAPP_ENABLED === 'true'") &&
       worker.includes("env?.CORE_DB?.prepare"),
+    productionCoreIngressRespectsLegacyEmploymentOwner:
+      worker.includes("(!coreHandoffEmploymentTask || employmentOwnerState.owner === 'CORE')"),
     legacyEmploymentWritesRequireLegacyOwner:
       worker.includes("employmentOwnerState.owner === 'LEGACY' &&") &&
       worker.includes("const employment = new EmploymentJourneyEngine")
