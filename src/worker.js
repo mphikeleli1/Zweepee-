@@ -1597,6 +1597,7 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
                 typeof coreResult.notificationRecipientActorId === 'string') {
               marketplaceEnquiryReplyDelivery = await coreBridge.notifyMarketplaceEnquiryParticipant({
                 recipientActorId:coreResult.notificationRecipientActorId,
+                recipientRole:coreResult.notificationRecipientRole,
                 enquiryId:coreResult.message?.enquiryId,message:coreResult.message?.body,
                 provider:providerType,eventId:inboundMessageId,now:Date.now()
               });
