@@ -5,9 +5,9 @@ A live quote is not a courier reservation. mrAI keeps quote retrieval and bookin
 Configure these Cloudflare Worker secrets only when a real courier booking aggregator/provider is ready:
 
 - `COURIER_BOOKINGS_URL`: HTTPS booking endpoint.
-- `COURIER_BOOKINGS_TOKEN`: bearer token.
+- `COURIER_BOOKINGS_TOKEN`: bearer token.\n- `COURIER_PROVIDER_ID`: the exact uppercase provider ID used by the quote response and Core order.\n- `COURIER_BOOKING_LOOKUP_URL`: HTTPS endpoint that definitively looks up a booking by idempotency key, order ID, quote ID and provider ID.
 
-mrAI sends an authenticated POST with an idempotency key equal to the mrAI order ID:
+mrAI sends an authenticated POST with the deterministic Core courier idempotency key:
 
 ```json
 {
@@ -49,5 +49,29 @@ For a retryable rejection, the provider may return HTTP 409, 429, or 503 with th
 ```
 
 mrAI retries only when both fields are the boolean value `false` and `true` respectively. A status code by itself, a timeout, a network error, a 5xx response without this evidence, or a malformed response is **uncertain** and is quarantined for reconciliation. The provider must guarantee that `bookingCreated: false` means no booking was created for the supplied order/idempotency key.
+
+
+Before any booking attempt or recovery retry, Core calls the lookup endpoint with GET query parameters `idempotencyKey`, `orderId`, `quoteId`, and `providerId` (plus `bookingId` during tracking). It must return one of:
+
+```json
+{ "status": true, "found": false, "definitive": true }
+```
+
+or
+
+```json
+{
+  "status": true,
+  "found": true,
+  "booking": {
+    "providerId": "PINGO",
+    "bookingId": "provider-booking-123",
+    "status": "CONFIRMED",
+    "trackingUrl": "https://provider.example/track/123"
+  }
+}
+```
+
+A timeout, non-2xx response, malformed response, or `definitive: false` is uncertain and prevents a new booking. The booking POST carries the same deterministic Core idempotency key in its `Idempotency-Key` header. The lookup endpoint must be strongly consistent with the booking endpoint; do not configure a lookup endpoint that can return a false negative immediately after a successful booking.
 
 **Important:** This is an adapter contract and validation layer, not a live connection to a courier. Do not configure it with a quote-only endpoint. Call booking only after the customer payment has been verified against the stored order amount and reference. Use the same order ID for retries so the provider can deduplicate requests.
