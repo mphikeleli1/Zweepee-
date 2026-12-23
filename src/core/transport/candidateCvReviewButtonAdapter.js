@@ -15,9 +15,9 @@ function readApprovalId(value) {
 }
 
 export function createCandidateCvReviewButtonAdapter({
-  approvalStore, taskStore, assertWriteOwnership = null
+  db, approvalStore, taskStore, assertWriteOwnership = null
 } = {}) {
-  if (!approvalStore || typeof approvalStore.get !== 'function' ||
+  if (!db?.prepare || !approvalStore || typeof approvalStore.get !== 'function' ||
       typeof approvalStore.compareAndSwap !== 'function' ||
       !taskStore || typeof taskStore.get !== 'function' ||
       typeof taskStore.compareAndSwap !== 'function') {
@@ -58,6 +58,15 @@ export function createCandidateCvReviewButtonAdapter({
         task.preparedActionRef.cvObjectKey !== approval.targetRef ||
         task.preparedActionRef.approvalStateVersion !== approval.stateVersion) {
       return fail('CANDIDATE_CV_APPROVAL_BINDING_MISMATCH');
+    }
+    let currentProfile;
+    try {
+      currentProfile = await db.prepare("SELECT updated_at FROM employment_candidates WHERE candidate_id=? AND status='ACTIVE' LIMIT 1")
+        .bind(task.preparedActionRef.candidateId).first();
+    } catch (_) { return fail('CANDIDATE_CV_PROFILE_REVISION_LOOKUP_FAILED',{retrySafe:true}); }
+    if (!currentProfile || !Number.isSafeInteger(Number(task.preparedActionRef.candidateProfileUpdatedAt)) ||
+        Number(currentProfile.updated_at) !== Number(task.preparedActionRef.candidateProfileUpdatedAt)) {
+      return fail('CANDIDATE_CV_VERSION_SUPERSEDED');
     }
     if (task.preparedActionRef.approvalStatus === 'APPROVED' &&
         task.preparedActionRef.candidateApprovedCvSha256 === approval.payloadHash) {
