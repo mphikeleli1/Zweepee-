@@ -175,7 +175,8 @@ export function renderWhatsAppCoreOutcome(result) {
   if (result.ok === true) {
     if (outcome === 'SA_GOVERNMENT_APPLICATIONS_LISTED') {
       return { text: governmentList, handled: true, outcome, retrySafe: false };
-    }\n    const merchantSummary = merchantOrderSummary(result);
+    }
+    const merchantSummary = merchantOrderSummary(result);
     if (merchantSummary) {
       return { ...merchantSummary, handled: true, outcome, retrySafe: false };
     }
