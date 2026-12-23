@@ -8,6 +8,7 @@
  */
 import { createD1JourneyStore } from './journeys/d1JourneyStore.js';
 import { createD1TaskStore } from './tasks/d1TaskStore.js';
+import { createCoreRecordKeyRing } from './persistence/recordEncryption.js';
 import { createD1InboundEventStore } from './orchestration/d1InboundEventStore.js';
 import { createCapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY } from './planning/capabilityRegistry.js';
 import { coordinateInboundMessage, dispatchPlannedTasks } from './orchestration/inboundCoordinator.js';
@@ -126,8 +127,29 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, deliverCandid
     ? createD1EducationStore(educationDb, educationEncryptionKey)
     : null;
 
-  const journeyStore = createD1JourneyStore(db);
-  const taskStore = createD1TaskStore(db);
+  // Core task/journey records may contain sensitive personal information.
+  // Require server-side encryption before composing any Core capability.
+  const activeRecordKey = env?.CORE_RECORD_ENCRYPTION_KEY;
+  if (typeof activeRecordKey !== 'string' || activeRecordKey.length < 32) {
+    throw new TypeError('Core 2.0 requires CORE_RECORD_ENCRYPTION_KEY (32+ characters); plaintext task/journey persistence is disabled');
+  }
+  const activeRecordKeyVersion = env?.CORE_RECORD_ENCRYPTION_KEY_VERSION || 'v1';
+  let priorRecordKeys = {};
+  try {
+    priorRecordKeys = env?.CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON
+      ? JSON.parse(env.CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON) : {};
+  } catch (_) {
+    throw new TypeError('CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON must be a valid JSON object');
+  }
+  if (!priorRecordKeys || typeof priorRecordKeys !== 'object' || Array.isArray(priorRecordKeys)) {
+    throw new TypeError('CORE_RECORD_ENCRYPTION_PREVIOUS_KEYS_JSON must be a JSON object');
+  }
+  const coreRecordKeyRing = createCoreRecordKeyRing({
+    activeKeyVersion: activeRecordKeyVersion,
+    keys: { ...priorRecordKeys, [activeRecordKeyVersion]: activeRecordKey }
+  });
+  const journeyStore = createD1JourneyStore(db, { keyRing: coreRecordKeyRing });
+  const taskStore = createD1TaskStore(db, { keyRing: coreRecordKeyRing });
   const resolvedProfessionalProfileStore = professionalProfileStore || createD1ProfessionalProfileStore(db);
   const professionalProfiles = createProfessionalProfileService({ store: resolvedProfessionalProfileStore });
   const vaultPinGuard = professionalVaultPinGuard || (
