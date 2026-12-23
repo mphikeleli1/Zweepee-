@@ -352,6 +352,7 @@ export class PaystackPaymentGateway {
     }
     return {
       found: true, refundId: Number(refund.id), refundReference: reference,
+      transactionReference: String(refund?.transaction?.reference || refund?.transaction_reference || ''),
       amountCents: Number(refund.amount), currency: 'ZAR', status
     };
   }
