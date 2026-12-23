@@ -74,7 +74,7 @@ export function createFoodCoreRuntime(env, { assertWriteOwnership = null } = {})
       return { ok:true, outcome:'RECONCILIATION_REQUIRED', paymentRecorded:false,
         fulfillmentStarted:false, reason:settlement.reason };
     }
-    return settlement;
+    return { ...settlement, orderId:String(order.order_id) };
   };
   return runtime;
 }
