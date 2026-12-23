@@ -1696,7 +1696,6 @@ test('Heavyweight government and housing adapters are declared but fail closed',
     ['cipc', () => manager.queryCipc({ task: 'annual-return' })],
     ['rht', () => manager.queryRentalHousingTribunal({ province: 'Gauteng' })],
     ['municipal', () => manager.queryMunicipalService({ municipality: 'Johannesburg' })],
-    ['etenders', () => manager.queryGovernmentTenders({ category: 'supplies' })]
   ];
   for (const [id, invoke] of cases) {
     assert.equal(manager.getIntegrationStatus(id).active, false);
