@@ -1486,10 +1486,6 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
           employmentCoordinatorFacade = new Proxy({}, {
             get(_target, property) {
               if (property === 'jobSeekerOnboarding') return employmentRuntime.jobSeekerOnboarding;
-              if (property === 'dispatchQueuedWork') return async (input = {}) => {
-                const result = await employmentRuntime.dispatchEmploymentApplications(input);
-                return { ...result, success:result?.ok===true, submitted:result?.applicationsSubmitted||0 };
-              };
               const coordinator = employmentRuntime.employmentCandidateJourney;
               const value = coordinator?.[property];
               return typeof value === 'function' ? value.bind(coordinator) : value;
