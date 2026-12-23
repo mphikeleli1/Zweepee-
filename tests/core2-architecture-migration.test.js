@@ -42,6 +42,9 @@ test('scheduled employment submission and recovery are Core-owned and sender-fen
     scheduledDispatcherHasDurableOwnershipFence: true,
     coreRuntimeOwnsSubmissionComposition: true,
     coreCoordinatorOwnsStateAndRecovery: true,
-    leverAdapterIsProviderOnly: true
+    leverAdapterIsProviderOnly: true,
+    legacyEngineSubmissionDispatcherRetired: true,
+    candidateMatchingRemainsSeparateAndFenced: true,
+    coreCoordinatorDoesNotWrapLegacyEngine: true
   });
 });
