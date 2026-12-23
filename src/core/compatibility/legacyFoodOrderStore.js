@@ -65,7 +65,7 @@ export function createLegacyFoodOrderStore(db){
    return fail('LEGACY_FOOD_NOTIFICATION_RESOLUTION_INVALID');
   const audit=db.prepare(`INSERT INTO operations_reconciliation_audit
    (reconciliation_id,subject_type,subject_id,previous_state,resolved_state,reviewer,evidence_reference,created_at)
-   SELECT ?,'FOOD_ORDER',order_id,restaurant_notification_state,?,?,?,?,?
+   SELECT ?,'FOOD_ORDER',order_id,restaurant_notification_state,?,?,?,?
    FROM restaurant_orders WHERE order_id=? AND (
     restaurant_notification_state='UNCERTAIN' OR
     (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
