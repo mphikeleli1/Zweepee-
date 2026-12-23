@@ -12,7 +12,10 @@ export const TENDER_INTENT_STEPS = Object.freeze({
     { key: 'tender_reference', question: 'Which tender reference or official listing are you preparing a bid for?' },
     { key: 'business_name', question: 'What is the registered business name that will submit the bid?' },
     { key: 'bid_scope', question: 'Which part of the tender scope are you intending to bid for?' },
-    { key: 'supplier_readiness_declaration', question: 'What supplier records or certificates does your business currently have (for example CSD registration, tax-compliance evidence, B-BBEE evidence or industry certificates)? Just describe what you have; do not send passwords, OTPs or sensitive account numbers.' }
+    { key: 'supplier_csd_status', question: 'Is your business registered on the Central Supplier Database (CSD)?', allowedValues: ['YES', 'NO', 'NOT_SURE'] },
+    { key: 'supplier_tax_status', question: 'Do you currently have valid tax-compliance evidence for this business?', allowedValues: ['YES', 'NO', 'NOT_SURE'] },
+    { key: 'supplier_bbbee_status', question: 'Does your business have a current B-BBEE certificate or affidavit?', allowedValues: ['YES', 'NO', 'NOT_SURE'] },
+    { key: 'supplier_industry_certification_status', question: 'Does your business hold any industry-specific certification relevant to this tender?', allowedValues: ['YES', 'NO', 'NOT_SURE'] }
   ]),
   PUBLIC_TENDER_STATUS: Object.freeze([
     { key: 'tender_reference', question: 'What is the tender reference number?' },
