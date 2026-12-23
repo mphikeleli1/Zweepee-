@@ -6078,9 +6078,9 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         const recipient = await coreFoodActorLinks.resolveRecipient({actorId:identity.actorId,now:Date.now()});
         if (!recipient?.ok || recipient.verified !== true || recipient.active !== true ||
             recipient.provider !== 'GREEN_API' || typeof recipient.address !== 'string') return false;
-        const actualPhone = recipient.address.replace(/@c\\.us$/,'');
-        const expectedPhone = String(phone).replace(/@c\\.us$/,'');
-        if (!/^\\d{7,15}$/.test(actualPhone) || actualPhone !== expectedPhone) return false;
+        const actualPhone = recipient.address.replace(/@c\.us$/,'');
+        const expectedPhone = String(phone).replace(/@c\.us$/,'');
+        if (!/^\d{7,15}$/.test(actualPhone) || actualPhone !== expectedPhone) return false;
         const executionId = 'core-food-notice:'+String(orderId)+':'+String(kind);
         const queued = await coreFoodRuntime.responseOutbox.enqueue({
           actorId:identity.actorId,provider:'GREEN_API',
