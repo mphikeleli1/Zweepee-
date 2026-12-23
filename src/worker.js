@@ -58,6 +58,8 @@ import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDra
 import { logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { interpretWhatsAppWithCore } from './core/compatibility/whatsappIntentBridge.js';
 import { createWorkerCoreBridge } from './core/transport/workerCoreBridgeFactory.js';
+import { createCoreV2Runtime } from './core/runtime.js';
+import { createPaystackUniversalMerchantPaymentAdapter } from './core/commerce/paystackUniversalMerchantPaymentAdapter.js';
 import { createProfessionalClientRoomAccessStore } from './core/profession/professionalClientRoomAccessStore.js';
 import { dispatchProfessionalReminders } from './core/profession/professionalReminderDispatcher.js';
 import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
@@ -4517,10 +4519,50 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
         return new Response('Invalid JSON payload', { status: 400 });
       }
 
+      const eventType = payload?.event;
+      const coreMerchantPayment = payload?.data?.metadata?.source === 'mrai_core_universal_merchant';
+      if (eventType === 'charge.success' && coreMerchantPayment) {
+        if (!env?.CORE_DB || env?.CORE_DB_ISOLATION_CONFIRMED !== 'true') {
+          return new Response(JSON.stringify({
+            status: 'core_payment_reconciliation_required',
+            paymentRecorded: false,
+            message: 'The isolated Core payment ledger is not enabled. No order was marked paid.'
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+        }
+        try {
+          const paymentRuntime = createCoreV2Runtime({
+            env,
+            merchantPaymentAdapter: createPaystackUniversalMerchantPaymentAdapter({
+              secretKey: env.PAYSTACK_SECRET_KEY,
+              callbackUrl: env.PAYSTACK_CALLBACK_URL
+            })
+          });
+          const settled = await paymentRuntime.settleUniversalMerchantPayment({
+            provider: 'PAYSTACK',
+            reference: String(payload?.data?.reference || ''),
+            rawPayload: rawBody,
+            signature: sig
+          });
+          return new Response(JSON.stringify({
+            status: settled?.ok ? settled.outcome : 'core_payment_not_settled',
+            paymentRecorded: settled?.ok === true,
+            reason: settled?.code || null
+          }), {
+            status: settled?.ok ? 200 : settled?.retrySafe ? 503 : 200,
+            headers: { 'Content-Type': 'application/json', ...(settled?.retrySafe ? { 'Retry-After': '60' } : {}) }
+          });
+        } catch (error) {
+          console.error('[core-paystack-payment] settlement unavailable:', error?.message || 'unknown');
+          return new Response(JSON.stringify({
+            status: 'core_payment_reconciliation_required',
+            paymentRecorded: false
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+        }
+      }
+
       // Refund lifecycle events are authenticated with the same Paystack
       // signature. They update the one-shot refund ledger; they never trigger
       // another refund submission.
-      const eventType = payload?.event;
       if (['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType)) {
         const refundService = new FoodRefundService(env?.DB);
         const result = await refundService.applyWebhook({
