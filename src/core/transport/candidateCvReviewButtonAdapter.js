@@ -75,7 +75,12 @@ export function createCandidateCvReviewButtonAdapter({
         previewHash:task.preparedActionRef.cvSha256,
         stateVersion:task.preparedActionRef.approvalStateVersion
       },now);
-      if (!consumed.ok) return consumed;
+      if (!consumed.ok) {
+        if (consumed.code === 'APPROVAL_EXPIRED') {
+          return {ok:true,outcome:'CANDIDATE_CV_REVIEW_EXPIRED',taskId:task.taskId,cvSha256:approval.payloadHash};
+        }
+        return consumed;
+      }
       approval = consumed.approval;
     } else if (approval.status !== 'CONSUMED' || !Number.isSafeInteger(approval.consumedAt)) {
       return fail(approval.status === 'EXPIRED' ? 'CANDIDATE_CV_APPROVAL_EXPIRED' : 'CANDIDATE_CV_APPROVAL_NOT_ACTIONABLE');
