@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkLifeTaskAdapter } from '../src/core/adapters/workLifeTaskAdapter.js';
+import { interruptJourney } from '../src/core/journeys/journeyManager.js';
 
 function makeStores(initialTask) {
   let task = structuredClone(initialTask);
@@ -120,8 +121,6 @@ test('WorkLife adapter rejects unsupported intents even inside its capability', 
   const result = await adapter.start({ actorId: 'actor:one', task: stores.currentTask() });
   assert.deepEqual(result, { ok: false, code: 'INVALID_WORKLIFE_TASK' });
 });
-
-import { interruptJourney } from '../src/core/journeys/journeyManager.js';
 
 test('WorkLife safely resumes its own parked journey when no other journey is active', async () => {
   const stores = makeStores(plannedTask());
