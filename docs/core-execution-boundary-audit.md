@@ -2,7 +2,7 @@
 
 Status: source inspection only; not a runtime or deployment sign-off.
 
-Branch: `fix/whatsapp-greeting-capability-and-pending-owner`
+Branch: `employment/core-submission-migration-20261223`
 
 ## Confirmed remaining boundaries
 
@@ -300,3 +300,17 @@ Remaining cutover gates:
 - The status transition and corresponding audit event are issued in one D1 batch. If either statement does not report its expected single-row change, Core fails closed and does not advance the journey as approved/declined.
 - The approval decision no longer depends on a legacy engine instance. The scheduled provider submission/reconciliation dispatcher still uses the legacy engine and remains the next migration boundary.
 - The architecture audit now checks that the Core application-pack adapter has no legacy engine coupling and retains the batched decision/audit boundary. The test fixtures still need updating to exercise this new Core-owned database path; no tests, audit or build have been run. This change is saved source only and is not runtime-verified.
+
+
+### Employment application submission and recovery moved into Core
+
+- Added `src/core/adapters/employmentApplicationSubmissionCoordinator.js`. Core now owns queued-application selection, approved-snapshot hash and identity verification, atomic claim, live mandate/consent recheck, vacancy/source freshness checks, provider handoff, outcome transitions, candidate notification records, and stale `SUBMITTING` quarantine.
+- The coordinator operates on the existing Worker employment D1 records through the same ownership-guarded database passed by the scheduled Worker lease. Candidate profiles, applications, consent evidence, event history and notifications are not copied to a parallel database. No migration was added.
+- `src/core/runtime.js` composes the coordinator and exposes `dispatchEmploymentApplications()` and stale-submission reconciliation. The runtime refuses to compose the submission coordinator without the fenced Worker D1 compatibility boundary.
+- The scheduled `employment_dispatch` Worker task now acquires a durable `IdempotencyManager` lease, constructs Core with the lease assertion, and invokes Core's dispatcher. It no longer constructs `EmploymentJourneyEngine` or calls `dispatchQueuedWork()` for scheduled application submissions.
+- `LeverApplicationAdapter` remains the provider connector. It receives only the exact approved vacancy and candidate snapshot; it does not own application status, retries, or recovery.
+- Ambiguous provider outcomes and stale in-flight rows become `SUBMISSION_UNCERTAIN`; Core never automatically retries them. A late provider confirmation may resolve the same application from `SUBMISSION_UNCERTAIN` to `SUBMITTED`, without creating a second provider attempt.
+- Candidate WhatsApp notification delivery remains a separate transport/outbox concern. Core owns the durable notification records and application lifecycle.
+- Updated the application-pack test fixture to exercise Core's direct atomic approval/audit batch rather than a stubbed legacy engine. Added focused submission-state-machine tests and an architecture-audit assertion for the scheduled Core boundary.
+- **Validation is outstanding:** no tests or architecture audit have been run. The container could not reach GitHub to obtain a local checkout, and GitHub Actions quota remains unavailable. No successful test/build is claimed.
+- No production database migration, merge or deployment was performed. The work remains on this isolated branch pending validation and review.
