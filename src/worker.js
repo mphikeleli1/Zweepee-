@@ -5750,17 +5750,17 @@ async function loadRoom(){try{const r=await fetch('/api/v25/client-room/data',{c
       });
       tasks.push(professionalReminderTask);
 
-      const coreResponseOutboxTask = await runScheduledTask({
-        db:env?.DB,runId,taskName:'core_response_outbox_dispatch',scheduledAt,
-        work:async()=>dispatchCoreResponseOutbox({env,now:scheduledAt,limit:100})
-      });
-      tasks.push(coreResponseOutboxTask);
-
       const coreCourierReconciliationTask = await runScheduledTask({
         db:env?.DB,runId,taskName:'core_courier_delivery_reconciliation',scheduledAt,
         work:async()=>reconcileCoreCourierDeliveries({env,now:scheduledAt,limit:50})
       });
       tasks.push(coreCourierReconciliationTask);
+
+      const coreResponseOutboxTask = await runScheduledTask({
+        db:env?.DB,runId,taskName:'core_response_outbox_dispatch',scheduledAt,
+        work:async()=>dispatchCoreResponseOutbox({env,now:scheduledAt,limit:100})
+      });
+      tasks.push(coreResponseOutboxTask);
 
       console.log('[scheduled] WhatsApp recovery pass completed', JSON.stringify({
         runId,
