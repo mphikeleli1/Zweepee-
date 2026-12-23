@@ -1148,7 +1148,7 @@ export function createWorkerCoreBridge({
       return {ok:true,outcome:delivery?.ok?'MARKETPLACE_SELLER_NOTIFIED':'MARKETPLACE_SELLER_NOTIFICATION_QUEUED',
         quickReplies,delivery};
     },
-    async notifyMarketplaceEnquiryParticipant({ recipientActorId, enquiryId, message, provider, eventId, now = Date.now() } = {}) {
+    async notifyMarketplaceEnquiryParticipant({ recipientActorId, recipientRole, enquiryId, message, provider, eventId, now = Date.now() } = {}) {
       if (previewOnly || !responseDispatcher || provider !== 'GREEN_API' ||
           typeof recipientActorId !== 'string' || !recipientActorId ||
           typeof enquiryId !== 'string' || !enquiryId || typeof eventId !== 'string' || !eventId) {
@@ -1171,7 +1171,34 @@ export function createWorkerCoreBridge({
       },now);
       if (!queued?.ok) return queued;
       const delivery = await responseDispatcher.deliverPending(recipientActorId,{now});
-      return {ok:true,outcome:delivery?.ok?'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFIED':'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_QUEUED',delivery};
+      let quickReplies = null;
+      const sent = delivery?.outcomes?.some((item)=>item.ok && item.status==='SENT') === true;
+      if (sent && typeof sendInteractiveApproval === 'function' &&
+          ['BUYER','SELLER'].includes(recipientRole)) {
+        const prefix = recipientRole === 'BUYER'
+          ? 'core:v1:marketplace-buyer-reply:' : 'core:v1:marketplace-reply:';
+        const buttons = recipientRole === 'BUYER'
+          ? [
+              {buttonId:prefix+enquiryId+':interested',buttonText:'I am interested'},
+              {buttonId:prefix+enquiryId+':offer',buttonText:'Lower price?'},
+              {buttonId:prefix+enquiryId+':thanks',buttonText:'Thanks'}
+            ]
+          : [
+              {buttonId:prefix+enquiryId+':available',buttonText:'Yes, available'},
+              {buttonId:prefix+enquiryId+':offer',buttonText:'Ask for offer'},
+              {buttonId:prefix+enquiryId+':details',buttonText:'More details'}
+            ];
+        try {
+          await assertWriteOwnership();
+          const receipt = await sendInteractiveApproval(phone,{
+            text:'Choose a quick reply in this Marketplace enquiry. Messages go through mrAI; phone numbers remain private.',
+            buttons
+          });
+          quickReplies = receipt?.success===true?'SENT':'DELIVERY_UNCERTAIN';
+        } catch (_) { quickReplies='DELIVERY_UNCERTAIN'; }
+      }
+      return {ok:true,outcome:delivery?.ok?'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFIED':'MARKETPLACE_ENQUIRY_PARTICIPANT_NOTIFICATION_QUEUED',
+        quickReplies,delivery};
     },
     prepareAndSendUniversalMerchantOrderApproval,
     async prepareAndSendTaskExecutionRequest(input = {}) {
