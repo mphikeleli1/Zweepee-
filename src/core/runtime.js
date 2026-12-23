@@ -1797,7 +1797,42 @@ export function createCoreV2Runtime({ env, deliverApplicationPack, executionServ
         return marketplaceEnquiryReplyButtonAdapter[method](input);
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-approve:')) {
-        return merchantOrderApprovalAdapter[method](input);
+        const approved = await merchantOrderApprovalAdapter[method](input);
+        if (!approved?.ok || method !== 'handle' ||
+            !['MERCHANT_ORDER_APPROVED','MERCHANT_ORDER_ALREADY_APPROVED','MERCHANT_ORDER_APPROVAL_RECOVERED'].includes(approved.outcome)) {
+          return approved;
+        }
+        const payment = await runtime.startUniversalMerchantPayment({
+          actorId: input.actorId, orderId: approved.orderId
+        });
+        const foundOrder = await universalMerchantOrders.getOwnedOrder(input.actorId, approved.orderId);
+        const order = foundOrder?.ok ? foundOrder.order : null;
+        const recipient = input?.envelope?.authenticatedRecipientPhone;
+        const provider = input?.envelope?.provider;
+        const inboundEventId = input?.envelope?.eventId;
+        if (order && typeof recipient === 'string' && /^\\d{7,15}$/.test(recipient) &&
+            typeof provider === 'string' && typeof inboundEventId === 'string') {
+          const money = Number.isSafeInteger(order.customer_total_cents)
+            ? 'R' + (order.customer_total_cents / 100).toFixed(2) : 'the approved amount';
+          const responseText = payment?.ok && payment.outcome === 'MERCHANT_PAYMENT_SESSION_READY'
+            ? 'Your order is approved. Amount: ' + money + '. Complete payment securely here: ' +
+              payment.checkoutUrl + '. This link expires at ' + new Date(payment.expiresAt).toISOString() +
+              '. Your order is not paid until mrAI verifies payment directly with Paystack.'
+            : 'Your order approval is recorded. Secure checkout is not available yet (' +
+              String(payment?.code || 'PAYMENT_SETUP_UNAVAILABLE') +
+              '). No payment has been taken. mrAI will not submit the order until payment is verified.';
+          await responseOutbox.enqueue({
+            actorId: input.actorId, provider, inboundEventId,
+            taskId: order.task_id,
+            executionId: 'merchant-payment:' + approved.orderId,
+            recipient, responseText
+          });
+        }
+        return { ...approved, payment: payment?.ok ? {
+          outcome: payment.outcome, provider: payment.provider,
+          amountCents: payment.amountCents, currency: payment.currency,
+          expiresAt: payment.expiresAt
+        } : { ok: false, code: payment?.code || 'PAYMENT_SETUP_UNAVAILABLE' } };
       }
       if (typeof buttonId === 'string' && buttonId.startsWith('core:v1:merchant-collected:')) {
         return merchantCollectionConfirmationAdapter[method](input);
