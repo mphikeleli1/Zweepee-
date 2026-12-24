@@ -6,11 +6,22 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
     throw new CoreError("EXECUTION_ADAPTER_CONTRACT_INVALID");
   }
   if (adapter.providerKey !== plan.providerKey) throw new CoreError("PROVIDER_PLAN_MISMATCH");
-  const attempt=await store.beginExecution({planId:plan.planId,actorId:plan.actorId,approvalId,idempotencyKey});
+  const attempt=await store.beginExecution({planId:plan.planId,actorId:plan.actorId,approvalId,idempotencyKey,
+    expectedProviderKey:plan.providerKey});
+  if(!attempt||attempt.providerKey!==adapter.providerKey||!attempt.action||
+    typeof attempt.target!=="string"||!attempt.payload||typeof attempt.payload!=="object")
+    {
+      await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"EXECUTION_PLAN_BINDING_INVALID"});
+      return {status:"RECONCILING",attemptId:attempt.attemptId};
+    }
+  const authoritativePlan={...attempt,planId:attempt.planId??plan.planId,actorId:plan.actorId,
+    taskId:plan.taskId,payloadHash:attempt.payloadHash,stateVersion:attempt.stateVersion,
+    providerKey:attempt.providerKey};
   let outcome;
   try {
-    outcome=await adapter.execute({action:plan.action,target:plan.target,payload:plan.payload,
-      payloadHash:plan.payloadHash,idempotencyKey,attemptId:attempt.attemptId});
+    outcome=await adapter.execute({action:authoritativePlan.action,target:authoritativePlan.target,
+      payload:authoritativePlan.payload,payloadHash:authoritativePlan.payloadHash,
+      idempotencyKey,attemptId:attempt.attemptId});
   } catch {
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
@@ -29,7 +40,7 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
   }
   let verified;
   try {
-    verified=await adapter.verifyReceipt(outcome.receipt,{plan,attempt});
+    verified=await adapter.verifyReceipt(outcome.receipt,{plan:authoritativePlan,attempt});
   } catch {
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_VERIFICATION_FAILED"});
     return {status:"RECONCILING",attemptId:attempt.attemptId};

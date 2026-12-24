@@ -120,11 +120,13 @@ export class D1ExecutionStore {
     return {status:row.status,attemptId:row.attempt_id??null,attemptStatus:row.attempt_status??null};
   }
 
-  async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
+  async beginExecution({ planId, actorId, approvalId, idempotencyKey, expectedProviderKey=null }) {
     required([planId,actorId,approvalId,idempotencyKey], "EXECUTION_EVIDENCE_INCOMPLETE");
     const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")
       .bind(planId,actorId).first();
     if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
+    if(expectedProviderKey!==null&&plan.provider_key!==expectedProviderKey)
+      throw new CoreError("ACTION_PLAN_PROVIDER_MISMATCH");
     const taskCapability=await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(plan.task_id,actorId).first();
     const payloadReference=JSON.parse(plan.payload_json);
@@ -136,7 +138,8 @@ export class D1ExecutionStore {
     let secret;
     try{secret=JSON.parse(new TextDecoder().decode(storedPlan.data));}
     catch{throw new CoreError("ACTION_PLAN_SECRET_INVALID");}
-    if(typeof secret?.target!=="string"||!secret.payload||
+    if(typeof secret?.target!=="string"||!secret.target.trim()||secret.target.length>2048||
+      !secret.payload||typeof secret.payload!=="object"||Array.isArray(secret.payload)||
       await hashActionPayload(secret.payload)!==plan.payload_hash||
       await hashActionPayload({target:secret.target})!==plan.target)
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
@@ -165,7 +168,9 @@ export class D1ExecutionStore {
         attemptId,plan.task_id,actorId,plan.state_version+1,planId);
     const results=await this.db.batch([consume,moveTask,attempt]);
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("EXECUTION_POLICY_OR_STATE_REJECTED");
-    return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey };
+    return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey,
+      action:plan.action,target:secret.target,payload:secret.payload,payloadHash:plan.payload_hash,
+      stateVersion:plan.state_version };
   }
 
   async claimRecovery({ limit=10, leaseMs=60000 } = {}) {

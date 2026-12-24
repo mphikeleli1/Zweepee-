@@ -11,7 +11,9 @@ const plan = {
 function harness() {
   const calls=[];
   const store={
-    async beginExecution(args){calls.push(["begin",args]);return {attemptId:"attempt-1"};},
+    async beginExecution(args){calls.push(["begin",args]);return {attemptId:"attempt-1",planId:"plan-1",
+      actorId:"actor-1",taskId:"task-1",providerKey:"merchant-api",action:"PLACE_ORDER",
+      target:"merchant-1",payload:{items:[{sku:"A",quantity:1}]},payloadHash:"hash-1",stateVersion:4};},
     async markUncertain(args){calls.push(["uncertain",args]);return {status:"RECONCILING"};},
     async markFailed(args){calls.push(["failed",args]);return {status:"FAILED"};},
     async completeVerified(args){calls.push(["complete",args]);return {status:"COMPLETED",receiptId:"receipt-1"};}
@@ -68,4 +70,16 @@ test("receipt verifier exception is recoverable, never left STARTED",async()=>{
   assert.equal(result.status,"RECONCILING");
   assert.equal(calls.filter(([name])=>name==="uncertain").length,1);
   assert.equal(calls.filter(([name])=>name==="complete").length,0);
+});
+
+test("execution uses only the plan material returned by Core, not caller-supplied fields",async()=>{
+  const {store,calls}=harness();
+  const observed=[];
+  const forged={...plan,target:"attacker-target",payload:{items:[{sku:"EVIL",quantity:99}]}};
+  await executeApprovedAction({store,plan:forged,approvalId:"approval-1",idempotencyKey:"idem-forged",
+    adapter:{providerKey:"merchant-api",async execute(args){observed.push(args);return {status:"failed"};},
+      async verifyReceipt(){throw new Error("must not run");},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(observed[0].target,"merchant-1");
+  assert.deepEqual(observed[0].payload,{items:[{sku:"A",quantity:1}]});
+  assert.equal(calls.find(([name])=>name==="begin")[1].expectedProviderKey,"merchant-api");
 });
