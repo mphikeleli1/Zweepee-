@@ -236,7 +236,7 @@ test("declining an applicant profile permanently marks it unusable for this appl
     prepare(sql){let args=[];return {bind(...values){args=values;return this;},
       async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
       async all(){return {results:sql.includes("SELECT task_id FROM mrai_tasks")?[{task_id:row.task_id}]:[]};},
-      async run(){return {meta:{changes:1};},getArgs(){return args;}};},
+      async run(){return {meta:{changes:1}};},getArgs(){return args;}};},
     async batch(statements){const a=statements[0].getArgs();row.interpretation_json=a[0];
       row.updated_at=a[1];row.last_event_id=a[2];row.state_version++;
       return [{meta:{changes:1}},{meta:{changes:1}}];}
