@@ -9,7 +9,7 @@ export async function runRecoverySweep({store,adapters,limit=20}) {
     }
     try {outcomes.push(await reconcileAttempt({store,attempt,adapter}));}
     catch {
-      try{await store.releaseRecovery({attemptId:attempt.attemptId,actorId:attempt.actorId,leaseToken:attempt.leaseToken);}catch{}
+      try{await store.releaseRecovery({attemptId:attempt.attemptId,actorId:attempt.actorId,leaseToken:attempt.leaseToken});}catch{}
       outcomes.push({attemptId:attempt.attemptId,status:"RECONCILING"});
     }
   }
