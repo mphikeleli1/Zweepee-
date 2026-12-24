@@ -56,7 +56,9 @@ export function validateInterpretation(raw,{taskId,stateVersion}) {
   if(Object.keys(raw).some(key=>!allowed.has(key))) throw new CoreError("INTERPRETATION_EXTRA_FIELDS");
   if(typeof raw.intent!=="string"||!raw.intent.trim()||raw.intent.length>500)
     throw new CoreError("INTERPRETATION_INTENT_INVALID");
-  const taskDisposition=raw.taskDisposition??"CONTINUE";\n  if(!["CONTINUE","NEW_TASK"].includes(taskDisposition))throw new CoreError("INTERPRETATION_TASK_DISPOSITION_INVALID");\n  const requestedCapability=validateKey(raw.requestedCapability,"INTERPRETATION_CAPABILITY_INVALID");
+  const taskDisposition=raw.taskDisposition??"CONTINUE";
+  if(!["CONTINUE","NEW_TASK"].includes(taskDisposition))throw new CoreError("INTERPRETATION_TASK_DISPOSITION_INVALID");
+  const requestedCapability=validateKey(raw.requestedCapability,"INTERPRETATION_CAPABILITY_INVALID");
   const requestedAction=validateKey(raw.requestedAction,"INTERPRETATION_ACTION_INVALID");
   if((requestedCapability===null)!==(requestedAction===null))
     throw new CoreError("INTERPRETATION_CAPABILITY_ACTION_PAIR_REQUIRED");

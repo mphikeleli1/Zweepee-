@@ -42,3 +42,13 @@ test("interpretation rejects cross-task identity from the event",async()=>{
   await assert.rejects(()=>gateway({event:{kind:"FREEFORM_TEXT",actorId:"other",text:"help"},
     task:{id:"t1",actorId:"a1",stateVersion:1}}),{code:"INTERPRETATION_ACTOR_OR_TASK_MISMATCH"});
 });
+
+test("interpretation distinguishes a new request from a continuation",()=>{
+  const result=validateInterpretation({intent:"book a bus ticket",taskDisposition:"NEW_TASK",
+    requestedCapability:"TRAVEL",requestedAction:"SEARCH_BUSES",entities:{},missingInformation:[],
+    clarificationQuestion:null},{taskId:"t1",stateVersion:2});
+  assert.equal(result.taskDisposition,"NEW_TASK");
+  assert.throws(()=>validateInterpretation({intent:"help",taskDisposition:"APPROVE",
+    entities:{},missingInformation:[],clarificationQuestion:null},{taskId:"t1",stateVersion:1}),
+    {code:"INTERPRETATION_TASK_DISPOSITION_INVALID"});
+});
