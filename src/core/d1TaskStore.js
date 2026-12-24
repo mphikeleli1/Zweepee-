@@ -229,13 +229,23 @@ export class D1TaskStore {
       current.lastInterpretation.applicationDraft.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_DOCUMENT_NOT_EXPECTED");
     if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+    const normalizedMime=mimeType.toLowerCase().split(";")[0].trim();
     const allowed=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
-    if(!allowed.has(mimeType.toLowerCase().split(";")[0].trim()))
-      throw new CoreError("APPLICATION_DOCUMENT_TYPE_UNSUPPORTED");
+    if(!allowed.has(normalizedMime))throw new CoreError("APPLICATION_DOCUMENT_TYPE_UNSUPPORTED");
+    const pdfSignature=bytes.length>=5&&new TextDecoder().decode(bytes.slice(0,5))==="%PDF-";
+    const zipSignature=bytes.length>=4&&bytes[0]===0x50&&bytes[1]===0x4b&&
+      ((bytes[2]===0x03&&bytes[3]===0x04)||(bytes[2]===0x05&&bytes[3]===0x06)||(bytes[2]===0x07&&bytes[3]===0x08));
+    if((normalizedMime==="application/pdf"&&!pdfSignature)||
+      (normalizedMime==="application/vnd.openxmlformats-officedocument.wordprocessingml.document"&&!zipSignature))
+      throw new CoreError("APPLICATION_DOCUMENT_SIGNATURE_INVALID");
+    if(!(current.lastInterpretation.missingInformation??[]).includes("applicationDocuments"))
+      throw new CoreError("APPLICATION_DOCUMENT_NOT_REQUESTED");
+    const digest=await crypto.subtle.digest("SHA-256",bytes);
+    const contentHash=Array.from(new Uint8Array(digest)).map(value=>value.toString(16).padStart(2,"0")).join("");
     let documentObjectId=null,contextObjectId=null,committed=false;
     try {
       const document=await this.vault.store({actorId,taskId,contentType:mimeType,
-        filename:"applicant-document",data:bytes,metadata:{purpose:"application-document",schemaVersion:1}});
+        filename:"applicant-document",data:bytes,metadata:{purpose:"application-document",schemaVersion:1,contentHash}});
       documentObjectId=document?.objectId;
       if(typeof documentObjectId!=="string"||!documentObjectId)
         throw new CoreError("APPLICATION_DOCUMENT_VAULT_WRITE_INVALID");

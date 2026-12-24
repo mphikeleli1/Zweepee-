@@ -138,3 +138,43 @@ test("application CV attachment rejects unsupported formats without storing data
     error=>error.code==="APPLICATION_DOCUMENT_TYPE_UNSUPPORTED");
   assert.equal(stores,0);
 });
+
+
+test("application document attachment verifies file signature before Vault storage",async()=>{
+  const context={missingInformation:["applicationDocuments"],entities:{},
+    applicationDraft:{status:"PREPARATION_ONLY",applicantDocuments:[]}};
+  const row={task_id:"task-signature",actor_id:"actor-1",capability:"EMPLOYMENT",status:"NEEDS_INPUT",
+    state_version:2,interpretation_json:JSON.stringify({contextVaultObjectId:"context"}),
+    created_at:1,updated_at:2,last_event_id:null};
+  const db={prepare(sql){let args=[];return {bind(...v){args=v;return this;},
+    async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
+    async run(){return {meta:{changes:1}};},sql,getArgs(){return args;}}},
+    async batch(){throw new Error("must not update");}};
+  let stores=0;
+  const vault={async read(){return {data:new TextEncoder().encode(JSON.stringify(context))};},
+    async store(){stores++;return {objectId:"stored"};},async delete(){}};
+  const store=new D1TaskStore(db,{vault});
+  await assert.rejects(store.attachApplicationDocument({taskId:"task-signature",actorId:"actor-1",
+    expectedVersion:2,bytes:new Uint8Array([1,2,3,4,5]),mimeType:"application/pdf"}),
+    error=>error.code==="APPLICATION_DOCUMENT_SIGNATURE_INVALID");
+  assert.equal(stores,0);
+});
+
+test("application document cannot be attached when Core is not waiting for that document",async()=>{
+  const context={missingInformation:["documentReviewConsent"],entities:{},
+    applicationDraft:{status:"PREPARATION_ONLY",applicantDocuments:[]}};
+  const row={task_id:"task-consent",actor_id:"actor-1",capability:"EMPLOYMENT",status:"NEEDS_INPUT",
+    state_version:2,interpretation_json:JSON.stringify({contextVaultObjectId:"context"}),
+    created_at:1,updated_at:2,last_event_id:null};
+  const db={prepare(sql){return {bind(){return this;},
+    async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
+    async run(){return {meta:{changes:1}};}};},async batch(){throw new Error("must not update");}};
+  let stores=0;
+  const vault={async read(){return {data:new TextEncoder().encode(JSON.stringify(context))};},
+    async store(){stores++;return {objectId:"stored"};},async delete(){}};
+  const store=new D1TaskStore(db,{vault});
+  await assert.rejects(store.attachApplicationDocument({taskId:"task-consent",actorId:"actor-1",
+    expectedVersion:2,bytes:new Uint8Array([37,80,68,70,45]),mimeType:"application/pdf"}),
+    error=>error.code==="APPLICATION_DOCUMENT_NOT_REQUESTED");
+  assert.equal(stores,0);
+});
