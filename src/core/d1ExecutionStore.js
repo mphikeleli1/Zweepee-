@@ -167,7 +167,13 @@ export class D1ExecutionStore {
     const attempt=await this.db.prepare("SELECT task_id,provider_key,plan_id FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=?")
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
-    const results=await this.db.batch([
+    if(!this.vault)throw new CoreError("EXECUTION_RECEIPT_VAULT_UNAVAILABLE");
+    const storedReceipt=await this.vault.store({actorId,taskId:attempt.task_id,contentType:"application/json",
+      filename:"provider-receipt.json",data:new TextEncoder().encode(json(receipt)),
+      metadata:{purpose:"verified-provider-receipt",schemaVersion:1,attemptId}});
+    const receiptReference=json({contextVaultObjectId:storedReceipt.objectId});
+    let results;
+    try { results=await this.db.batch([
       this.db.prepare(`UPDATE mrai_execution_attempts SET status='SUCCEEDED',provider_reference=?,updated_at=?,
         recovery_lease_token=NULL,recovery_lease_expires_at=NULL
         WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')
@@ -177,14 +183,20 @@ export class D1ExecutionStore {
         (receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at)
         SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_execution_attempts
           WHERE attempt_id=? AND actor_id=? AND status='SUCCEEDED' AND provider_reference=?)`)
-        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,json(receipt),now,
+        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,receiptReference,now,
           attemptId,actorId,providerReference),
       this.db.prepare(`UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=?
         WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?
         AND EXISTS(SELECT 1 FROM mrai_execution_receipts WHERE attempt_id=? AND actor_id=?)`)
         .bind(now,attempt.task_id,actorId,attempt.plan_id,attemptId,actorId)
-    ]);
-    if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("RECEIPT_COMMIT_CONFLICT");
+    ]); } catch(error) {
+      try{await this.vault.delete({actorId,objectId:storedReceipt.objectId});}catch{}
+      throw error;
+    }
+    if (results.some((r)=>r?.meta?.changes!==1)) {
+      try{await this.vault.delete({actorId,objectId:storedReceipt.objectId});}catch{}
+      throw new CoreError("RECEIPT_COMMIT_CONFLICT");
+    }
     return { status:"COMPLETED",receiptId,providerReference };
   }
 }
