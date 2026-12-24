@@ -14,10 +14,11 @@ function makeStore(context) {
 
 test("employment application submission requires a confirmed profile and prepared vacancy",async()=>{
   const profile={fullName:"Test Applicant"};
-  const {store}=makeStore({applicantProfile:{...profile,reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-1",confirmedProfileHash:await hashActionPayload(profile)},
+  const profileHash=await hashActionPayload(profile);
+  const {store}=makeStore({applicantProfile:{...profile,reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-1",confirmedProfileHash:profileHash},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
   await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
-    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION",payload:{vacancyId:"vacancy-1",applicantProfileHash:await hashActionPayload(profile)}
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION",payload:{vacancyId:"vacancy-1",applicantProfileHash:profileHash}
   }));
 });
 
@@ -57,13 +58,14 @@ test("non-employment actions do not require an applicant profile",async()=>{
 
 test("confirmed applicant profile cannot be changed after review",async()=>{
   const original={fullName:"Reviewed Applicant"};
+  const originalHash=await hashActionPayload(original);
   const changed={fullName:"Different Applicant"};
   const {store}=makeStore({applicantProfile:{...changed,reviewStatus:"CONFIRMED",
-    confirmedForVacancyId:"vacancy-1",confirmedProfileHash:await hashActionPayload(original)},
+    confirmedForVacancyId:"vacancy-1",confirmedProfileHash:originalHash},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
   await assert.rejects(()=>store.assertApplicationProfileConfirmed({
     actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION",
-    payload:{vacancyId:"vacancy-1",applicantProfileHash:await hashActionPayload(original)}
+    payload:{vacancyId:"vacancy-1",applicantProfileHash:originalHash}
   }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
 });
 
