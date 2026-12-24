@@ -177,8 +177,9 @@ export class D1ExecutionStore {
     const now=this.clock();
     const rows=await this.db.prepare(`SELECT e.attempt_id,e.actor_id,e.task_id,e.plan_id,e.idempotency_key,
       e.provider_key,e.provider_reference,e.recovery_attempt_count,p.action,p.target,p.payload_json,
-      p.payload_hash,p.state_version FROM mrai_execution_attempts e
+      p.payload_hash,p.state_version,t.capability FROM mrai_execution_attempts e
       JOIN mrai_action_plans p ON p.plan_id=e.plan_id
+      JOIN mrai_tasks t ON t.task_id=e.task_id AND t.actor_id=e.actor_id
       WHERE e.status IN ('UNCERTAIN','RECONCILING')
         AND (e.recovery_lease_expires_at IS NULL OR e.recovery_lease_expires_at<=?)
       ORDER BY e.updated_at ASC LIMIT ?`).bind(now,Math.max(1,Math.min(100,limit))).all();
@@ -197,8 +198,15 @@ export class D1ExecutionStore {
       let stored;
       try{stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});}
       catch{throw new CoreError("RECOVERY_PAYLOAD_VAULT_READ_FAILED");}
-      const secret=JSON.parse(new TextDecoder().decode(stored.data));
+      let secret;
+      try{secret=JSON.parse(new TextDecoder().decode(stored.data));}
+      catch{throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");}
       if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");
+      if(await hashActionPayload(secret.payload)!==row.payload_hash||
+        await hashActionPayload({target:secret.target})!==row.target)
+        throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
+      await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
+        action:row.action,capability:row.capability,payload:secret.payload});
       claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
         idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
         action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
