@@ -88,7 +88,20 @@ function createRuntime(env) {
           "",
           "Please review these details. They are only a proposal and will not be used or submitted without further review and approval."
         ];
-        return {task:updated,text:lines.join("\\n")};
+        await whatsapp.sendText({recipient:event.payload?.from,text:lines.join("\\n")});
+        if(profileReview) {
+          try {
+            await profileReview.request({actorId:event.actorId,identityId:event.identityId,
+              recipient:event.payload?.from,taskId:updated.id});
+          } catch {
+            await whatsapp.sendText({recipient:event.payload?.from,
+              text:"The secure review form could not be delivered. This profile remains unconfirmed and cannot be used."});
+          }
+        } else {
+          await whatsapp.sendText({recipient:event.payload?.from,
+            text:"The secure review form is not configured. This profile remains unconfirmed and cannot be used."});
+        }
+        return {task:updated,messageAlreadySent:true};
       }}):null;
   const profileReview=env.APPLICANT_PROFILE_REVIEW_PEPPER&&env.WHATSAPP_PROFILE_REVIEW_FLOW_ID
     ?{

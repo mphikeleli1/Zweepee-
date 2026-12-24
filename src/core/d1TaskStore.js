@@ -500,7 +500,7 @@ export class D1TaskStore {
   }
 
   async consumeApplicantProfileReview({token,actorId,identityId,pepper,decision}) {
-    if(!token||!actorId||!identityId||!pepper||!["CONFIRM","CORRECT","DECLINE"].includes(decision))
+    if(!token||!actorId||!identityId||!pepper||!["CONFIRM","DECLINE"].includes(decision))
       throw new CoreError("APPLICANT_PROFILE_REVIEW_RESPONSE_INVALID");
     const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
       {name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -517,9 +517,9 @@ export class D1TaskStore {
         new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
       if(profileHash!==challenge.profileHash)throw new CoreError("APPLICANT_PROFILE_CHANGED_SINCE_REVIEW");
       const {contextVaultObjectId,...prior}=current.lastInterpretation;
-      const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":decision==="DECLINE"?"DECLINED":"CORRECTION_REQUESTED"};
+      const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED"};
       const context={...prior,applicantProfile:updatedProfile,applicantProfileReviewChallenge:null,
-        missingInformation:decision==="CONFIRM"?[]:decision==="DECLINE"?[]:["applicantProfileCorrections"],
+        missingInformation:[],
         clarificationQuestion:decision==="CONFIRM"
           ?"Your applicant profile is confirmed for this task. It is still not an application approval or submission."
           :decision==="DECLINE"?"You declined this extracted profile. It will not be used for an application."

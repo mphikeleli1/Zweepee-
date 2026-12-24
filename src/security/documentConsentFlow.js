@@ -21,7 +21,7 @@ export function createDocumentConsentFlow({tasks,whatsapp,pepper,flowId,sendRepl
         actorId:event.actorId,identityId:event.identityId,pepper,decision});
       let followup=null;
       if(decision==="CONSENT"&&onConsent)followup=await onConsent({event,task:result.task});
-      if(sendReply)await sendReply({recipient:event.payload?.from,text:followup?.text??result.task.pendingQuestion});
+      if(sendReply&&!followup?.messageAlreadySent)await sendReply({recipient:event.payload?.from,text:followup?.text??result.task.pendingQuestion});
       return {status:decision==="CONSENT"?"DOCUMENT_EXTRACTION_CONSENT_GRANTED":"DOCUMENT_EXTRACTION_CONSENT_DECLINED",
         task:result.task};
     }
