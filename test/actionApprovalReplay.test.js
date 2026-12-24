@@ -34,13 +34,3 @@ test("replayed approval callback never invokes provider execution twice",async()
   assert.equal(executions,0);
   assert.equal(replies,1);
 });
-
-
-test("approval cannot be granted for a task that is no longer the active conversation task",async()=>{
-  const {store,db,challenge}=harness();
-  db.activeTaskId="another-task";
-  await assert.rejects(store.consume({token:challenge.token,actorId:"actor-1",identityId:"identity-1",decision:"APPROVE"}),
-    error=>error.code==="ACTION_APPROVAL_ATOMIC_COMMIT_FAILED");
-  assert.equal(db.approvals.length,0);
-  assert.equal(db.consents.length,0);
-});

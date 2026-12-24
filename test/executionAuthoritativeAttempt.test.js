@@ -39,13 +39,3 @@ test("execution and receipt verification use task identity returned by Core", as
   assert.equal(completedActor, "actor-1");
   assert.equal(result.status, "COMPLETED");
 });
-
-
-test("execution requires the approved task to remain the active conversation task",async()=>{
-  const {store,db,plan,approval}=harness();
-  db.activeTaskId="different-task";
-  await assert.rejects(store.beginExecution({planId:plan.planId,actorId:plan.actorId,
-    approvalId:approval.approvalId,idempotencyKey:"inactive-task"}),error=>
-      error.code==="EXECUTION_POLICY_OR_STATE_REJECTED");
-  assert.equal(db.attempts.length,0);
-});

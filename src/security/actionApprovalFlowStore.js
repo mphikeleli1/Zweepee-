@@ -15,7 +15,10 @@ export class D1ActionApprovalFlowStore {
     const row=await this.db.prepare(`SELECT p.plan_id,p.actor_id,p.task_id,p.action,p.target,p.payload_hash,p.state_version,
       t.status,t.state_version AS current_version
       FROM mrai_action_plans p JOIN mrai_tasks t ON t.task_id=p.task_id AND t.actor_id=p.actor_id
-undefined`).bind(identityId,planId,actorId).first();
+      JOIN mrai_channel_identities i ON i.identity_id=? AND i.actor_id=p.actor_id
+      JOIN mrai_channel_conversations c ON c.identity_id=i.identity_id AND c.actor_id=p.actor_id
+        AND c.active_task_id=p.task_id
+      WHERE p.plan_id=? AND p.actor_id=?`).bind(identityId,planId,actorId).first();
     if(!row||row.status!=="READY_FOR_VALIDATION"||row.current_version!==row.state_version)
       throw new CoreError("ACTION_APPROVAL_PLAN_STALE");
     const token="act_"+crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
