@@ -83,11 +83,6 @@ function createRuntime(env) {
       let workingTask=task;
       let boundProposal=proposal;
       if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
-        if(task.status!=="NEEDS_INPUT") {
-          await whatsapp.sendText({recipient:event.from,
-            text:"Your current request is at a protected step. I won't switch or change it while it is being validated, approved, or processed. Please finish or resolve that request first."});
-          return {status:"TASK_SWITCH_BLOCKED_CURRENT_TASK_PROTECTED"};
-        }
         workingTask=await conversations.startNewTask({actorId:event.actorId,identityId:event.identityId,
           expectedTaskId:task.id,capability:proposal.requestedCapability??"PERSONAL_ASSISTANCE"});
         boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
