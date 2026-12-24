@@ -140,8 +140,15 @@ function createRuntime(env) {
           sourceEventId:event.sourceEventId,from:event.from,text},corePorts);
       }
       if(event.kind==="VOICE_NOTE") {
-        const media=await whatsapp.downloadMedia(event.media?.id);
-        const transcript=await transcribeVoice(media);
+        let transcript;
+        try {
+          const media=await whatsapp.downloadMedia(event.media?.id);
+          transcript=await transcribeVoice(media);
+        } catch {
+          await whatsapp.sendText({recipient:event.from,
+            text:"I couldn't safely process that voice note. Nothing has been started. Please try another voice note or send the request as text."});
+          return {status:"VOICE_PROCESSING_FAILED"};
+        }
         return routeInbound({kind:"VOICE_TRANSCRIPT",text:transcript,actorId:event.actorId,
           identityId:event.identityId,from:event.from,sourceEventId:event.sourceEventId},corePorts);
       }
@@ -155,11 +162,18 @@ function createRuntime(env) {
             "application/vnd.ms-excel.sheet.binary.macroenabled.12",
             "application/vnd.oasis.opendocument.spreadsheet","application/vnd.oasis.opendocument.text",
             "application/vnd.apple.numbers","text/plain","text/csv","text/html","application/xml","text/xml","application/json"];
-        const media=await whatsapp.downloadMedia(event.media?.id,{
-          maxBytes:isImage?5*1024*1024:10*1024*1024,allowedMimeTypes
-        });
-        const extracted=await extractModality({bytes:media.bytes,mimeType:media.mimeType,
-          name:event.fileName||(isImage?"image-upload":"document-upload")});
+        let extracted;
+        try {
+          const media=await whatsapp.downloadMedia(event.media?.id,{
+            maxBytes:isImage?5*1024*1024:10*1024*1024,allowedMimeTypes
+          });
+          extracted=await extractModality({bytes:media.bytes,mimeType:media.mimeType,
+            name:event.fileName||(isImage?"image-upload":"document-upload")});
+        } catch {
+          await whatsapp.sendText({recipient:event.from,
+            text:"I couldn't safely read that attachment. Nothing has been started. Please send a supported file or describe what you need in a message."});
+          return {status:"ATTACHMENT_PROCESSING_FAILED"};
+        }
         const accompanying=String(event.caption||"").slice(0,1000);
         const text=[
           accompanying?("User's accompanying message: "+accompanying):
