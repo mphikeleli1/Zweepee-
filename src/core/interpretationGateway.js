@@ -1,7 +1,7 @@
 import { CoreError } from "./index.js";
 
 const SYSTEM_INSTRUCTIONS = `You are mrAI's single universal language-understanding gateway.
-Your only job is to understand the user's latest message in the supplied task context.
+Your only job is to understand the user's latest message in the supplied task context. Keep intent, missingInformation and clarificationQuestion generic; never echo names, ID numbers, addresses, phone numbers or other personal values into those plaintext fields. Put user-provided facts only in entities.
 Return one JSON object with these fields:
 - intent: concise description of what the user wants, without inventing facts.\n- taskDisposition: CONTINUE when the message continues/refines the active task; NEW_TASK when it clearly starts a distinct request. If there is no active interpreted task, use CONTINUE.
 - requestedCapability: canonical uppercase capability key when the user is requesting a service or task; otherwise null.
@@ -86,7 +86,7 @@ export function createInterpretationGateway({model}) {
       throw new CoreError("INTERPRETATION_ACTOR_OR_TASK_MISMATCH");
     if(!Number.isInteger(task.stateVersion)) throw new CoreError("INTERPRETATION_TASK_VERSION_REQUIRED");
     const untrusted={message:event.text,task:{capability:task.capability,status:task.status,
-      pendingQuestion:task.pendingQuestion,lastInterpretation:task.lastInterpretation},
+      pendingQuestion:task.pendingQuestion,lastInterpretation:task.lastInterpretation?{intent:task.lastInterpretation.intent,requestedCapability:task.lastInterpretation.requestedCapability,requestedAction:task.lastInterpretation.requestedAction,entities:task.lastInterpretation.entities,missingInformation:task.lastInterpretation.missingInformation}:null},
       profile:profile??{},context:context??{}};
     const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,
       responseSchema:{type:"object",additionalProperties:false,required:["intent","taskDisposition","entities","missingInformation","clarificationQuestion"],
