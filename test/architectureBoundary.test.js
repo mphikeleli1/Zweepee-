@@ -88,3 +88,11 @@ test("one WhatsApp ingress and one shared natural-language interpretation route 
   assert.match(gateway,/model\.interpretStructured/);
   assert.match(transport,/routeInbound\(event,ports\.corePorts\)/);
 });
+
+test("approval issuance, approval consumption and execution require the active conversation task",async()=>{
+  const approval=await readFile(new URL("../src/security/actionApprovalFlowStore.js",import.meta.url),"utf8");
+  const execution=await readFile(new URL("../src/core/d1ExecutionStore.js",import.meta.url),"utf8");
+  assert.match(approval,/JOIN mrai_channel_conversations c ON c\.identity_id=i\.identity_id[\s\S]*?c\.active_task_id=p\.task_id/);
+  assert.match(approval,/c\.identity_id=\? AND c\.actor_id=\?[\s\S]*?c\.active_task_id=\?/);
+  assert.match(execution,/mrai_channel_conversations c WHERE c\.actor_id=\? AND c\.active_task_id=\?/);
+});
