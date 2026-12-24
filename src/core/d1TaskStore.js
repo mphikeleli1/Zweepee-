@@ -459,7 +459,7 @@ export class D1TaskStore {
   }
 
   async issueApplicantProfileReview({taskId,actorId,identityId,pepper,ttlMs=300000}) {
-    if(!taskId||!actorId||!identityId||!pepper)throw new CoreError("APPLICANT_PROFILE_REVIEW_INPUT_INVALID");
+    if(!taskId||!actorId||!identityId||!pepper||!Number.isInteger(ttlMs)||ttlMs<1000||ttlMs>900000)throw new CoreError("APPLICANT_PROFILE_REVIEW_INPUT_INVALID");
     const current=await this.get(taskId,actorId);
     const profile=current?.lastInterpretation?.applicantProfile;
     if(!current||current.status!=="NEEDS_INPUT"||!profile||
@@ -478,6 +478,7 @@ export class D1TaskStore {
       expiresAt:this.clock()+ttlMs,issuedAtVersion:current.stateVersion+1}};
     const stored=await this.vault.store({actorId,taskId,contentType:"application/json",filename:"task-context.json",
       data:new TextEncoder().encode(JSON.stringify(context)),metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+    if(typeof stored?.objectId!=="string"||!stored.objectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
     const eventId=this.id(),now=this.clock();
     const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
       updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
