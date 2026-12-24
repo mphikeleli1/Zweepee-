@@ -28,20 +28,21 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
+    const targetHash=await hashActionPayload({target});
     const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
-      filename:"action-plan-payload.json",data:new TextEncoder().encode(json(payload)),
+      filename:"action-plan-payload.json",data:new TextEncoder().encode(json({target,payload})),
       metadata:{purpose:"action-plan-payload",schemaVersion:1}});
     const planId=this.id(), now=this.clock();
     try {
       await this.db.prepare(`INSERT INTO mrai_action_plans
         (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,target,
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,targetHash,
           json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,now).run();
     } catch(error) {
       try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
       throw error;
     }
-    return { planId,actorId,taskId,action,target,payloadHash,stateVersion,providerKey };
+    return { planId,actorId,taskId,action,targetHash,payloadHash,stateVersion,providerKey };
   }
 
   async getPlan(planId,actorId) {
@@ -52,9 +53,10 @@ export class D1ExecutionStore {
     const payloadReference=JSON.parse(row.payload_json);
     if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("ACTION_PLAN_PAYLOAD_VAULT_UNAVAILABLE");
     const stored=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});
-    const payload=JSON.parse(new TextDecoder().decode(stored.data));
+    const secret=JSON.parse(new TextDecoder().decode(stored.data));
+    if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("ACTION_PLAN_SECRET_INVALID");
     return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
-      action:row.action,target:row.target,payload,payloadHash:row.payload_hash,
+      action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
       stateVersion:row.state_version,providerKey:row.provider_key};
   }
 
@@ -111,10 +113,11 @@ export class D1ExecutionStore {
       const payloadReference=JSON.parse(row.payload_json);
       if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("RECOVERY_PAYLOAD_VAULT_UNAVAILABLE");
       const stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});
-      const payload=JSON.parse(new TextDecoder().decode(stored.data));
+      const secret=JSON.parse(new TextDecoder().decode(stored.data));
+      if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");
       claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
         idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
-        action:row.action,target:row.target,payload,payloadHash:row.payload_hash,
+        action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
         stateVersion:row.state_version,recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
     }
     return claimed;
