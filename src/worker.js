@@ -11,6 +11,9 @@ import { D1PinStore } from "./security/pinService.js";
 import { D1PinFlowChallengeStore } from "./security/pinFlowChallengeStore.js";
 import { createPinFlowPrompt } from "./security/pinFlowPrompt.js";
 import { createPinFlowProtocolHandler } from "./security/pinFlowProtocolHandler.js";
+import { D1ActionApprovalFlowStore } from "./security/actionApprovalFlowStore.js";
+import { createActionApprovalFlowPrompt } from "./security/actionApprovalFlowPrompt.js";
+import { createActionApprovalProtocolHandler } from "./security/actionApprovalProtocolHandler.js";
 import { createCoreProtocolVerifier } from "./security/coreProtocolVerifier.js";
 import { WhatsAppCloudApi } from "./providers/whatsappCloudApi.js";
 import { handleWhatsAppWebhook } from "./transport/whatsappWebhook.js";
@@ -23,15 +26,23 @@ function createRuntime(env) {
   const conversations=new D1ConversationStore(env.DB,tasks);
   const identities=new D1ChannelIdentityStore(env.DB,{identityPepper:env.IDENTITY_PEPPER});
   const pins=new D1PinStore(env.DB,{pepper:env.PIN_PEPPER});
-  const challenges=new D1PinFlowChallengeStore(env.DB,{pepper:env.PIN_FLOW_PEPPER});
+  const pinChallenges=new D1PinFlowChallengeStore(env.DB,{pepper:env.PIN_FLOW_PEPPER});
   const whatsapp=new WhatsAppCloudApi({accessToken:env.WHATSAPP_ACCESS_TOKEN,
     phoneNumberId:env.WHATSAPP_PHONE_NUMBER_ID,graphVersion:env.WHATSAPP_GRAPH_VERSION});
-  const requestPinFlow=createPinFlowPrompt({challengeStore:challenges,pinStore:pins,whatsapp,flowId:env.WHATSAPP_PIN_FLOW_ID});
-  const pinHandler=createPinFlowProtocolHandler({challengeStore:challenges,pinStore:pins,identityStore:identities,
+  const requestPinFlow=createPinFlowPrompt({challengeStore:pinChallenges,pinStore:pins,whatsapp,flowId:env.WHATSAPP_PIN_FLOW_ID});
+  const pinHandler=createPinFlowProtocolHandler({challengeStore:pinChallenges,pinStore:pins,identityStore:identities,
     requestPinFlow,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
-  const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler});
-  const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
   const adapters={};
+  let requestActionApproval=null,actionApprovalHandler=null;
+  if(env.ACTION_APPROVAL_PEPPER&&env.WHATSAPP_ACTION_APPROVAL_FLOW_ID) {
+    const approvalChallenges=new D1ActionApprovalFlowStore(env.DB,{pepper:env.ACTION_APPROVAL_PEPPER});
+    requestActionApproval=createActionApprovalFlowPrompt({challengeStore:approvalChallenges,whatsapp,
+      flowId:env.WHATSAPP_ACTION_APPROVAL_FLOW_ID});
+    actionApprovalHandler=createActionApprovalProtocolHandler({challengeStore:approvalChallenges,
+      executionStore:execution,adapters,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
+  }
+  const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler});
+  const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
   const corePorts={
     async interpret(event) {
       const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
@@ -47,7 +58,21 @@ function createRuntime(env) {
       if(actionResult.status==="NOT_CONFIGURED")reply="I understand the request, but this service is not connected yet. Nothing has been started or submitted.";
       else if(actionResult.status==="UNAVAILABLE")reply="That service is currently unavailable. Nothing has been started or submitted.";
       else if(actionResult.status==="PREPARATION_ONLY")reply="I cannot prepare or submit this through a verified provider yet. Nothing has been prepared or submitted.";
-      else if(actionResult.status==="REVIEW_REQUIRED")reply="I've prepared a request for your review. No external action has been taken. A secure approval step is still required before anything can be submitted.";
+      else if(actionResult.status==="REVIEW_REQUIRED") {
+        reply=actionResult.summary;
+        if(requestActionApproval) {
+          await whatsapp.sendText({recipient:event.from,text:reply});
+          try {
+            await requestActionApproval({actorId:event.actorId,identityId:event.identityId,
+              recipient:event.from,planId:actionResult.plan.planId});
+            return {task:updated,actionResult};
+          } catch {
+            reply="The request is prepared, but the secure approval form could not be delivered. Nothing has been submitted.";
+          }
+        } else {
+          reply="The request is prepared, but secure approval is not configured yet. Nothing has been submitted.";
+        }
+      }
       await whatsapp.sendText({recipient:event.from,text:reply});
       return {task:updated,actionResult};
     },
