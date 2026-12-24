@@ -93,7 +93,8 @@ export function createInterpretationGateway({model}) {
         missingInformation:task.lastInterpretation.missingInformation,
         searchResults:task.lastInterpretation.searchResults??[],
         searchSourceEvidence:task.lastInterpretation.searchSourceEvidence??null,
-        applicationDraft:task.lastInterpretation.applicationDraft??null
+        applicationDraft:task.lastInterpretation.applicationDraft??null,
+        applicantProfile:task.lastInterpretation.applicantProfile??null
       }:null},
       profile:profile??{},context:context??{}};
     const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,

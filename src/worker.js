@@ -86,7 +86,7 @@ function createRuntime(env) {
           "Qualifications: "+(profile.qualifications.join("; ")||"Not found"),
           "Skills: "+(profile.skills.join(", ")||"Not found"),
           "",
-          "Please send corrections if anything is inaccurate. These details remain a proposal until you review them. Nothing has been submitted."
+          "Please review these details. They are only a proposal and will not be used or submitted without further review and approval."
         ];
         return {task:updated,text:lines.join("\\n")};
       }}):null;

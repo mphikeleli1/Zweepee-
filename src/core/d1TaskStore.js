@@ -119,6 +119,9 @@ export class D1TaskStore {
       ...(current.lastInterpretation?.applicationDraft?{
         applicationDraft:current.lastInterpretation.applicationDraft
       }:{}),
+      ...(current.lastInterpretation?.applicantProfile?{
+        applicantProfile:current.lastInterpretation.applicantProfile
+      }:{}),
       intent:proposal.intent,taskDisposition:proposal.taskDisposition,
       requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,
       entities:proposal.entities??{},missingInformation:missing,
