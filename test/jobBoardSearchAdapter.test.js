@@ -19,7 +19,7 @@ test("Greenhouse job search returns only grounded employer listings matching rol
     configuration:{sources:[{type:"GREENHOUSE",boardToken:"example",company:"Example Employer"}]}});
   assert.equal(calls.length,1);
   assert.equal(result.results.length,1);
-  assert.equal(result.results[0].id,"123");
+  assert.equal(result.results[0].id,"GREENHOUSE:Example Employer:123");
   assert.equal(result.results[0].company,"Example Employer");
   assert.match(result.summary,/boards.greenhouse.io/);
 });
@@ -33,8 +33,14 @@ test("unconfigured job sources never fabricate vacancies",async()=>{
   assert.match(result.summary,/not configured/);
 });
 
-test("job search refuses to broaden when role or location is missing",async()=>{
+test("job search asks for the missing role without broadening",async()=>{
+  const adapter=createJobBoardSearchAdapter();
+  await assert.rejects(adapter.read({request:{entities:{location:"Gauteng"}},configuration:{sources:[]}}),
+    error=>error.code==="JOB_SEARCH_ROLE_REQUIRED");
+});
+
+test("job search asks for the missing location without broadening",async()=>{
   const adapter=createJobBoardSearchAdapter();
   await assert.rejects(adapter.read({request:{entities:{role:"drone pilot"}},configuration:{sources:[]}}),
-    error=>error.code==="JOB_SEARCH_ROLE_AND_LOCATION_REQUIRED");
+    error=>error.code==="JOB_SEARCH_LOCATION_REQUIRED");
 });
