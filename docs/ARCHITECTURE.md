@@ -14,7 +14,7 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 
 ## Ingress contract
 
-- Free-form text and voice transcripts enter the same interpretation port.
+- Free-form text and voice transcripts enter the same interpretation port. WhatsApp voice-note media is fetched by media ID, size/MIME/host/SHA-256 checked, transcribed in-memory, then submitted as a VOICE_TRANSCRIPT to that same port; raw audio is not stored in task records.
 - Images, documents and location enter typed modality ports, then the same Core task lifecycle.
 - Authenticated buttons, lists, payment and provider callbacks may enter typed protocol ports.
 - A typed event is not permission. Core must verify signature/authentication, actor, task, expected state, expiry and replay/idempotency before acting.

@@ -29,7 +29,7 @@ export class WhatsAppCloudApi {
     const metadata=await metadataResponse.json();
     if(metadata.id!==mediaId||!metadata.url||!Number.isSafeInteger(metadata.file_size)||
       metadata.file_size<1||metadata.file_size>maxBytes)throw new CoreError("WHATSAPP_MEDIA_METADATA_INVALID");
-    const mimeType=String(metadata.mime_type||"").toLowerCase();
+    const mimeType=String(metadata.mime_type||"").toLowerCase().split(";")[0].trim();
     if(!["audio/ogg","audio/mpeg","audio/mp4","audio/aac","audio/amr","audio/3gpp","audio/webm"].includes(mimeType))
       throw new CoreError("WHATSAPP_AUDIO_TYPE_UNSUPPORTED");
     const allowedHost=host=>host==="lookaside.fbsbx.com"||host.endsWith(".fbcdn.net");
