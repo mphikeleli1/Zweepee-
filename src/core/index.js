@@ -36,6 +36,7 @@ export function applyInterpretation(task, proposal, { actorId, now = Date.now() 
 
   const next = {
     ...task,
+    capability: proposal.requestedCapability ?? task.capability,
     status: proposal.missingInformation?.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION",
     stateVersion: task.stateVersion + 1,
     updatedAt: now,
@@ -44,6 +45,8 @@ export function applyInterpretation(task, proposal, { actorId, now = Date.now() 
       : null,
     lastInterpretation: Object.freeze({
       intent: proposal.intent,
+      requestedCapability: proposal.requestedCapability ?? null,
+      requestedAction: proposal.requestedAction ?? null,
       entities: proposal.entities ?? {},
       missingInformation: proposal.missingInformation ?? []
     })

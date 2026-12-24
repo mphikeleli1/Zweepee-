@@ -19,7 +19,8 @@ test("prepared provider action becomes an immutable hashed review plan",async()=
   let saved;
   const adapter={providerKey:"provider-1",supports:()=>true,async prepare(){return {
     capability:"ACCOMMODATION",action:"SEARCH",target:"provider-search",payload:{city:"Durban"}
-  };}};
+  },async execute(){return {status:"uncertain"};},async reconcile(){return {status:"unknown"};},
+    async verifyReceipt(){return {verified:false};}};
   const result=await prepareInterpretedAction({proposal,previousTask,readyTask,
     registry:{async resolve(){return {status:"READY",providerKey:"provider-1"};}},adapters:{"provider-1":adapter},
     executionStore:{async savePlan(value){saved=value;return {planId:"p1",...value};}}});

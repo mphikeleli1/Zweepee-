@@ -90,12 +90,12 @@ export class D1TaskStore {
     const missing = Array.isArray(proposal.missingInformation) ? proposal.missingInformation : [];
     const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
     const now = this.clock(), eventId = this.id();
-    const interpretation = { intent: proposal.intent, entities: proposal.entities ?? {}, missingInformation: missing };
-    const update = this.db.prepare(`UPDATE mrai_tasks SET status=?,state_version=state_version+1,
+    const interpretation = { intent: proposal.intent, requestedCapability: proposal.requestedCapability ?? null, requestedAction: proposal.requestedAction ?? null, entities: proposal.entities ?? {}, missingInformation: missing };
+    const update = this.db.prepare(`UPDATE mrai_tasks SET capability=COALESCE(?,capability),status=?,state_version=state_version+1,
       pending_question=?,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=?
       AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
-      .bind(status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
+      .bind(proposal.requestedCapability ?? null,status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
         encode(interpretation),now,eventId,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
@@ -103,7 +103,7 @@ export class D1TaskStore {
       WHERE EXISTS (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
         AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
-        encode({intent:proposal.intent,missingInformation:missing}),now,
+        encode({intent:proposal.intent,requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,missingInformation:missing}),now,
         taskId,actorId,expectedVersion+1,eventId,eventId);
     const results = await this.db.batch([update,audit]);
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
