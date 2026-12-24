@@ -64,6 +64,11 @@ function createRuntime(env) {
   const extractModality=createModalityExtractor({ai:env.AI});
   const corePorts={
     async interpret(event) {
+      if(!tasks.vault) {
+        await whatsapp.sendText({recipient:event.from,
+          text:"Secure storage is not configured, so I cannot safely retain or process request details yet. Nothing has been started."});
+        return {status:"BLOCKED_SECURE_STORAGE"};
+      }
       let task;
       try{task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});}
       catch(error) {
@@ -75,11 +80,6 @@ function createRuntime(env) {
         throw error;
       }
       const proposal=await gateway({event,task});
-      if(Object.keys(proposal.entities??{}).length&&!tasks.vault) {
-        await whatsapp.sendText({recipient:event.from,
-          text:"I cannot safely retain those details because secure storage is not configured. Nothing has been started. Please try again later."});
-        return {status:"BLOCKED_SECURE_STORAGE"};
-      }
       let workingTask=task;
       let boundProposal=proposal;
       if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
