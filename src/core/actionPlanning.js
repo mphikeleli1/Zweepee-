@@ -1,6 +1,6 @@
 import { CoreError } from "./index.js";
 import { prepareProviderAction } from "./d1CapabilityRegistry.js";
-import { hashActionPayload } from "./d1ExecutionStore.js";
+import { hashActionPayload } from "./canonicalHash.js";
 
 export async function prepareInterpretedAction({proposal,previousTask,readyTask,registry,adapters,executionStore}) {
   if(!proposal||!previousTask||!readyTask||!registry||!executionStore)
