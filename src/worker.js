@@ -88,7 +88,7 @@ function createRuntime(env) {
           "",
           "Please review these details. They are only a proposal and will not be used or submitted without further review and approval."
         ];
-        await whatsapp.sendText({recipient:event.payload?.from,text:lines.join("\\n")});
+        await whatsapp.sendText({recipient:event.payload?.from,text:lines.join("\n")});
         if(profileReview) {
           try {
             await profileReview.request({actorId:event.actorId,identityId:event.identityId,

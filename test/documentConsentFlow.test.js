@@ -24,3 +24,19 @@ test("document consent flow binds a structured response to actor and identity th
   assert.equal(calls.find(call=>call[0]==="consume")[1].identityId,"identity-1");
   assert.equal(calls.find(call=>call[0]==="consume")[1].decision,"CONSENT");
 });
+
+
+test("document consent flow does not send a duplicate reply when the follow-up already sent messages",async()=>{
+  const calls=[];
+  const tasks={
+    async consumeDocumentConsentChallenge(){return {decision:"CONSENT",task:{pendingQuestion:"Old prompt"}};}
+  };
+  const whatsapp={async sendDocumentConsentFlow(){}};
+  const flow=createDocumentConsentFlow({tasks,whatsapp,pepper:"test-pepper",flowId:"flow-1",
+    sendReply:async args=>calls.push(args),
+    onConsent:async()=>({messageAlreadySent:true})});
+  const event={actorId:"actor-1",identityId:"identity-1",payload:{from:"recipient",
+    interaction:{nfm_reply:{response_json:JSON.stringify({flow_token:"doc-token",consent:"CONSENT"})}}}};
+  await flow.handle(event);
+  assert.equal(calls.length,0);
+});
