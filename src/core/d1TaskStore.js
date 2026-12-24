@@ -517,14 +517,17 @@ export class D1TaskStore {
       const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
         new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
       if(profileHash!==challenge.profileHash)throw new CoreError("APPLICANT_PROFILE_CHANGED_SINCE_REVIEW");
+      const vacancy=current.lastInterpretation.applicationDraft?.vacancy;
+      if(!vacancy?.id||typeof vacancy.id!=="string")
+        throw new CoreError("APPLICANT_PROFILE_VACANCY_BINDING_MISSING");
       const {contextVaultObjectId,...prior}=current.lastInterpretation;
-      const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED"};
+      const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED",
+        confirmedForVacancyId:decision==="CONFIRM"?vacancy.id:null};
       const context={...prior,applicantProfile:updatedProfile,applicantProfileReviewChallenge:null,
         missingInformation:[],
         clarificationQuestion:decision==="CONFIRM"
-          ?"Your applicant profile is confirmed for this task. It is still not an application approval or submission."
-          :decision==="DECLINE"?"You declined this extracted profile. It will not be used for an application."
-          :"Please send the corrections you want made. The profile remains unconfirmed until you review the revised version."};
+          ?"Your applicant profile is confirmed for this selected vacancy. It is still not an application approval or submission."
+          :"You declined this extracted profile. It will not be used for an application."};
       const stored=await this.vault.store({actorId,taskId:current.id,contentType:"application/json",filename:"task-context.json",
         data:new TextEncoder().encode(JSON.stringify(context)),metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
       const eventId=this.id(),now=this.clock();
