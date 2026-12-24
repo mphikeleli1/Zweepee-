@@ -3,7 +3,7 @@ import { CoreError } from "./index.js";
 const SYSTEM_INSTRUCTIONS = `You are mrAI's single universal language-understanding gateway.
 Your only job is to understand the user's latest message in the supplied task context.
 Return one JSON object with these fields:
-- intent: concise description of what the user wants, without inventing facts.
+- intent: concise description of what the user wants, without inventing facts.\n- taskDisposition: CONTINUE when the message continues/refines the active task; NEW_TASK when it clearly starts a distinct request. If there is no active interpreted task, use CONTINUE.
 - requestedCapability: canonical uppercase capability key when the user is requesting a service or task; otherwise null.
 - requestedAction: canonical uppercase action key when the requested capability and action are clear; otherwise null.
 - entities: object containing only facts explicitly stated by the user or supplied context.
@@ -52,11 +52,11 @@ function validateKey(value,code) {
 
 export function validateInterpretation(raw,{taskId,stateVersion}) {
   if(!isRecord(raw)) throw new CoreError("INTERPRETATION_NOT_OBJECT");
-  const allowed=new Set(["intent","requestedCapability","requestedAction","entities","missingInformation","clarificationQuestion"]);
+  const allowed=new Set(["intent","taskDisposition","requestedCapability","requestedAction","entities","missingInformation","clarificationQuestion"]);
   if(Object.keys(raw).some(key=>!allowed.has(key))) throw new CoreError("INTERPRETATION_EXTRA_FIELDS");
   if(typeof raw.intent!=="string"||!raw.intent.trim()||raw.intent.length>500)
     throw new CoreError("INTERPRETATION_INTENT_INVALID");
-  const requestedCapability=validateKey(raw.requestedCapability,"INTERPRETATION_CAPABILITY_INVALID");
+  const taskDisposition=raw.taskDisposition??"CONTINUE";\n  if(!["CONTINUE","NEW_TASK"].includes(taskDisposition))throw new CoreError("INTERPRETATION_TASK_DISPOSITION_INVALID");\n  const requestedCapability=validateKey(raw.requestedCapability,"INTERPRETATION_CAPABILITY_INVALID");
   const requestedAction=validateKey(raw.requestedAction,"INTERPRETATION_ACTION_INVALID");
   if((requestedCapability===null)!==(requestedAction===null))
     throw new CoreError("INTERPRETATION_CAPABILITY_ACTION_PAIR_REQUIRED");
@@ -70,7 +70,7 @@ export function validateInterpretation(raw,{taskId,stateVersion}) {
     throw new CoreError("INTERPRETATION_QUESTION_INVALID");
   if(missing.length&&!question) throw new CoreError("INTERPRETATION_QUESTION_REQUIRED");
   if(!missing.length&&question!==null) throw new CoreError("INTERPRETATION_QUESTION_WITHOUT_MISSING_FIELDS");
-  return Object.freeze({taskId,stateVersion,intent:raw.intent.trim(),requestedCapability,requestedAction,entities,
+  return Object.freeze({taskId,stateVersion,intent:raw.intent.trim(),taskDisposition,requestedCapability,requestedAction,entities,
     missingInformation:missing.map(x=>x.trim()),clarificationQuestion:question});
 }
 
@@ -87,7 +87,7 @@ export function createInterpretationGateway({model}) {
       profile:profile??{},context:context??{}};
     const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,
       responseSchema:{type:"object",additionalProperties:false,required:["intent","entities","missingInformation","clarificationQuestion"],
-        properties:{intent:{type:"string"},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
+        properties:{intent:{type:"string"},taskDisposition:{type:"string",enum:["CONTINUE","NEW_TASK"]},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
           entities:{type:"object"},missingInformation:{type:"array",items:{type:"string"}},
           clarificationQuestion:{type:["string","null"]}}}});
     return validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});

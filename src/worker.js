@@ -49,11 +49,18 @@ function createRuntime(env) {
     async interpret(event) {
       const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
       const proposal=await gateway({event,task});
-      const updated=await tasks.applyInterpretation({taskId:task.id,actorId:event.actorId,
-        expectedVersion:task.stateVersion,proposal});
+      let workingTask=task;
+      let boundProposal=proposal;
+      if(proposal.taskDisposition==="NEW_TASK") {
+        workingTask=await conversations.startNewTask({actorId:event.actorId,identityId:event.identityId,
+          expectedTaskId:task.id,capability:proposal.requestedCapability??"PERSONAL_ASSISTANCE"});
+        boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
+      }
+      const updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
+        expectedVersion:workingTask.stateVersion,proposal:boundProposal});
       let actionResult={status:"NO_ACTION_REQUESTED"};
-      if(!proposal.missingInformation.length&&proposal.requestedCapability&&proposal.requestedAction) {
-        actionResult=await prepareInterpretedAction({proposal,previousTask:task,readyTask:updated,
+      if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability&&boundProposal.requestedAction) {
+        actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
           registry:capabilities,adapters,executionStore:execution});
       }
       let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";

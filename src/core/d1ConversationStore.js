@@ -2,6 +2,31 @@ import { CoreError } from "./index.js";
 
 export class D1ConversationStore {
   constructor(db,taskStore){if(!db?.prepare||!taskStore)throw new CoreError("CONVERSATION_STORE_DEPENDENCY_MISSING");this.db=db;this.tasks=taskStore;}
+  async startNewTask({actorId,identityId,expectedTaskId,capability="PERSONAL_ASSISTANCE"}) {
+    if(!actorId||!identityId||!expectedTaskId||!capability)
+      throw new CoreError("CONVERSATION_TASK_SWITCH_INPUT_INVALID");
+    const previous=await this.tasks.get(expectedTaskId,actorId);
+    if(!previous)throw new CoreError("CONVERSATION_PREVIOUS_TASK_NOT_FOUND");
+    const created=await this.tasks.create({actorId,capability});
+    const now=Date.now(),eventId=crypto.randomUUID();
+    const update=this.db.prepare(`UPDATE mrai_channel_conversations SET active_task_id=?,updated_at=?
+      WHERE identity_id=? AND actor_id=? AND active_task_id=?`)
+      .bind(created.id,now,identityId,actorId,expectedTaskId);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'TASK_SWITCHED',?,?,?,?
+      WHERE EXISTS(SELECT 1 FROM mrai_channel_conversations
+        WHERE identity_id=? AND actor_id=? AND active_task_id=?)`)
+      .bind(eventId,actorId,expectedTaskId,previous.stateVersion,previous.stateVersion,
+        JSON.stringify({toTaskId:created.id,capability}),now,identityId,actorId,created.id);
+    const results=await this.db.batch([update,audit]);
+    if(results.some(result=>result?.meta?.changes!==1)) {
+      await this.db.prepare(`DELETE FROM mrai_tasks WHERE task_id=? AND actor_id=?
+        AND status='NEEDS_INPUT' AND state_version=1`).bind(created.id,actorId).run();
+      throw new CoreError("CONVERSATION_ACTIVE_TASK_CONFLICT");
+    }
+    return created;
+  }
   async getActiveTask({actorId,identityId}) {
     if(!actorId||!identityId)throw new CoreError("CONVERSATION_IDENTITY_REQUIRED");
     const row=await this.db.prepare("SELECT active_task_id FROM mrai_channel_conversations WHERE identity_id=? AND actor_id=?")
