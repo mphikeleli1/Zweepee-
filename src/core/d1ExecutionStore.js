@@ -155,6 +155,11 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     if(plan.operation_class!=="GENERAL" && plan.operation_class!=="APPLICATION_SUBMISSION")
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
+    const currentOperation=await this.db.prepare("SELECT operation_class FROM mrai_provider_capabilities WHERE capability_key=? AND action_key=? AND provider_key=?")
+      .bind((await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
+        .bind(plan.task_id,actorId).first())?.capability,plan.action,plan.provider_key).first();
+    if(!currentOperation || currentOperation.operation_class!==plan.operation_class)
+      throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
     await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,
       operationClass:plan.operation_class,payload:secret.payload});
     const now=this.clock(), attemptId=this.id();
@@ -182,7 +187,7 @@ export class D1ExecutionStore {
     if (results.some((r)=>r?.meta?.changes!==1)) throw new CoreError("EXECUTION_POLICY_OR_STATE_REJECTED");
     return { attemptId,planId,actorId,taskId:plan.task_id,providerKey:plan.provider_key,idempotencyKey,
       action:plan.action,target:secret.target,payload:secret.payload,payloadHash:plan.payload_hash,
-      stateVersion:plan.state_version };
+      stateVersion:plan.state_version,operationClass:plan.operation_class };
   }
 
   async claimRecovery({ limit=10, leaseMs=60000 } = {}) {
@@ -222,12 +227,19 @@ export class D1ExecutionStore {
           throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
         if(row.operation_class!=="GENERAL" && row.operation_class!=="APPLICATION_SUBMISSION")
           throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
+        const currentOperation=await this.db.prepare(`SELECT c.operation_class FROM mrai_provider_capabilities c
+          JOIN mrai_tasks t ON t.capability=c.capability_key
+          WHERE t.task_id=? AND t.actor_id=? AND c.action_key=? AND c.provider_key=?`)
+          .bind(row.task_id,row.actor_id,row.action,row.provider_key).first();
+        if(!currentOperation || currentOperation.operation_class!==row.operation_class)
+          throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
         await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
           operationClass:row.operation_class,payload:secret.payload});
         claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
           idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
           action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
-        stateVersion:row.state_version,recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
+        stateVersion:row.state_version,operationClass:row.operation_class,
+        recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
       } catch(error) {
         try {
           await this.db.prepare(`UPDATE mrai_execution_attempts
