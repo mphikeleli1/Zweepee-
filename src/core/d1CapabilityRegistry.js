@@ -45,7 +45,8 @@ export async function prepareProviderAction({registry,adapters,capability,action
   assertProviderAdapter(adapter,{providerKey:resolution.providerKey,capability,action});
   const proposal=await adapter.prepare({capability,action,request});
   if(!proposal||proposal.capability!==capability||proposal.action!==action||
-    !proposal.target||!proposal.payload)throw new CoreError("PROVIDER_PREPARATION_INVALID");
+    !proposal.target||!proposal.payload||typeof proposal.summary!=="string"||!proposal.summary.trim()||proposal.summary.length>1000)
+    throw new CoreError("PROVIDER_PREPARATION_INVALID");
   return {status:"PREPARED",providerKey:resolution.providerKey,target:proposal.target,payload:proposal.payload,
-    sourceEvidence:proposal.sourceEvidence??null};
+    summary:proposal.summary.trim(),sourceEvidence:proposal.sourceEvidence??null};
 }

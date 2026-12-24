@@ -34,6 +34,16 @@ export class D1ExecutionStore {
     return { planId,actorId,taskId,action,target,payloadHash,stateVersion,providerKey };
   }
 
+  async getPlan(planId,actorId) {
+    const row=await this.db.prepare(`SELECT p.*,t.capability FROM mrai_action_plans p
+      JOIN mrai_tasks t ON t.task_id=p.task_id AND t.actor_id=p.actor_id
+      WHERE p.plan_id=? AND p.actor_id=?`).bind(planId,actorId).first();
+    if(!row)return null;
+    return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
+      action:row.action,target:row.target,payload:JSON.parse(row.payload_json),payloadHash:row.payload_hash,
+      stateVersion:row.state_version,providerKey:row.provider_key};
+  }
+
   async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
     required([planId,actorId,approvalId,idempotencyKey], "EXECUTION_EVIDENCE_INCOMPLETE");
     const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")

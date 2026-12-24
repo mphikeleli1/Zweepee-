@@ -20,5 +20,5 @@ export async function prepareInterpretedAction({proposal,previousTask,readyTask,
   const plan=await executionStore.savePlan({actorId:readyTask.actorId,taskId:readyTask.id,
     action:proposal.requestedAction,target:prepared.target,payload:prepared.payload,payloadHash,
     stateVersion:readyTask.stateVersion,providerKey:prepared.providerKey});
-  return {status:"REVIEW_REQUIRED",plan:{...plan,payload:undefined},sourceEvidence:prepared.sourceEvidence};
+  return {status:"REVIEW_REQUIRED",plan:{...plan,payload:undefined},summary:prepared.summary,sourceEvidence:prepared.sourceEvidence};
 }
