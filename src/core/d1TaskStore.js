@@ -121,6 +121,7 @@ export class D1TaskStore {
       const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
         filename:"task-context.json",data:new TextEncoder().encode(JSON.stringify(interpretation)),
         metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      if(typeof stored?.objectId!=="string"||!stored.objectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
       contextVaultObjectId=stored.objectId;
     } catch {
       throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
@@ -149,7 +150,7 @@ export class D1TaskStore {
       throw error;
     }
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
-      if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
+      if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
       throw new CoreError("TASK_STATE_CONFLICT");
     }
     const previousVaultObjectId=current.lastInterpretation?.contextVaultObjectId??null;
