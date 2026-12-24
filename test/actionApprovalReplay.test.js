@@ -16,7 +16,8 @@ test("replayed approval callback never invokes provider execution twice",async()
       async inspect(){return {planId:"plan-1",replayed:true};},
       async consume(){return {status:"APPROVED",approvalId:"approval-1",planId:"plan-1",replayed:true};}
     },
-    executionStore:{async getPlan(){return {planId:"plan-1",capability:"FOOD",action:"ORDER",providerKey:"p1"};}},
+    executionStore:{async getPlan(){return {planId:"plan-1",capability:"FOOD",action:"ORDER",providerKey:"p1"};},
+      async getApprovalState(){return {status:"CONSUMED",attemptId:"attempt-1",attemptStatus:"SUCCEEDED"};}},
     adapters:{p1:adapter},
     sendReply:async()=>{replies++;}
   });
