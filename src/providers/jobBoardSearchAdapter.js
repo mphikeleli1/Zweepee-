@@ -59,7 +59,8 @@ export function createJobBoardSearchAdapter({fetchImpl=fetch,clock=()=>Date.now(
       const entities=request?.entities??{};
       const role=firstText(entities.role,entities.jobTitle,entities.job_title,entities.position);
       const location=firstText(entities.location,entities.city,entities.province,entities.region);
-      if(!role||!location)throw new CoreError("JOB_SEARCH_ROLE_AND_LOCATION_REQUIRED");
+      if(!role)throw new CoreError("JOB_SEARCH_ROLE_REQUIRED");
+      if(!location)throw new CoreError("JOB_SEARCH_LOCATION_REQUIRED");
       const sources=Array.isArray(configuration.sources)?configuration.sources:[];
       if(!sources.length)return {summary:"No employer job-board sources are configured yet. I have not searched or invented vacancies.",
         results:[],sourceEvidence:{checkedAt:new Date(clock()).toISOString(),checkedSources:0,failedSources:0}};

@@ -112,7 +112,13 @@ function createRuntime(env) {
             registry:capabilities,adapters,executionStore:execution});
         } catch(error) {
           if(error?.code?.startsWith("ACTION_PLAN_VAULT_"))actionResult={status:"VAULT_UNAVAILABLE"};
-          else throw error;
+          else if(error?.code==="JOB_SEARCH_ROLE_REQUIRED") {
+            await whatsapp.sendText({recipient:event.from,text:"What job role should I search for?"});
+            return {status:"NEEDS_INPUT",field:"role"};
+          } else if(error?.code==="JOB_SEARCH_LOCATION_REQUIRED") {
+            await whatsapp.sendText({recipient:event.from,text:"Which city, province or area should I search in?"});
+            return {status:"NEEDS_INPUT",field:"location"};
+          } else throw error;
         }
       }
       let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
