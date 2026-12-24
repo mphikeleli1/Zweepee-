@@ -44,6 +44,10 @@ export class D1TaskStore {
       const encrypted=await this.vault.read({actorId,objectId:storedInterpretation.entitiesVaultObjectId});
       const entities=JSON.parse(new TextDecoder().decode(encrypted.data));
       lastInterpretation={...storedInterpretation,entities};
+    } else if(storedInterpretation) {
+      if(Object.hasOwn(storedInterpretation,"entities"))
+        throw new CoreError("TASK_CONTEXT_UNENCRYPTED");
+      lastInterpretation={...storedInterpretation,entities:{}};
     }
     return {
       id: row.task_id, actorId: row.actor_id, capability: row.capability,

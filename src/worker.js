@@ -20,10 +20,25 @@ import { createCoreProtocolVerifier } from "./security/coreProtocolVerifier.js";
 import { WhatsAppCloudApi } from "./providers/whatsappCloudApi.js";
 import { handleWhatsAppWebhook } from "./transport/whatsappWebhook.js";
 import { runRecoverySweep } from "./core/recovery.js";
+import { D1VaultMetadataStore } from "./vault/d1VaultMetadataStore.js";
+import { createHkdfActorKeyProvider } from "./vault/hkdfKeyProvider.js";
+import { VaultService } from "./vault/vaultService.js";
+
+function createVault(env,db) {
+  if(!env.VAULT_BUCKET||!env.VAULT_KEYRING_JSON||!env.VAULT_KEY_VERSION)return null;
+  let keyRing;
+  try{keyRing=JSON.parse(env.VAULT_KEYRING_JSON);}catch{throw new CoreError("VAULT_KEYRING_JSON_INVALID");}
+  const currentVersion=Number(env.VAULT_KEY_VERSION);
+  if(!keyRing||typeof keyRing!=="object"||!Number.isInteger(currentVersion)||currentVersion<1)
+    throw new CoreError("VAULT_KEYRING_CONFIGURATION_INVALID");
+  return new VaultService({metadataStore:new D1VaultMetadataStore(db),objectStore:env.VAULT_BUCKET,
+    keyProvider:createHkdfActorKeyProvider({keyRing,currentVersion})});
+}
 
 function createRuntime(env) {
   if(!env.DB)throw new CoreError("CORE_D1_BINDING_MISSING");
-  const tasks=new D1TaskStore(env.DB),execution=new D1ExecutionStore(env.DB);
+  const vault=createVault(env,env.DB);
+  const tasks=new D1TaskStore(env.DB,{vault}),execution=new D1ExecutionStore(env.DB,{vault});
   const capabilities=new D1CapabilityRegistry(env.DB);
   const conversations=new D1ConversationStore(env.DB,tasks);
   const identities=new D1ChannelIdentityStore(env.DB,{identityPepper:env.IDENTITY_PEPPER});
@@ -145,7 +160,8 @@ export default {
   },
   async scheduled(controller,env,ctx) {
     if(!env.DB)return;
-    const execution=new D1ExecutionStore(env.DB);
+    const vault=createVault(env,env.DB);
+    const execution=new D1ExecutionStore(env.DB,{vault});
     const adapters={};
     ctx.waitUntil(runRecoverySweep({store:execution,adapters,limit:20}));
   }
