@@ -7,6 +7,14 @@ const required = (values, code) => {
   if (values.some((value) => value === undefined || value === null || value === "")) throw new CoreError(code);
 };
 
+function assertExecutableProviderConfiguration(config,expectedOperationClass,now) {
+  if(!config || config.operation_class!==expectedOperationClass)
+    throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
+  if(config.readiness!=="VERIFIED" || config.execution_mode!=="CONSEQUENTIAL" ||
+    !(config.verification_expires_at>now))
+    throw new CoreError("ACTION_PROVIDER_NOT_VERIFIED");
+}
+
 export class D1ExecutionStore {
   constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID(), vault = null } = {}) {
     if (!db?.prepare || !db?.batch) throw new CoreError("CORE_DATABASE_UNAVAILABLE");
@@ -55,10 +63,11 @@ export class D1ExecutionStore {
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
-    const configured=await this.db.prepare("SELECT operation_class FROM mrai_provider_capabilities WHERE capability_key=? AND action_key=? AND provider_key=?")
+    const configured=await this.db.prepare("SELECT operation_class,readiness,execution_mode,verification_expires_at FROM mrai_provider_capabilities WHERE capability_key=? AND action_key=? AND provider_key=?")
       .bind(task.capability,action,providerKey).first();
     if(!configured || (configured.operation_class!=="GENERAL" && configured.operation_class!=="APPLICATION_SUBMISSION"))
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
+    assertExecutableProviderConfiguration(configured,configured.operation_class,this.clock());
     const operationClass=configured.operation_class;
     await this.assertApplicationProfileConfirmed({actorId,taskId,capability:task.capability,operationClass,payload});
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
@@ -155,12 +164,12 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     if(plan.operation_class!=="GENERAL" && plan.operation_class!=="APPLICATION_SUBMISSION")
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
-    const currentOperation=await this.db.prepare(`SELECT c.operation_class,t.capability FROM mrai_provider_capabilities c
+    const currentOperation=await this.db.prepare(`SELECT c.operation_class,c.readiness,c.execution_mode,
+      c.verification_expires_at,t.capability FROM mrai_provider_capabilities c
       JOIN mrai_tasks t ON t.capability=c.capability_key
       WHERE t.task_id=? AND t.actor_id=? AND c.action_key=? AND c.provider_key=?`)
       .bind(plan.task_id,actorId,plan.action,plan.provider_key).first();
-    if(!currentOperation || currentOperation.operation_class!==plan.operation_class)
-      throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
+    assertExecutableProviderConfiguration(currentOperation,plan.operation_class,this.clock());
     await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,capability:currentOperation.capability,
       operationClass:plan.operation_class,payload:secret.payload});
     const now=this.clock(), attemptId=this.id();
@@ -228,12 +237,12 @@ export class D1ExecutionStore {
           throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
         if(row.operation_class!=="GENERAL" && row.operation_class!=="APPLICATION_SUBMISSION")
           throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
-        const currentOperation=await this.db.prepare(`SELECT c.operation_class FROM mrai_provider_capabilities c
+        const currentOperation=await this.db.prepare(`SELECT c.operation_class,c.readiness,c.execution_mode,
+          c.verification_expires_at FROM mrai_provider_capabilities c
           JOIN mrai_tasks t ON t.capability=c.capability_key
           WHERE t.task_id=? AND t.actor_id=? AND c.action_key=? AND c.provider_key=?`)
           .bind(row.task_id,row.actor_id,row.action,row.provider_key).first();
-        if(!currentOperation || currentOperation.operation_class!==row.operation_class)
-          throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
+        assertExecutableProviderConfiguration(currentOperation,row.operation_class,this.clock());
         await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
           capability:row.capability,operationClass:row.operation_class,payload:secret.payload});
         claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
