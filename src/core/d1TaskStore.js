@@ -521,8 +521,11 @@ export class D1TaskStore {
       if(!vacancy?.id||typeof vacancy.id!=="string")
         throw new CoreError("APPLICANT_PROFILE_VACANCY_BINDING_MISSING");
       const {contextVaultObjectId,...prior}=current.lastInterpretation;
+      const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
+        new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
       const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED",
-        confirmedForVacancyId:decision==="CONFIRM"?vacancy.id:null};
+        confirmedForVacancyId:decision==="CONFIRM"?vacancy.id:null,
+        confirmedProfileHash:decision==="CONFIRM"?profileHash:null};
       const context={...prior,applicantProfile:updatedProfile,applicantProfileReviewChallenge:null,
         missingInformation:[],
         clarificationQuestion:decision==="CONFIRM"

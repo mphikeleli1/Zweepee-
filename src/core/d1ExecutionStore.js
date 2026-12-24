@@ -18,7 +18,7 @@ export class D1ExecutionStore {
     this.db = db; this.clock = clock; this.id = id; this.vault = vault;
   }
 
-  async assertApplicationProfileConfirmed({actorId,taskId,action,capability}) {
+  async assertApplicationProfileConfirmed({actorId,taskId,action,capability,payload}) {
     const actionKey=String(action??"").toUpperCase();
     const isApplicationSubmission=capability==="EMPLOYMENT" &&
       (actionKey.includes("APPLICATION") || actionKey.includes("APPLY"));
@@ -37,8 +37,15 @@ export class D1ExecutionStore {
     try{context=JSON.parse(new TextDecoder().decode(stored.data));}
     catch{throw new CoreError("APPLICATION_PROFILE_CONTEXT_INVALID");}
     const vacancyId=context?.applicationDraft?.vacancy?.id;
-    if(context?.applicantProfile?.reviewStatus!=="CONFIRMED" ||
-      !vacancyId || context.applicantProfile.confirmedForVacancyId!==vacancyId ||
+    const profile=context?.applicantProfile;
+    const profileForHash=profile&&Object.fromEntries(Object.entries(profile)
+      .filter(([key])=>!["reviewStatus","confirmedForVacancyId","confirmedProfileHash"].includes(key)));
+    const profileHash=profileForHash?await hashActionPayload(profileForHash):null;
+    const payloadVacancyId=payload?.vacancyId??payload?.vacancy?.id??payload?.selectedVacancyId;
+    if(profile?.reviewStatus!=="CONFIRMED" ||
+      !vacancyId || profile.confirmedForVacancyId!==vacancyId ||
+      profile.confirmedProfileHash!==profileHash ||
+      payloadVacancyId!==vacancyId ||
       context?.applicationDraft?.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
   }
@@ -52,7 +59,7 @@ export class D1ExecutionStore {
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
-    await this.assertApplicationProfileConfirmed({actorId,taskId,action,capability:task.capability});
+    await this.assertApplicationProfileConfirmed({actorId,taskId,action,capability:task.capability,payload});
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
     const targetHash=await hashActionPayload({target});
     let stored;
@@ -124,8 +131,11 @@ export class D1ExecutionStore {
     if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
     const taskCapability=await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(plan.task_id,actorId).first();
+    const payloadReference=JSON.parse(plan.payload_json);
+    const secret=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});
+    const planPayload=JSON.parse(new TextDecoder().decode(secret.data)).payload;
     await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,action:plan.action,
-      capability:taskCapability?.capability});
+      capability:taskCapability?.capability,payload:planPayload});
     const now=this.clock(), attemptId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
