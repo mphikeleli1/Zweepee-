@@ -18,7 +18,7 @@ test("employment application submission requires a confirmed profile and prepare
   const {store}=makeStore({applicantProfile:{...profile,reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-1",confirmedProfileHash:profileHash},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
   await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
-    actorId:"actor-1",taskId:"task-1",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:profileHash}
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:profileHash}
   }));
 });
 
@@ -26,7 +26,7 @@ test("declined applicant profile blocks application submission",async()=>{
   const {store}=makeStore({applicantProfile:{reviewStatus:"DECLINED"},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
   await assert.rejects(()=>store.assertApplicationProfileConfirmed({
-    actorId:"actor-1",taskId:"task-1",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:"wrong-hash"}
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:"wrong-hash"}
   }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
 });
 
@@ -35,7 +35,7 @@ test("unconfirmed or missing profile blocks application submission",async()=>{
     const {store}=makeStore({applicantProfile:profile,
       applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
     await assert.rejects(()=>store.assertApplicationProfileConfirmed({
-      actorId:"actor-1",taskId:"task-1",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:"wrong-hash"}
+      actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-1",applicantProfileHash:"wrong-hash"}
     }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
   }
 });
@@ -44,7 +44,7 @@ test("confirmed profile cannot be reused for a different selected vacancy",async
   const {store}=makeStore({applicantProfile:{reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-old"},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-new"}}});
   await assert.rejects(()=>store.assertApplicationProfileConfirmed({
-    actorId:"actor-1",taskId:"task-1",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-new",applicantProfileHash:"wrong-hash"}
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",operationClass:"APPLICATION_SUBMISSION",payload:{vacancyId:"vacancy-new",applicantProfileHash:"wrong-hash"}
   }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
 });
 
@@ -85,7 +85,7 @@ test("government application submission does not require an employment applicant
   const {store,reads}=makeStore({});
   await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
     actorId:"actor-1",taskId:"task-1",capability:"GOVERNMENT",
-    operationClass:"APPLICATION_SUBMISSION",payload:{applicationId:"gov-app-1"}
+    capability:"EMPLOYMENT",operationClass:"APPLICATION_SUBMISSION",payload:{applicationId:"gov-app-1"}
   }));
   assert.equal(reads(),0);
 });
