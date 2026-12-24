@@ -22,6 +22,11 @@ export function createActionApprovalProtocolHandler({challengeStore,executionSto
     }
     const result=await challengeStore.consume({token:response.flow_token,actorId:event.actorId,
       identityId:event.identityId,decision:response.decision});
+    if(result.replayed) {
+      if(sendReply)await sendReply({recipient:event.payload?.from,
+        text:"This approval response was already received. I will not submit the action a second time."});
+      return {status:"APPROVAL_ALREADY_RECEIVED",planId:result.planId};
+    }
     if(result.status==="DECLINED") {
       if(sendReply)await sendReply({recipient:event.payload?.from,text:"Request declined. Nothing was submitted."});
       return result;
