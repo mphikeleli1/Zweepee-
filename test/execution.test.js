@@ -58,3 +58,14 @@ test("reconciliation also requires a verified receipt",async()=>{
   assert.equal(result.status,"RECONCILING");
   assert.equal(calls.filter(([name])=>name==="complete").length,0);
 });
+
+
+test("receipt verifier exception is recoverable, never left STARTED",async()=>{
+  const {store,calls}=harness();
+  const result=await executeApprovedAction({store,plan,approvalId:"approval-1",idempotencyKey:"idem-5",
+    adapter:{providerKey:"merchant-api",async execute(){return {status:"succeeded",receipt:{id:"R4"}};},
+      async verifyReceipt(){throw new Error("verification unavailable");},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(result.status,"RECONCILING");
+  assert.equal(calls.filter(([name])=>name==="uncertain").length,1);
+  assert.equal(calls.filter(([name])=>name==="complete").length,0);
+});

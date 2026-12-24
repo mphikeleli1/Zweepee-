@@ -27,7 +27,13 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
-  const verified=await adapter.verifyReceipt(outcome.receipt,{plan,attempt});
+  let verified;
+  try {
+    verified=await adapter.verifyReceipt(outcome.receipt,{plan,attempt});
+  } catch {
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_VERIFICATION_FAILED"});
+    return {status:"RECONCILING",attemptId:attempt.attemptId};
+  }
   if (!verified || verified.verified!==true || !verified.providerReference) {
     await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_NOT_VERIFIED"});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
