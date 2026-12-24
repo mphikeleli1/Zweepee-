@@ -1,5 +1,6 @@
 import { CoreError } from "../core/index.js";
 import { executeApprovedAction } from "../core/execution.js";
+import { assertProviderAdapter } from "../core/providerContracts.js";
 export function createActionApprovalProtocolHandler({challengeStore,executionStore,adapters,sendReply}) {
   if(!challengeStore||!executionStore||!adapters)throw new CoreError("ACTION_APPROVAL_HANDLER_DEPENDENCY_MISSING");
   return async function handleActionApproval(event) {
@@ -12,6 +13,10 @@ export function createActionApprovalProtocolHandler({challengeStore,executionSto
     catch{throw new CoreError("ACTION_APPROVAL_FLOW_RESPONSE_INVALID");}
     if(typeof response.flow_token!=="string"||!response.flow_token.startsWith("act_"))
       throw new CoreError("ACTION_APPROVAL_FLOW_TOKEN_INVALID");
+    const preview=await challengeStore.inspect({token:response.flow_token,actorId:event.actorId,identityId:event.identityId});
+    const planPreview=await executionStore.getPlan(preview.planId,event.actorId);
+    if(!planPreview||!adapters[planPreview.providerKey])throw new CoreError("APPROVED_PROVIDER_ADAPTER_UNAVAILABLE");
+    assertProviderAdapter(adapters[planPreview.providerKey],{providerKey:planPreview.providerKey,capability:planPreview.capability,action:planPreview.action});
     const result=await challengeStore.consume({token:response.flow_token,actorId:event.actorId,
       identityId:event.identityId,decision:response.decision});
     if(result.status==="DECLINED") {
