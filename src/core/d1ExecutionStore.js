@@ -36,9 +36,10 @@ export class D1ExecutionStore {
     let context;
     try{context=JSON.parse(new TextDecoder().decode(stored.data));}
     catch{throw new CoreError("APPLICATION_PROFILE_CONTEXT_INVALID");}
+    const vacancyId=context?.applicationDraft?.vacancy?.id;
     if(context?.applicantProfile?.reviewStatus!=="CONFIRMED" ||
-      context?.applicationDraft?.status!=="PREPARATION_ONLY" ||
-      !context?.applicationDraft?.vacancy?.id)
+      !vacancyId || context.applicantProfile.confirmedForVacancyId!==vacancyId ||
+      context?.applicationDraft?.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
   }
 

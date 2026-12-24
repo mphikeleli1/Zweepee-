@@ -13,7 +13,7 @@ function makeStore(context) {
 }
 
 test("employment application submission requires a confirmed profile and prepared vacancy",async()=>{
-  const {store}=makeStore({applicantProfile:{reviewStatus:"CONFIRMED"},
+  const {store}=makeStore({applicantProfile:{reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-1"},
     applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
   await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
     actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION"
@@ -36,6 +36,14 @@ test("unconfirmed or missing profile blocks application submission",async()=>{
       actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"APPLY"
     }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
   }
+});
+
+test("confirmed profile cannot be reused for a different selected vacancy",async()=>{
+  const {store}=makeStore({applicantProfile:{reviewStatus:"CONFIRMED",confirmedForVacancyId:"vacancy-old"},
+    applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-new"}}});
+  await assert.rejects(()=>store.assertApplicationProfileConfirmed({
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION"
+  }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
 });
 
 test("non-employment actions do not require an applicant profile",async()=>{
