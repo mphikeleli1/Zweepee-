@@ -13,9 +13,9 @@ const required = (values, code) => {
 };
 
 export class D1ExecutionStore {
-  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID() } = {}) {
+  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID(), vault = null } = {}) {
     if (!db?.prepare || !db?.batch) throw new CoreError("CORE_DATABASE_UNAVAILABLE");
-    this.db = db; this.clock = clock; this.id = id;
+    this.db = db; this.clock = clock; this.id = id; this.vault = vault;
   }
 
   async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
@@ -27,10 +27,20 @@ export class D1ExecutionStore {
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
+    if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
+    const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+      filename:"action-plan-payload.json",data:new TextEncoder().encode(json(payload)),
+      metadata:{purpose:"action-plan-payload",schemaVersion:1}});
     const planId=this.id(), now=this.clock();
-    await this.db.prepare(`INSERT INTO mrai_action_plans
-      (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,target,json(payload),payloadHash,stateVersion,providerKey,now).run();
+    try {
+      await this.db.prepare(`INSERT INTO mrai_action_plans
+        (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,target,
+          json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,now).run();
+    } catch(error) {
+      try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+      throw error;
+    }
     return { planId,actorId,taskId,action,target,payloadHash,stateVersion,providerKey };
   }
 
@@ -39,8 +49,12 @@ export class D1ExecutionStore {
       JOIN mrai_tasks t ON t.task_id=p.task_id AND t.actor_id=p.actor_id
       WHERE p.plan_id=? AND p.actor_id=?`).bind(planId,actorId).first();
     if(!row)return null;
+    const payloadReference=JSON.parse(row.payload_json);
+    if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("ACTION_PLAN_PAYLOAD_VAULT_UNAVAILABLE");
+    const stored=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});
+    const payload=JSON.parse(new TextDecoder().decode(stored.data));
     return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
-      action:row.action,target:row.target,payload:JSON.parse(row.payload_json),payloadHash:row.payload_hash,
+      action:row.action,target:row.target,payload,payloadHash:row.payload_hash,
       stateVersion:row.state_version,providerKey:row.provider_key};
   }
 
@@ -94,9 +108,13 @@ export class D1ExecutionStore {
           AND (recovery_lease_expires_at IS NULL OR recovery_lease_expires_at<=?)`)
         .bind(leaseToken,now+leaseMs,now,row.attempt_id,now).run();
       if(result.meta?.changes!==1)continue;
+      const payloadReference=JSON.parse(row.payload_json);
+      if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("RECOVERY_PAYLOAD_VAULT_UNAVAILABLE");
+      const stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});
+      const payload=JSON.parse(new TextDecoder().decode(stored.data));
       claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
         idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
-        action:row.action,target:row.target,payload:JSON.parse(row.payload_json),payloadHash:row.payload_hash,
+        action:row.action,target:row.target,payload,payloadHash:row.payload_hash,
         stateVersion:row.state_version,recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
     }
     return claimed;
