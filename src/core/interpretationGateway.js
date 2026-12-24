@@ -104,6 +104,7 @@ export function createInterpretationGateway({model}) {
     const proposal=validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});
     const selectedId=proposal.entities?.selectedVacancyId;
     if(selectedId!==undefined) {
+      if(proposal.taskDisposition!=="CONTINUE")throw new CoreError("INTERPRETATION_SELECTION_CANNOT_CROSS_TASKS");
       if(typeof selectedId!=="string")throw new CoreError("INTERPRETATION_SELECTION_ID_INVALID");
       const selected=(task.lastInterpretation?.searchResults??[]).find(item=>item?.id===selectedId);
       if(!selected)throw new CoreError("INTERPRETATION_SELECTION_NOT_IN_RESULTS");

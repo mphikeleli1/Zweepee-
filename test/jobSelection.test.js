@@ -29,3 +29,14 @@ test("invented vacancy identifiers fail closed",async()=>{
   await assert.rejects(gateway({event:{kind:"FREEFORM_TEXT",actorId:"actor-1",text:"1"},task}),
     error=>error.code==="INTERPRETATION_SELECTION_NOT_IN_RESULTS");
 });
+
+
+test("vacancy selection cannot be carried into a new task",async()=>{
+  const gateway=createInterpretationGateway({model:{async interpretStructured(){return {
+    intent:"Start a different request",taskDisposition:"NEW_TASK",requestedCapability:"EMPLOYMENT",
+    requestedAction:"PREPARE_APPLICATION",entities:{selectedVacancyId:"GREENHOUSE:Employer:123"},
+    missingInformation:[],clarificationQuestion:null
+  };}}});
+  await assert.rejects(gateway({event:{kind:"FREEFORM_TEXT",actorId:"actor-1",text:"apply"},task}),
+    error=>error.code==="INTERPRETATION_SELECTION_CANNOT_CROSS_TASKS");
+});
