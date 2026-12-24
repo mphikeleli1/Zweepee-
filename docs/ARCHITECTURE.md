@@ -28,7 +28,7 @@ Core rejects malformed, ungrounded, stale or mismatched proposals and asks a saf
 
 ## Consequential action contract
 
-Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient. The current clean branch has not yet wired the secure action-approval Flow, so a prepared plan cannot execute.
+Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient. The clean branch now contains the generic secure action-approval Flow callback: a one-use token is bound to actor, identity, task, plan, action, target, payload hash, state version and expiry; approval plus consent are committed together only while the authenticated session and task version remain valid. The published Flow and its secret/configuration are still external setup requirements.
 
 Execution is idempotent and records an immutable attempt before calling a provider. Timeouts and ambiguous provider responses enter reconciliation; they are never reported as success without a verified receipt.
 
