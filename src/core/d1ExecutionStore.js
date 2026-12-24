@@ -48,6 +48,11 @@ export class D1ExecutionStore {
 
   async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
     required([actorId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
+    if(typeof action!=="string"||!action.trim()||action.length>128||
+      typeof target!=="string"||!target.trim()||target.length>2048||
+      typeof providerKey!=="string"||!providerKey.trim()||providerKey.length>128||
+      !payload||typeof payload!=="object"||Array.isArray(payload))
+      throw new CoreError("ACTION_PLAN_MATERIAL_INVALID");
     if (!Number.isInteger(stateVersion)) throw new CoreError("ACTION_PLAN_VERSION_REQUIRED");
     if (await hashActionPayload(payload) !== payloadHash) throw new CoreError("ACTION_PAYLOAD_HASH_MISMATCH");
     const task = await this.db.prepare("SELECT state_version,status,capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
