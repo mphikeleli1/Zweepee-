@@ -162,8 +162,8 @@ export class D1ExecutionStore {
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
-      this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING')")
-        .bind(failureCode,now,attemptId,actorId),
+      this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING') AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?)")
+        .bind(failureCode,now,attemptId,actorId,attempt.task_id,actorId,attempt.plan_id),
       this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=? AND EXISTS(SELECT 1 FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=? AND status='UNCERTAIN')")
         .bind(now,attempt.task_id,actorId,attempt.plan_id,attemptId,actorId)
     ]);
@@ -178,10 +178,10 @@ export class D1ExecutionStore {
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     const results=await this.db.batch([
-      this.db.prepare("UPDATE mrai_execution_attempts SET status='FAILED',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status='STARTED'")
-        .bind(failureCode,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='FAILED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=?")
-        .bind(now,attempt.task_id,actorId,attempt.plan_id)
+      this.db.prepare("UPDATE mrai_execution_attempts SET status='FAILED',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status='STARTED' AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=?)")
+        .bind(failureCode,now,attemptId,actorId,attempt.task_id,actorId,attempt.plan_id),
+      this.db.prepare("UPDATE mrai_tasks SET status='FAILED',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=? AND EXISTS(SELECT 1 FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=? AND status='FAILED')")
+        .bind(now,attempt.task_id,actorId,attempt.plan_id,attemptId,actorId)
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("EXECUTION_FAILURE_STATE_CONFLICT");
     return {status:"FAILED",attemptId};
