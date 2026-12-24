@@ -159,7 +159,7 @@ export class D1ExecutionStore {
     const results=await this.db.batch([
       this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING')")
         .bind(failureCode,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status='EXECUTING' AND active_plan_id=?")
+      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?")
         .bind(now,attempt.task_id,actorId,attempt.plan_id)
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("RECOVERY_STATE_CONFLICT");
