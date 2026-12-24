@@ -105,7 +105,7 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
       action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
-      stateVersion:row.state_version,providerKey:row.provider_key};
+      stateVersion:row.state_version,providerKey:row.provider_key,operationClass:row.operation_class};
   }
 
   async getReceipt(receiptId,actorId) {
@@ -139,8 +139,6 @@ export class D1ExecutionStore {
     if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
     if(expectedProviderKey!==null&&plan.provider_key!==expectedProviderKey)
       throw new CoreError("ACTION_PLAN_PROVIDER_MISMATCH");
-    const taskCapability=await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
-      .bind(plan.task_id,actorId).first();
     const payloadReference=JSON.parse(plan.payload_json);
     if(typeof payloadReference?.contextVaultObjectId!=="string"||!this.vault)
       throw new CoreError("ACTION_PLAN_PAYLOAD_VAULT_UNAVAILABLE");
