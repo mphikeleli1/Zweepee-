@@ -107,7 +107,7 @@ export function createInterpretationGateway({model}) {
       // The first pass decides whether the request is distinct. The second pass
       // extracts that new request without access to any previous task/profile data.
       const isolatedRaw=await model.interpretStructured({
-        system:SYSTEM_INSTRUCTIONS+"\\nThis is a NEW_TASK isolation pass. The Core has already decided this is a distinct request. Return taskDisposition NEW_TASK. Ignore all prior-task information; only the latest message may supply request facts.",
+        system:SYSTEM_INSTRUCTIONS+"\nThis is a NEW_TASK isolation pass. The Core has already decided this is a distinct request. Return taskDisposition NEW_TASK. Ignore all prior-task information; only the latest message may supply request facts.",
         input:{message:event.text,task:{capability:"PERSONAL_ASSISTANCE",status:"NEEDS_INPUT",
           pendingQuestion:null,lastInterpretation:null},profile:{},context:{}},
         responseSchema
