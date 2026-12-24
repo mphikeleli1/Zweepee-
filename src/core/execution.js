@@ -6,52 +6,52 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
     throw new CoreError("EXECUTION_ADAPTER_CONTRACT_INVALID");
   }
   if (adapter.providerKey !== plan.providerKey) throw new CoreError("PROVIDER_PLAN_MISMATCH");
-  const attempt=await store.beginExecution({planId:plan.planId,actorId:plan.actorId,approvalId,idempotencyKey,
+  const attempt=await store.beginExecution({planId:plan.planId,actorId:attempt.actorId,approvalId,idempotencyKey,
     expectedProviderKey:plan.providerKey});
   if(!attempt?.attemptId)throw new CoreError("EXECUTION_ATTEMPT_MISSING");
   if(attempt.providerKey!==adapter.providerKey||!attempt.action||
     typeof attempt.target!=="string"||!attempt.payload||typeof attempt.payload!=="object"||
     Array.isArray(attempt.payload)) {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId,
       failureCode:"EXECUTION_PLAN_BINDING_INVALID"});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
-  const authoritativePlan={...attempt,planId:attempt.planId??plan.planId,actorId:plan.actorId,
-    taskId:plan.taskId,payloadHash:attempt.payloadHash,stateVersion:attempt.stateVersion,
-    providerKey:attempt.providerKey};
+  // The store's result is authoritative. Never copy actor/task identity or
+  // execution data back from the caller's possibly stale or forged plan.
+  const authoritativePlan={...attempt};
   let outcome;
   try {
     outcome=await adapter.execute({action:authoritativePlan.action,target:authoritativePlan.target,
       payload:authoritativePlan.payload,payloadHash:authoritativePlan.payloadHash,
       idempotencyKey,attemptId:attempt.attemptId});
   } catch {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   if (!outcome || outcome.status==="uncertain") {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   if (outcome.status==="failed") {
-    return store.markFailed({attemptId:attempt.attemptId,actorId:plan.actorId,
+    return store.markFailed({attemptId:attempt.attemptId,actorId:attempt.actorId,
       failureCode:outcome.failureCode ?? "PROVIDER_REJECTED_ACTION"});
   }
   if (outcome.status!=="succeeded") {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId});
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   let verified;
   try {
     verified=await adapter.verifyReceipt(outcome.receipt,{plan:authoritativePlan,attempt});
   } catch {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_VERIFICATION_FAILED"});
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId,failureCode:"RECEIPT_VERIFICATION_FAILED"});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
   if (!verified || verified.verified!==true || !verified.providerReference) {
-    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"RECEIPT_NOT_VERIFIED"});
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:attempt.actorId,failureCode:"RECEIPT_NOT_VERIFIED"});
     return {status:"RECONCILING",attemptId:attempt.attemptId};
   }
-  const saved=await store.completeVerified({attemptId:attempt.attemptId,actorId:plan.actorId,
+  const saved=await store.completeVerified({attemptId:attempt.attemptId,actorId:attempt.actorId,
     providerReference:verified.providerReference,receipt:outcome.receipt});
   return {...saved,attemptId:attempt.attemptId};
 }
