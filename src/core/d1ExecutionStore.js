@@ -29,9 +29,14 @@ export class D1ExecutionStore {
     }
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
     const targetHash=await hashActionPayload({target});
-    const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
-      filename:"action-plan-payload.json",data:new TextEncoder().encode(json({target,payload})),
-      metadata:{purpose:"action-plan-payload",schemaVersion:1}});
+    let stored;
+    try {
+      stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+        filename:"action-plan-payload.json",data:new TextEncoder().encode(json({target,payload})),
+        metadata:{purpose:"action-plan-payload",schemaVersion:1}});
+    } catch {
+      throw new CoreError("ACTION_PLAN_VAULT_WRITE_FAILED");
+    }
     const planId=this.id(), now=this.clock();
     try {
       await this.db.prepare(`INSERT INTO mrai_action_plans
@@ -184,9 +189,15 @@ export class D1ExecutionStore {
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     if(!this.vault)throw new CoreError("EXECUTION_RECEIPT_VAULT_UNAVAILABLE");
-    const storedReceipt=await this.vault.store({actorId,taskId:attempt.task_id,contentType:"application/json",
-      filename:"provider-receipt.json",data:new TextEncoder().encode(json(receipt)),
-      metadata:{purpose:"verified-provider-receipt",schemaVersion:1,attemptId}});
+    let storedReceipt;
+    try {
+      storedReceipt=await this.vault.store({actorId,taskId:attempt.task_id,contentType:"application/json",
+        filename:"provider-receipt.json",data:new TextEncoder().encode(json(receipt)),
+        metadata:{purpose:"verified-provider-receipt",schemaVersion:1,attemptId}});
+    } catch {
+      await this.markUncertain({attemptId,actorId,failureCode:"RECEIPT_VAULT_WRITE_FAILED"});
+      return {status:"RECONCILING",attemptId};
+    }
     const receiptReference=json({contextVaultObjectId:storedReceipt.objectId});
     let results;
     try { results=await this.db.batch([

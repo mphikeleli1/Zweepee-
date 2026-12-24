@@ -106,9 +106,14 @@ export class D1TaskStore {
     let entitiesVaultObjectId=null;
     if(Object.keys(entities).length) {
       if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
-      const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
-        filename:"task-entities.json",data:new TextEncoder().encode(JSON.stringify(entities)),
-        metadata:{purpose:"task-interpreted-entities",schemaVersion:1}});
+      let stored;
+      try {
+        stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+          filename:"task-entities.json",data:new TextEncoder().encode(JSON.stringify(entities)),
+          metadata:{purpose:"task-interpreted-entities",schemaVersion:1}});
+      } catch {
+        throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
+      }
       entitiesVaultObjectId=stored.objectId;
     }
     const interpretation = { intent: proposal.intent, taskDisposition: proposal.taskDisposition,

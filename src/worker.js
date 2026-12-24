@@ -83,7 +83,7 @@ function createRuntime(env) {
         updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
           expectedVersion:workingTask.stateVersion,proposal:boundProposal});
       } catch(error) {
-        if(error?.code==="TASK_CONTEXT_VAULT_UNAVAILABLE") {
+        if(error?.code?.startsWith("TASK_CONTEXT_VAULT_")) {
           await whatsapp.sendText({recipient:event.from,
             text:"I cannot safely retain those details because secure storage is unavailable. Nothing has been started."});
           return {status:"BLOCKED_SECURE_STORAGE"};
@@ -96,7 +96,7 @@ function createRuntime(env) {
           actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
             registry:capabilities,adapters,executionStore:execution});
         } catch(error) {
-          if(error?.code==="ACTION_PLAN_VAULT_UNAVAILABLE")actionResult={status:"VAULT_UNAVAILABLE"};
+          if(error?.code?.startsWith("ACTION_PLAN_VAULT_"))actionResult={status:"VAULT_UNAVAILABLE"};
           else throw error;
         }
       }
