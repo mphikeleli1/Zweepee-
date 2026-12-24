@@ -51,8 +51,8 @@ export async function prepareProviderAction({registry,adapters,capability,action
     return {status:"READ_ONLY_RESULT",providerKey:resolution.providerKey,summary:result.summary.trim(),
       results:result.results,sourceEvidence:result.sourceEvidence??null};
   }
-  if(resolution.capability.operation_class!=="GENERAL" &&
-    resolution.capability.operation_class!=="APPLICATION_SUBMISSION")
+  if(!resolution.capability || (resolution.capability.operation_class!=="GENERAL" &&
+    resolution.capability.operation_class!=="APPLICATION_SUBMISSION"))
     return {status:"PREPARATION_ONLY",reason:"ACTION_OPERATION_CLASS_UNCONFIGURED"};
   assertProviderAdapter(adapter,{providerKey:resolution.providerKey,capability,action});
   const proposal=await adapter.prepare({capability,action,request});
