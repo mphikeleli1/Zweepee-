@@ -57,7 +57,11 @@ test("provider-required clarification is persisted in Vault and returns task to 
     interpretation_json:JSON.stringify({contextVaultObjectId:"old-context"}),
     created_at:1,updated_at:2,last_event_id:null};
   const oldContext={intent:"Find a job",taskDisposition:"CONTINUE",requestedCapability:"EMPLOYMENT",
-    requestedAction:"SEARCH",entities:{role:"drone pilot"},missingInformation:[],clarificationQuestion:null};
+    requestedAction:"SEARCH",entities:{role:"drone pilot",location:"Gauteng"},missingInformation:[],clarificationQuestion:null,
+    searchResults:[{id:"GREENHOUSE:Employer:123",title:"Drone Pilot",displayIndex:1,
+      url:"https://boards.greenhouse.io/employer/jobs/123"}],
+    searchSourceEvidence:{checkedAt:"2026-12-24T04:00:00.000Z",checkedSources:1,failedSources:0,
+      sourceNames:["Employer"]}};
   const objects={"old-context":new TextEncoder().encode(JSON.stringify(oldContext))};
   const db={
     prepare(sql){let args=[];return {bind(...v){args=v;return this;},
@@ -77,6 +81,10 @@ test("provider-required clarification is persisted in Vault and returns task to 
   assert.equal(waiting.stateVersion,3);
   assert.equal(waiting.pendingQuestion,"Which city or area should I search in?");
   assert.deepEqual(waiting.lastInterpretation.missingInformation,["location"]);
+  assert.deepEqual(waiting.lastInterpretation.searchResults,oldContext.searchResults);
+  assert.deepEqual(waiting.lastInterpretation.searchSourceEvidence,oldContext.searchSourceEvidence);
+  assert.equal(objects["old-context"],undefined);
   assert.equal(row.pending_question,null);
   assert.equal(JSON.stringify(row).includes("Which city"),false);
+  assert.equal(JSON.stringify(row).includes("GREENHOUSE:Employer:123"),false);
 });
