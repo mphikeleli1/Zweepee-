@@ -52,3 +52,36 @@ test("interpretation distinguishes a new request from a continuation",()=>{
     entities:{},missingInformation:[],clarificationQuestion:null},{taskId:"t1",stateVersion:1}),
     {code:"INTERPRETATION_TASK_DISPOSITION_INVALID"});
 });
+
+test("a new task is re-interpreted without access to the previous task or profile context",async()=>{
+  const calls=[];
+  const model={async interpretStructured(request) {
+    calls.push(request);
+    if(calls.length===1)return {
+      intent:"start a different request",taskDisposition:"NEW_TASK",requestedCapability:"TRAVEL",
+      requestedAction:"SEARCH_BUSES",entities:{city:"OLD_TASK_CITY"},missingInformation:[],clarificationQuestion:null
+    };
+    return {
+      intent:"find accommodation",taskDisposition:"NEW_TASK",requestedCapability:"ACCOMMODATION",
+      requestedAction:"SEARCH",entities:{city:"Cape Town"},missingInformation:[],clarificationQuestion:null
+    };
+  }};
+  const gateway=createInterpretationGateway({model});
+  const result=await gateway({
+    event:{kind:"FREEFORM_TEXT",actorId:"a1",text:"Find accommodation in Cape Town"},
+    task:{id:"t1",actorId:"a1",stateVersion:9,capability:"EMPLOYMENT",status:"NEEDS_INPUT",
+      pendingQuestion:"Which job?",lastInterpretation:{intent:"find a job",entities:{city:"OLD_TASK_CITY"},
+        searchResults:[{id:"old-vacancy"}],applicantProfile:{fullName:"Old task person"}}},
+    profile:{oldTaskProfile:"must not cross"},context:{oldTaskContext:"must not cross"}
+  });
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].input.task.lastInterpretation,null);
+  assert.equal(calls[1].input.task.capability,"PERSONAL_ASSISTANCE");
+  assert.deepEqual(calls[1].input.profile,{});
+  assert.deepEqual(calls[1].input.context,{});
+  assert.equal(JSON.stringify(calls[1].input).includes("OLD_TASK_CITY"),false);
+  assert.equal(JSON.stringify(calls[1].input).includes("Old task person"),false);
+  assert.equal(result.taskDisposition,"NEW_TASK");
+  assert.equal(result.requestedCapability,"ACCOMMODATION");
+  assert.deepEqual(result.entities,{city:"Cape Town"});
+});

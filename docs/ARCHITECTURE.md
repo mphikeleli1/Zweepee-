@@ -18,7 +18,7 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 - Images and supported documents are downloaded by media ID, integrity-checked, converted to bounded Markdown in memory, then sent through the same interpretation gateway. Location enters a typed modality port and the same Core task lifecycle. Raw media bytes are not persisted.
 - Authenticated buttons, lists, payment and provider callbacks may enter typed protocol ports.
 - A typed event is not permission. Core must verify signature/authentication, actor, task, expected state, expiry and replay/idempotency before acting.
-- There is no legacy fallback, bridge, wrapper, delegated execution authority or parallel task lifecycle.
+- There is no legacy fallback, bridge, wrapper, delegated execution authority or parallel task lifecycle. When the interpreter classifies a message as NEW_TASK, the Core gateway performs a clean second interpretation pass with prior task, profile and contextual data removed; only the latest message supplies facts for the new task.
 
 ## Legacy isolation (non-negotiable)
 

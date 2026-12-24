@@ -97,12 +97,24 @@ export function createInterpretationGateway({model}) {
         applicantProfile:task.lastInterpretation.applicantProfile??null
       }:null},
       profile:profile??{},context:context??{}};
-    const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,
-      responseSchema:{type:"object",additionalProperties:false,required:["intent","taskDisposition","entities","missingInformation","clarificationQuestion"],
-        properties:{intent:{type:"string"},taskDisposition:{type:"string",enum:["CONTINUE","NEW_TASK"]},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
-          entities:{type:"object"},missingInformation:{type:"array",items:{type:"string"}},
-          clarificationQuestion:{type:["string","null"]}}}});
-    const proposal=validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});
+    const responseSchema={type:"object",additionalProperties:false,required:["intent","taskDisposition","entities","missingInformation","clarificationQuestion"],
+      properties:{intent:{type:"string"},taskDisposition:{type:"string",enum:["CONTINUE","NEW_TASK"]},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
+        entities:{type:"object"},missingInformation:{type:"array",items:{type:"string"}},
+        clarificationQuestion:{type:["string","null"]}}};
+    const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,responseSchema});
+    let proposal=validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});
+    if(proposal.taskDisposition==="NEW_TASK") {
+      // The first pass decides whether the request is distinct. The second pass
+      // extracts that new request without access to any previous task/profile data.
+      const isolatedRaw=await model.interpretStructured({
+        system:SYSTEM_INSTRUCTIONS+"\\nThis is a NEW_TASK isolation pass. The Core has already decided this is a distinct request. Return taskDisposition NEW_TASK. Ignore all prior-task information; only the latest message may supply request facts.",
+        input:{message:event.text,task:{capability:"PERSONAL_ASSISTANCE",status:"NEEDS_INPUT",
+          pendingQuestion:null,lastInterpretation:null},profile:{},context:{}},
+        responseSchema
+      });
+      const isolated=validateInterpretation(isolatedRaw,{taskId:task.id,stateVersion:task.stateVersion});
+      proposal=Object.freeze({...isolated,taskDisposition:"NEW_TASK"});
+    }
     const selectedId=proposal.entities?.selectedVacancyId;
     if(selectedId!==undefined) {
       if(proposal.taskDisposition!=="CONTINUE")throw new CoreError("INTERPRETATION_SELECTION_CANNOT_CROSS_TASKS");
