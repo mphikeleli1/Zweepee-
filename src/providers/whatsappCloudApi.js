@@ -20,7 +20,7 @@ export class WhatsAppCloudApi {
     if(!result?.messages?.[0]?.id)throw new CoreError("WHATSAPP_FLOW_RECEIPT_MISSING");
     return {messageId:result.messages[0].id};
   }
-  async downloadMedia(mediaId,{maxBytes=16*1024*1024}={}) {
+  async downloadMedia(mediaId,{maxBytes=16*1024*1024,allowedMimeTypes=["audio/ogg","audio/mpeg","audio/mp4","audio/aac","audio/amr","audio/3gpp","audio/webm"]}={}) {
     if(typeof mediaId!=="string"||!mediaId.trim())throw new CoreError("WHATSAPP_MEDIA_ID_REQUIRED");
     const metadataResponse=await this.fetchImpl(`https://graph.facebook.com/${this.graphVersion}/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(this.phoneNumberId)}`,{
       headers:{authorization:`Bearer ${this.accessToken}`}
@@ -30,8 +30,8 @@ export class WhatsAppCloudApi {
     if(metadata.id!==mediaId||!metadata.url||!Number.isSafeInteger(metadata.file_size)||
       metadata.file_size<1||metadata.file_size>maxBytes)throw new CoreError("WHATSAPP_MEDIA_METADATA_INVALID");
     const mimeType=String(metadata.mime_type||"").toLowerCase().split(";")[0].trim();
-    if(!["audio/ogg","audio/mpeg","audio/mp4","audio/aac","audio/amr","audio/3gpp","audio/webm"].includes(mimeType))
-      throw new CoreError("WHATSAPP_AUDIO_TYPE_UNSUPPORTED");
+    if(!Array.isArray(allowedMimeTypes)||!allowedMimeTypes.includes(mimeType))
+      throw new CoreError("WHATSAPP_MEDIA_TYPE_UNSUPPORTED");
     const allowedHost=host=>host==="lookaside.fbsbx.com"||host.endsWith(".fbcdn.net");
     let downloadUrl;
     try{downloadUrl=new URL(metadata.url);}catch{throw new CoreError("WHATSAPP_MEDIA_URL_INVALID");}
