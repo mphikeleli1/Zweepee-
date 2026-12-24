@@ -21,14 +21,14 @@ function safeJobUrl(value,type) {
 function normalizeGreenhouse(job,source) {
   const url=safeJobUrl(job.absolute_url,"GREENHOUSE");
   if(!url||!job.id||!job.title)return null;
-  return {id:String(job.id),title:cleanText(job.title),company:source.company,
+  return {id:"GREENHOUSE:"+source.company+":"+String(job.id),providerJobId:String(job.id),title:cleanText(job.title),company:source.company,
     location:cleanText(job.location?.name),description:cleanText(job.content).slice(0,1200),
     url,updatedAt:job.updated_at??null,sourceType:"GREENHOUSE"};
 }
 function normalizeLever(job,source) {
   const url=safeJobUrl(job.hostedUrl,"LEVER");
   if(!url||!job.id||!job.text)return null;
-  return {id:String(job.id),title:cleanText(job.text),company:source.company,
+  return {id:"LEVER:"+source.company+":"+String(job.id),providerJobId:String(job.id),title:cleanText(job.text),company:source.company,
     location:cleanText(job.categories?.location),description:cleanText(job.descriptionPlain??job.description).slice(0,1200),
     url,updatedAt:job.createdAt?new Date(job.createdAt).toISOString():null,sourceType:"LEVER"};
 }
@@ -89,7 +89,7 @@ export function createJobBoardSearchAdapter({fetchImpl=fetch,clock=()=>Date.now(
       const roleTokens=tokens(role);
       const matches=jobs.map(job=>({...job,score:scoreJob(job,roleTokens,location)}))
         .filter(job=>job.score>=0).sort((a,b)=>b.score-a.score).slice(0,10)
-        .map(({score,...job})=>job);
+        .map(({score,...job},index)=>({...job,displayIndex:index+1}));
       const checkedAt=new Date(clock()).toISOString();
       const summary=matches.length
         ?["I found these matching vacancies in connected employer job boards (checked "+checkedAt+"):",...matches.map((job,index)=>

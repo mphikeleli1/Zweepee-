@@ -87,13 +87,27 @@ export function createInterpretationGateway({model}) {
       throw new CoreError("INTERPRETATION_ACTOR_OR_TASK_MISMATCH");
     if(!Number.isInteger(task.stateVersion)) throw new CoreError("INTERPRETATION_TASK_VERSION_REQUIRED");
     const untrusted={message:event.text,task:{capability:task.capability,status:task.status,
-      pendingQuestion:task.pendingQuestion,lastInterpretation:task.lastInterpretation?{intent:task.lastInterpretation.intent,requestedCapability:task.lastInterpretation.requestedCapability,requestedAction:task.lastInterpretation.requestedAction,entities:task.lastInterpretation.entities,missingInformation:task.lastInterpretation.missingInformation}:null},
+      pendingQuestion:task.pendingQuestion,lastInterpretation:task.lastInterpretation?{
+        intent:task.lastInterpretation.intent,requestedCapability:task.lastInterpretation.requestedCapability,
+        requestedAction:task.lastInterpretation.requestedAction,entities:task.lastInterpretation.entities,
+        missingInformation:task.lastInterpretation.missingInformation,
+        searchResults:task.lastInterpretation.searchResults??[],
+        searchSourceEvidence:task.lastInterpretation.searchSourceEvidence??null
+      }:null},
       profile:profile??{},context:context??{}};
     const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,
       responseSchema:{type:"object",additionalProperties:false,required:["intent","taskDisposition","entities","missingInformation","clarificationQuestion"],
         properties:{intent:{type:"string"},taskDisposition:{type:"string",enum:["CONTINUE","NEW_TASK"]},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
           entities:{type:"object"},missingInformation:{type:"array",items:{type:"string"}},
           clarificationQuestion:{type:["string","null"]}}}});
-    return validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});
+    const proposal=validateInterpretation(raw,{taskId:task.id,stateVersion:task.stateVersion});
+    const selectedId=proposal.entities?.selectedVacancyId;
+    if(selectedId!==undefined) {
+      if(typeof selectedId!=="string")throw new CoreError("INTERPRETATION_SELECTION_ID_INVALID");
+      const selected=(task.lastInterpretation?.searchResults??[]).find(item=>item?.id===selectedId);
+      if(!selected)throw new CoreError("INTERPRETATION_SELECTION_NOT_IN_RESULTS");
+      return Object.freeze({...proposal,entities:Object.freeze({...proposal.entities,selectedVacancy:selected})});
+    }
+    return proposal;
   };
 }

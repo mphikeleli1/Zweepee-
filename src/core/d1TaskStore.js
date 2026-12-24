@@ -111,6 +111,10 @@ export class D1TaskStore {
     const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
     if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
     const interpretation = {
+      ...(current.lastInterpretation?.searchResults?{
+        searchResults:current.lastInterpretation.searchResults,
+        searchSourceEvidence:current.lastInterpretation.searchSourceEvidence??null
+      }:{}),
       intent:proposal.intent,taskDisposition:proposal.taskDisposition,
       requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,
       entities:proposal.entities??{},missingInformation:missing,
@@ -161,7 +165,7 @@ export class D1TaskStore {
     return this.get(taskId,actorId);
   }
 
-  async requestInput({taskId,actorId,expectedVersion,field,question}) {
+  async requestInput({taskId,actorId,expectedVersion,field,question,contextPatch={}}) {
     if(!taskId||!actorId||!Number.isInteger(expectedVersion)||!field||!question)
       throw new CoreError("TASK_INPUT_REQUEST_INVALID");
     const current=await this.get(taskId,actorId);
@@ -171,7 +175,7 @@ export class D1TaskStore {
       throw new CoreError("TASK_NOT_READY_FOR_CLARIFICATION");
     if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
     const missing=[...new Set([...(current.lastInterpretation.missingInformation??[]),field])];
-    const context={...current.lastInterpretation,missingInformation:missing,clarificationQuestion:question};
+    const context={...current.lastInterpretation,...contextPatch,missingInformation:missing,clarificationQuestion:question};
     let contextVaultObjectId;
     try {
       const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
