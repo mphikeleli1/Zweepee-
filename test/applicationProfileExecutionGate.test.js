@@ -80,3 +80,12 @@ test("application plan must bind the exact confirmed profile hash",async()=>{
     payload:{vacancyId:"vacancy-1",applicantProfileHash:"different-profile-hash"}
   }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
 });
+
+test("government application submission does not require an employment applicant profile",async()=>{
+  const {store,reads}=makeStore({});
+  await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
+    actorId:"actor-1",taskId:"task-1",capability:"GOVERNMENT",
+    operationClass:"APPLICATION_SUBMISSION",payload:{applicationId:"gov-app-1"}
+  }));
+  assert.equal(reads(),0);
+});
