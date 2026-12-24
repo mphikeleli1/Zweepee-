@@ -4,6 +4,7 @@ import { D1ExecutionStore } from "./core/d1ExecutionStore.js";
 import { D1ConversationStore } from "./core/d1ConversationStore.js";
 import { D1CapabilityRegistry } from "./core/d1CapabilityRegistry.js";
 import { prepareInterpretedAction } from "./core/actionPlanning.js";
+import { createApplicationPreparation } from "./core/applicationPreparation.js";
 import { createInterpretationGateway } from "./core/interpretationGateway.js";
 import { createCloudflareAiInterpreter } from "./ai/cloudflareAiInterpreter.js";
 import { createVoiceTranscriber } from "./ai/voiceTranscriber.js";
@@ -106,6 +107,21 @@ function createRuntime(env) {
         throw error;
       }
       let actionResult={status:"NO_ACTION_REQUESTED"};
+      if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability==="EMPLOYMENT"&&
+        boundProposal.requestedAction==="PREPARE_APPLICATION") {
+        try {
+          const preparation=createApplicationPreparation({task:workingTask,proposal:boundProposal});
+          const waiting=await tasks.requestInput({taskId:updated.id,actorId:event.actorId,
+            expectedVersion:updated.stateVersion,field:preparation.field,question:preparation.question,
+            contextPatch:{applicationDraft:preparation.applicationDraft}});
+          await whatsapp.sendText({recipient:event.from,text:waiting.pendingQuestion});
+          return {status:"NEEDS_INPUT",task:waiting,applicationDraft:preparation.applicationDraft};
+        } catch(error) {
+          await whatsapp.sendText({recipient:event.from,
+            text:"I could not verify the selected vacancy well enough to prepare an application. Nothing has been submitted."});
+          return {status:"APPLICATION_PREPARATION_BLOCKED",code:error?.code??"UNKNOWN"};
+        }
+      }
       if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability&&boundProposal.requestedAction) {
         try {
           actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,

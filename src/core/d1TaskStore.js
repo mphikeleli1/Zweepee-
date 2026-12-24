@@ -114,7 +114,8 @@ export class D1TaskStore {
     const interpretation = {
       ...(current.lastInterpretation?.searchResults?{
         searchResults:current.lastInterpretation.searchResults,
-        searchSourceEvidence:current.lastInterpretation.searchSourceEvidence??null
+        searchSourceEvidence:current.lastInterpretation.searchSourceEvidence??null,
+        ...(current.lastInterpretation.applicationDraft?{applicationDraft:current.lastInterpretation.applicationDraft}:{})
       }:{}),
       intent:proposal.intent,taskDisposition:proposal.taskDisposition,
       requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,
