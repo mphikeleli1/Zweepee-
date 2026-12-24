@@ -22,13 +22,13 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 
 ## Interpretation contract
 
-The interpreter returns a proposal only: intent, entities, missing information, confidence and a reference to the exact actor-owned task context supplied to it. It cannot call tools, write records, send messages or approve actions.
+The interpreter returns a proposal only: intent, an optional capability/action key pair, entities, missing information and a reference to the exact actor-owned task context supplied to it. Capability/action labels are lookup hints, not provider readiness or permission. The Core resolves the pair against the provider registry and may create an immutable, hashed review plan only after a provider's preparation adapter returns a valid proposal. It cannot call tools, write records, send messages or approve actions.
 
 Core rejects malformed, ungrounded, stale or mismatched proposals and asks a safe clarification.
 
 ## Consequential action contract
 
-Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient.
+Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient. The current clean branch has not yet wired the secure action-approval Flow, so a prepared plan cannot execute.
 
 Execution is idempotent and records an immutable attempt before calling a provider. Timeouts and ambiguous provider responses enter reconciliation; they are never reported as success without a verified receipt.
 
