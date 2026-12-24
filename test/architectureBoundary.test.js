@@ -35,7 +35,18 @@ test("clean runtime contains no legacy execution engines or routing paths",async
   ];
   const files=await sourceFiles();
   assert.ok(files.length>0,"runtime source tree must not be empty");
+  const forbiddenPaths=new Set([
+    "agents/personalAgent.js",
+    "employment/journeyEngine.js",
+    "employment/jobOnboarding.js",
+    "lib/executionEngine.js",
+    "core/adapters/employmentOnboardingJourney.js",
+    "core/adapters/applicationPackJourney.js"
+  ]);
   for(const file of files) {
+    const relative=path.relative(sourceRoot,file).split(path.sep).join("/");
+    assert.equal(forbiddenPaths.has(relative),false,
+      `forbidden legacy runtime file found: ${relative}`);
     const source=await readFile(file,"utf8");
     for(const symbol of forbidden) {
       assert.equal(source.includes(symbol),false,
