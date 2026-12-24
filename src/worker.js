@@ -205,7 +205,7 @@ function createRuntime(env) {
         boundProposal.requestedCapability===validatedCapability&&boundProposal.requestedAction) {
         try {
           actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
-            registry:capabilities,adapters,executionStore:execution});
+            identityId:event.identityId,registry:capabilities,adapters,executionStore:execution});
         } catch(error) {
           if(error?.code?.startsWith("ACTION_PLAN_VAULT_"))actionResult={status:"VAULT_UNAVAILABLE"};
           else if(error?.code==="JOB_SEARCH_ROLE_REQUIRED"||error?.code==="JOB_SEARCH_LOCATION_REQUIRED") {

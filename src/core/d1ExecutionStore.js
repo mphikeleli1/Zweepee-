@@ -49,8 +49,8 @@ export class D1ExecutionStore {
       context.applicationDraft.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
   }
-  async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
-    required([actorId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
+  async savePlan({ actorId, identityId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
+    required([actorId,identityId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
     if(typeof action!=="string"||!action.trim()||action.length>128||
       typeof target!=="string"||!target.trim()||target.length>2048||
       typeof providerKey!=="string"||!providerKey.trim()||providerKey.length>128||
@@ -58,8 +58,11 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_MATERIAL_INVALID");
     if (!Number.isInteger(stateVersion)) throw new CoreError("ACTION_PLAN_VERSION_REQUIRED");
     if (await hashActionPayload(payload) !== payloadHash) throw new CoreError("ACTION_PAYLOAD_HASH_MISMATCH");
-    const task = await this.db.prepare("SELECT state_version,status,capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
-      .bind(taskId,actorId).first();
+    const task = await this.db.prepare(`SELECT t.state_version,t.status,t.capability FROM mrai_tasks t
+      JOIN mrai_channel_identities i ON i.identity_id=? AND i.actor_id=t.actor_id
+      JOIN mrai_channel_conversations c ON c.identity_id=i.identity_id AND c.actor_id=t.actor_id
+        AND c.active_task_id=t.task_id
+      WHERE t.task_id=? AND t.actor_id=?`).bind(identityId,taskId,actorId).first();
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
@@ -83,14 +86,14 @@ export class D1ExecutionStore {
     const planId=this.id(), now=this.clock();
     try {
       await this.db.prepare(`INSERT INTO mrai_action_plans
-        (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,operation_class,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,targetHash,
-          json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,operationClass,now).run();
+        (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,operation_class,identity_id,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,targetHash,
+          json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,operationClass,identityId,now).run();
     } catch(error) {
       try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
       throw error;
     }
-    return { planId,actorId,taskId,action,targetHash,payloadHash,stateVersion,providerKey,operationClass };
+    return { planId,actorId,identityId,taskId,action,targetHash,payloadHash,stateVersion,providerKey,operationClass };
   }
 
   async getPlan(planId,actorId) {
@@ -112,7 +115,7 @@ export class D1ExecutionStore {
     if(await hashActionPayload(secret.payload)!==row.payload_hash||
       await hashActionPayload({target:secret.target})!==row.target)
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
-    return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
+    return {planId:row.plan_id,actorId:row.actor_id,identityId:row.identity_id,taskId:row.task_id,capability:row.capability,
       action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
       stateVersion:row.state_version,providerKey:row.provider_key,operationClass:row.operation_class};
   }
@@ -146,6 +149,7 @@ export class D1ExecutionStore {
     const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")
       .bind(planId,actorId).first();
     if (!plan) throw new CoreError("ACTION_PLAN_NOT_FOUND");
+    if(typeof plan.identity_id!=="string"||!plan.identity_id)throw new CoreError("ACTION_PLAN_IDENTITY_UNBOUND");
     if(expectedProviderKey!==null&&plan.provider_key!==expectedProviderKey)
       throw new CoreError("ACTION_PLAN_PROVIDER_MISMATCH");
     const payloadReference=JSON.parse(plan.payload_json);
@@ -175,13 +179,13 @@ export class D1ExecutionStore {
     const now=this.clock(), attemptId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
-      AND state_version=? AND status='PENDING' AND expires_at>?
+      AND state_version=? AND identity_id=? AND status='PENDING' AND expires_at>?
       AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION')
-      AND EXISTS(SELECT 1 FROM mrai_channel_conversations c WHERE c.actor_id=? AND c.active_task_id=?)
+      AND EXISTS(SELECT 1 FROM mrai_channel_conversations c WHERE c.identity_id=? AND c.actor_id=? AND c.active_task_id=?)
       AND EXISTS(SELECT 1 FROM mrai_consent_evidence WHERE actor_id=? AND task_id=? AND action=?
         AND target=? AND payload_hash=? AND revoked_at IS NULL AND expires_at>? AND granted_at<=?)`)
-      .bind(now,attemptId,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
-        plan.task_id,actorId,plan.state_version,actorId,plan.task_id,actorId,plan.task_id,
+      .bind(now,attemptId,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,plan.identity_id,now,
+        plan.task_id,actorId,plan.state_version,plan.identity_id,actorId,plan.task_id,actorId,plan.task_id,
         plan.action,plan.target,plan.payload_hash,now,now);
     const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,active_plan_id=?,updated_at=?
       WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'

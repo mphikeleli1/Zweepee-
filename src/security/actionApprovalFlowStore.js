@@ -18,7 +18,7 @@ export class D1ActionApprovalFlowStore {
       JOIN mrai_channel_identities i ON i.identity_id=? AND i.actor_id=p.actor_id
       JOIN mrai_channel_conversations c ON c.identity_id=i.identity_id AND c.actor_id=p.actor_id
         AND c.active_task_id=p.task_id
-      WHERE p.plan_id=? AND p.actor_id=?`).bind(identityId,planId,actorId).first();
+      WHERE p.plan_id=? AND p.actor_id=? AND p.identity_id=?`).bind(identityId,planId,actorId,identityId).first();
     if(!row||row.status!=="READY_FOR_VALIDATION"||row.current_version!==row.state_version)
       throw new CoreError("ACTION_APPROVAL_PLAN_STALE");
     const token="act_"+crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
@@ -101,8 +101,8 @@ export class D1ActionApprovalFlowStore {
         AND p.state_version=mrai_action_approval_challenges.state_version)`)
       .bind(consentId,now,now+900000,tokenHash,actorId,identityId,now,actorId,actorId);
     const approval=this.db.prepare(`INSERT INTO mrai_action_approvals
-      (approval_id,actor_id,task_id,action,target,payload_hash,state_version,expires_at,status,created_at)
-      SELECT ?,actor_id,task_id,action,target,payload_hash,state_version,?,'PENDING',?
+      (approval_id,actor_id,task_id,action,target,payload_hash,state_version,identity_id,expires_at,status,created_at)
+      SELECT ?,actor_id,task_id,action,target,payload_hash,state_version,identity_id,?,'PENDING',?
       FROM mrai_action_approval_challenges WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at=?
       AND EXISTS(SELECT 1 FROM mrai_consent_evidence c WHERE c.consent_id=? AND c.actor_id=? AND c.task_id=?
         AND c.action=? AND c.target=? AND c.payload_hash=? AND c.revoked_at IS NULL AND c.expires_at>?)

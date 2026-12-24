@@ -2,8 +2,8 @@ import { CoreError } from "./index.js";
 import { prepareProviderAction } from "./d1CapabilityRegistry.js";
 import { hashActionPayload } from "./canonicalHash.js";
 
-export async function prepareInterpretedAction({proposal,previousTask,readyTask,registry,adapters,executionStore}) {
-  if(!proposal||!previousTask||!readyTask||!registry||!executionStore)
+export async function prepareInterpretedAction({proposal,previousTask,readyTask,identityId,registry,adapters,executionStore}) {
+  if(!proposal||!previousTask||!readyTask||!identityId||!registry||!executionStore)
     throw new CoreError("ACTION_PLANNING_DEPENDENCY_MISSING");
   if(proposal.taskId!==previousTask.id||proposal.stateVersion!==previousTask.stateVersion||
     readyTask.id!==previousTask.id||readyTask.actorId!==previousTask.actorId||
@@ -19,7 +19,7 @@ export async function prepareInterpretedAction({proposal,previousTask,readyTask,
   if(prepared.status!=="PREPARED")return {status:prepared.status,capability:proposal.requestedCapability,
     action:proposal.requestedAction};
   const payloadHash=await hashActionPayload(prepared.payload);
-  const plan=await executionStore.savePlan({actorId:readyTask.actorId,taskId:readyTask.id,
+  const plan=await executionStore.savePlan({actorId:readyTask.actorId,identityId,taskId:readyTask.id,
     action:proposal.requestedAction,target:prepared.target,payload:prepared.payload,payloadHash,
     stateVersion:readyTask.stateVersion,providerKey:prepared.providerKey});
   return {status:"REVIEW_REQUIRED",plan:{...plan,payload:undefined},summary:prepared.summary,sourceEvidence:prepared.sourceEvidence};
