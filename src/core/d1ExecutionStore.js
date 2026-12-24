@@ -46,6 +46,7 @@ export class D1ExecutionStore {
       !vacancyId || profile.confirmedForVacancyId!==vacancyId ||
       profile.confirmedProfileHash!==profileHash ||
       payloadVacancyId!==vacancyId ||
+      payload?.applicantProfileHash!==profileHash ||
       context?.applicationDraft?.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
   }
