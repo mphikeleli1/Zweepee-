@@ -430,7 +430,7 @@ export class D1TaskStore {
     }
     const {contextVaultObjectId,...prior}=current.lastInterpretation;
     const context={...prior,applicantProfile:clean,missingInformation:["applicantProfileReview"],
-      clarificationQuestion:"Please review the extracted applicant profile below. Correct anything inaccurate before it is used. Nothing has been submitted."};
+      clarificationQuestion:"Please review the extracted applicant profile. Confirm it if accurate or decline it if it is not. Nothing has been submitted."};
     const stored=await this.vault.store({actorId,taskId,contentType:"application/json",filename:"task-context.json",
       data:new TextEncoder().encode(JSON.stringify(context)),
       metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});

@@ -95,7 +95,7 @@ export class WhatsAppCloudApi {
   }
   async sendApplicantProfileReviewFlow({recipient,flowId,flowToken}) {
     const payload={messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"interactive",
-      interactive:{type:"flow",body:{text:"Review your extracted applicant profile. Confirm it, request corrections, or decline. This does not submit an application."},
+      interactive:{type:"flow",body:{text:"Review your extracted applicant profile. Confirm it if accurate or decline it if it is not. This does not submit an application."},
         action:{name:"flow",parameters:{flow_message_version:"3",flow_id:flowId,
           flow_cta:"Review applicant profile",flow_token:flowToken,flow_action:"navigate"}}}};
     const response=await this.fetchImpl(`https://graph.facebook.com/${this.graphVersion}/${this.phoneNumberId}/messages`,{
