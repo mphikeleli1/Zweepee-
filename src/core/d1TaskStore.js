@@ -47,7 +47,8 @@ export class D1TaskStore {
       try{encrypted=await this.vault.read({actorId,objectId:storedInterpretation.contextVaultObjectId});}
       catch{throw new CoreError("TASK_CONTEXT_VAULT_READ_FAILED");}
       try {
-        lastInterpretation=JSON.parse(new TextDecoder().decode(encrypted.data));
+        const decryptedContext=JSON.parse(new TextDecoder().decode(encrypted.data));
+        lastInterpretation={...decryptedContext,contextVaultObjectId:storedInterpretation.contextVaultObjectId};
       } catch {
         throw new CoreError("TASK_CONTEXT_VAULT_CONTENT_INVALID");
       }
@@ -175,7 +176,8 @@ export class D1TaskStore {
       throw new CoreError("TASK_NOT_READY_FOR_CLARIFICATION");
     if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
     const missing=[...new Set([...(current.lastInterpretation.missingInformation??[]),field])];
-    const context={...current.lastInterpretation,...contextPatch,missingInformation:missing,clarificationQuestion:question};
+    const {contextVaultObjectId:previousContextReference,...previousContext}=current.lastInterpretation;
+    const context={...previousContext,...contextPatch,missingInformation:missing,clarificationQuestion:question};
     let contextVaultObjectId;
     try {
       const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
