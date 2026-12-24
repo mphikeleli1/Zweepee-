@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sourceRoot=fileURLToPath(new URL("../src/",import.meta.url));
+async function sourceFiles(directory=sourceRoot) {
+  const entries=await readdir(directory,{withFileTypes:true});
+  const files=[];
+  for(const entry of entries) {
+    const full=path.join(directory,entry.name);
+    if(entry.isDirectory())files.push(...await sourceFiles(full));
+    else if(entry.isFile()&&entry.name.endsWith(".js"))files.push(full);
+  }
+  return files;
+}
+
+test("clean runtime contains no legacy execution engines or routing paths",async()=>{
+  const forbidden=[
+    "WhatsAppSessionEngine",
+    "EmploymentJourneyEngine",
+    "JobSeekerOnboardingEngine",
+    "AgentExecutionEngine",
+    "PersonalAgent",
+    "EmploymentJourney",
+    "JobSeekerOnboarding",
+    "legacyRouter",
+    "legacyFallback",
+    "legacyInterpreter",
+    "regexRouter",
+    "commandRouter",
+    "CVFlow",
+    "menuRouter"
+  ];
+  const files=await sourceFiles();
+  assert.ok(files.length>0,"runtime source tree must not be empty");
+  for(const file of files) {
+    const source=await readFile(file,"utf8");
+    for(const symbol of forbidden) {
+      assert.equal(source.includes(symbol),false,
+        `forbidden legacy symbol/path ${symbol} found in ${path.relative(sourceRoot,file)}`);
+    }
+  }
+});
+
+test("runtime modules import only local files inside the clean source tree",async()=>{
+  const files=await sourceFiles();
+  for(const file of files) {
+    const source=await readFile(file,"utf8");
+    assert.equal(/\bimport\s*\(/.test(source),false,
+      `dynamic imports are not permitted in runtime module ${path.relative(sourceRoot,file)}`);
+    const specifiers=[...source.matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']/g)]
+      .map(match=>match[1]??match[2]);
+    for(const specifier of specifiers) {
+      assert.ok(specifier.startsWith("./")||specifier.startsWith("../"),
+        `non-local runtime dependency ${specifier} in ${path.relative(sourceRoot,file)}`);
+      const resolved=path.resolve(path.dirname(file),specifier);
+      assert.ok(resolved.startsWith(sourceRoot),`runtime import escapes clean source tree: ${specifier}`);
+      await assert.doesNotReject(()=>stat(resolved),
+        `runtime import does not resolve: ${specifier} from ${path.relative(sourceRoot,file)}`);
+    }
+  }
+});
+
+test("one WhatsApp ingress and one shared natural-language interpretation route are wired",async()=>{
+  const worker=await readFile(path.join(sourceRoot,"worker.js"),"utf8");
+  const core=await readFile(path.join(sourceRoot,"core","index.js"),"utf8");
+  const gateway=await readFile(path.join(sourceRoot,"core","interpretationGateway.js"),"utf8");
+  const transport=await readFile(path.join(sourceRoot,"transport","whatsappWebhook.js"),"utf8");
+  assert.match(worker,/import\s*\{\s*CoreError,\s*routeInbound\s*\}\s*from\s*["']\.\/core\/index\.js["']/);
+  assert.match(worker,/createInterpretationGateway/);
+  assert.match(worker,/gateway\(\{event,task\}\)/);
+  assert.match(worker,/handleWhatsAppWebhook/);
+  assert.match(core,/event\.kind\s*===\s*"FREEFORM_TEXT"\s*\|\|\s*event\.kind\s*===\s*"VOICE_TRANSCRIPT"/);
+  assert.match(core,/return ports\.interpret\(event\)/);
+  assert.match(gateway,/model\.interpretStructured/);
+  assert.match(transport,/routeInbound\(event,ports\.corePorts\)/);
+});

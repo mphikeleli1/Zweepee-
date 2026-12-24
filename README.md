@@ -1,6 +1,6 @@
 # mrAI — Clean Rebuild
 
-This branch is a fresh implementation. The previous Worker is a frozen reference and is not imported as a runtime or execution authority.
+This branch is a fresh implementation. The previous Worker is isolated and is not imported as a runtime, fallback or execution authority.
 
 ## Architecture rules
 
@@ -8,6 +8,7 @@ This branch is a fresh implementation. The previous Worker is a frozen reference
 - All free-form text and transcribed voice use one interpretation gateway. Authenticated structured protocol events use typed handlers under the same Core.
 - AI proposes intent, entities and clarification only. Deterministic Core validates ownership, task state, capability readiness, consent and exact approval before execution.
 - One active task pointer per conversation; distinct requests switch that pointer while preserving prior task history. No service-specific orchestration engines, parallel task lifecycles, phrase routers or legacy fallbacks.
+- Legacy engines, routers, session managers, journey orchestrators and execution services are forbidden from the clean runtime. No import, wrapper, bridge, delegation or renamed reuse is permitted.
 - Providers are thin adapters. Direct APIs and official portal workflows take priority over third parties.
 - Uncertain provider outcomes are reconciled; completion requires a verified receipt.
 - Raw user media is processed in memory and not persisted by the modality handlers. Interpreted entities, action payloads and receipts are encrypted in the actor-scoped Vault; D1 task records contain encrypted-object references, not extracted personal values.

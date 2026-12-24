@@ -18,7 +18,16 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 - Images and supported documents are downloaded by media ID, integrity-checked, converted to bounded Markdown in memory, then sent through the same interpretation gateway. Location enters a typed modality port and the same Core task lifecycle. Raw media bytes are not persisted.
 - Authenticated buttons, lists, payment and provider callbacks may enter typed protocol ports.
 - A typed event is not permission. Core must verify signature/authentication, actor, task, expected state, expiry and replay/idempotency before acting.
-- There is no legacy fallback.
+- There is no legacy fallback, bridge, wrapper, delegated execution authority or parallel task lifecycle.
+
+## Legacy isolation (non-negotiable)
+
+- The clean runtime is a new implementation with its own source tree, schemas, task identifiers, repositories and authority boundaries.
+- No legacy engine, router, session manager, journey orchestrator, interpreter, execution service or fallback may be imported, invoked, wrapped, renamed, delegated to or treated as an authority.
+- The previous production runtime is isolated from this Core. It is not a runtime dependency, execution authority, fallback or migration shortcut. Only individually reviewed provider-only adapters and validated data may be considered for reuse.
+- Legacy execution paths are forbidden from the first clean-runtime commit; there is no parity period in which the new Core calls or delegates to them.
+- Automated architecture-boundary tests scan runtime source for forbidden legacy symbols, reject non-local/dynamic runtime imports, and assert the single ingress/shared natural-language route. These tests are release gates and must be extended whenever a legacy path or new runtime boundary is identified.
+- A future production cutover is a separate, explicitly approved operation. Until then, the existing production system remains untouched and isolated; this does not grant its legacy components any authority inside the rebuild.
 
 ## Interpretation contract
 
@@ -57,6 +66,6 @@ No secrets in source control. No raw document bytes or public media URLs in task
 5. Shared modality and provider adapter contracts.
 6. One end-to-end capability proof.
 7. Typed, reversible data migration and staged cutover.
-8. Retire old execution paths only after parity and rollback evidence.
+8. Cut over only to the clean runtime after all release gates and explicit approval. Legacy execution paths are never imported, wrapped, bridged or delegated to at any stage.
 
 No production deploy, migration, cutover or deletion is authorised by this branch creation.
