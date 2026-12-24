@@ -152,6 +152,7 @@ function createRuntime(env) {
       }
       let workingTask=task;
       let boundProposal=proposal;
+      let switchedTaskId=null;
       if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
         if(task.status!=="NEEDS_INPUT") {
           await whatsapp.sendText({recipient:event.from,
@@ -160,6 +161,7 @@ function createRuntime(env) {
         }
         workingTask=await conversations.startNewTask({actorId:event.actorId,identityId:event.identityId,
           expectedTaskId:task.id,capability:validatedCapability??"PERSONAL_ASSISTANCE"});
+        switchedTaskId=workingTask.id;
         boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
       }
       let updated;
@@ -167,9 +169,18 @@ function createRuntime(env) {
         updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
           expectedVersion:workingTask.stateVersion,proposal:boundProposal,validatedCapability});
       } catch(error) {
+        if(switchedTaskId) {
+          const rolledBack=await conversations.rollbackNewTaskSwitch({actorId:event.actorId,identityId:event.identityId,
+            previousTaskId:task.id,newTaskId:switchedTaskId,previousVersion:task.stateVersion});
+          if(!rolledBack) {
+            await whatsapp.sendText({recipient:event.from,
+              text:"I couldn't safely confirm the task switch. No provider action was executed. Please wait while the request state is checked."});
+            return {status:"TASK_SWITCH_ROLLBACK_UNCONFIRMED"};
+          }
+        }
         if(error?.code?.startsWith("TASK_CONTEXT_VAULT_")) {
           await whatsapp.sendText({recipient:event.from,
-            text:"I cannot safely retain those details because secure storage is unavailable. Nothing has been started."});
+            text:"Secure storage is unavailable, so I couldn't safely retain the new request. Your previous request remains active. Nothing was started."});
           return {status:"BLOCKED_SECURE_STORAGE"};
         }
         throw error;

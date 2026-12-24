@@ -96,3 +96,12 @@ test("approval issuance, approval consumption and execution require the active c
   assert.match(approval,/c\.identity_id=\? AND c\.actor_id=\?[\s\S]*?c\.active_task_id=\?/);
   assert.match(execution,/mrai_channel_conversations c WHERE c\.actor_id=\? AND c\.active_task_id=\?/);
 });
+
+test("new-task switching has a guarded rollback when encrypted interpretation cannot be committed",async()=>{
+  const conversations=await readFile(new URL("../src/core/d1ConversationStore.js",import.meta.url),"utf8");
+  const worker=await readFile(path.join(sourceRoot,"worker.js"),"utf8");
+  assert.match(conversations,/state_version=1 AND interpretation_json IS NULL/);
+  assert.match(conversations,/active_task_id=\?/);
+  assert.match(worker,/rollbackNewTaskSwitch/);
+  assert.match(worker,/Your previous request remains active/);
+});

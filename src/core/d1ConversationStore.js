@@ -29,6 +29,22 @@ export class D1ConversationStore {
     }
     return created;
   }
+  async rollbackNewTaskSwitch({actorId,identityId,previousTaskId,newTaskId,previousVersion}) {
+    if(!actorId||!identityId||!previousTaskId||!newTaskId||!Number.isInteger(previousVersion))
+      throw new CoreError("CONVERSATION_ROLLBACK_INPUT_INVALID");
+    const rollback=await this.db.prepare(`UPDATE mrai_channel_conversations SET active_task_id=?,updated_at=?
+      WHERE identity_id=? AND actor_id=? AND active_task_id=?
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='NEEDS_INPUT' AND state_version=?)
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='NEEDS_INPUT'
+        AND state_version=1 AND interpretation_json IS NULL)`)
+      .bind(previousTaskId,Date.now(),identityId,actorId,newTaskId,previousTaskId,actorId,previousVersion,newTaskId,actorId).run();
+    if(rollback.meta?.changes!==1)return false;
+    await this.db.prepare(`DELETE FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='NEEDS_INPUT'
+      AND state_version=1 AND interpretation_json IS NULL
+      AND EXISTS(SELECT 1 FROM mrai_channel_conversations WHERE identity_id=? AND actor_id=? AND active_task_id=?)`)
+      .bind(newTaskId,actorId,identityId,actorId,previousTaskId).run();
+    return true;
+  }
   async getActiveTask({actorId,identityId}) {
     if(!actorId||!identityId)throw new CoreError("CONVERSATION_IDENTITY_REQUIRED");
     const row=await this.db.prepare("SELECT active_task_id FROM mrai_channel_conversations WHERE identity_id=? AND actor_id=?")
