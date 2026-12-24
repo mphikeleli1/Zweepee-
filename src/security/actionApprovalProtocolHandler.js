@@ -16,13 +16,23 @@ export function createActionApprovalProtocolHandler({challengeStore,executionSto
     if(!["APPROVE","DECLINE"].includes(response.decision))throw new CoreError("ACTION_APPROVAL_DECISION_INVALID");
     if(response.decision==="APPROVE") {
       const preview=await challengeStore.inspect({token:response.flow_token,actorId:event.actorId,identityId:event.identityId});
-      const planPreview=await executionStore.getPlan(preview.planId,event.actorId);
-      if(!planPreview||!adapters[planPreview.providerKey])throw new CoreError("APPROVED_PROVIDER_ADAPTER_UNAVAILABLE");
-      assertProviderAdapter(adapters[planPreview.providerKey],{providerKey:planPreview.providerKey,capability:planPreview.capability,action:planPreview.action});
+      if(!preview.replayed) {
+        const planPreview=await executionStore.getPlan(preview.planId,event.actorId);
+        if(!planPreview||!adapters[planPreview.providerKey])throw new CoreError("APPROVED_PROVIDER_ADAPTER_UNAVAILABLE");
+        assertProviderAdapter(adapters[planPreview.providerKey],{providerKey:planPreview.providerKey,capability:planPreview.capability,action:planPreview.action});
+      }
     }
     const result=await challengeStore.consume({token:response.flow_token,actorId:event.actorId,
       identityId:event.identityId,decision:response.decision});
-    if(result.replayed) {
+    if(result.replayed&&result.status==="APPROVED") {
+      const prior=await executionStore.getApprovalState({approvalId:result.approvalId,actorId:event.actorId});
+      if(!prior||prior.status!=="PENDING") {
+        if(sendReply)await sendReply({recipient:event.payload?.from,
+          text:"This approval was already processed. I will not submit it again; the existing execution record remains authoritative."});
+        return {status:"APPROVAL_ALREADY_RECEIVED",planId:result.planId,
+          attemptStatus:prior?.attemptStatus??null};
+      }
+    } else if(result.replayed) {
       if(sendReply)await sendReply({recipient:event.payload?.from,
         text:"This approval response was already received. I will not submit the action a second time."});
       return {status:"APPROVAL_ALREADY_RECEIVED",planId:result.planId};
@@ -35,6 +45,7 @@ export function createActionApprovalProtocolHandler({challengeStore,executionSto
     if(!plan)throw new CoreError("APPROVED_ACTION_PLAN_NOT_FOUND");
     const adapter=adapters[plan.providerKey];
     if(!adapter)throw new CoreError("APPROVED_PROVIDER_ADAPTER_UNAVAILABLE");
+    assertProviderAdapter(adapter,{providerKey:plan.providerKey,capability:plan.capability,action:plan.action});
     const outcome=await executeApprovedAction({store:executionStore,plan,approvalId:result.approvalId,
       idempotencyKey:crypto.randomUUID(),adapter});
     const message=outcome.status==="COMPLETED"?"The provider confirmed completion. Your verified receipt has been recorded.":

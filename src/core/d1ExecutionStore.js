@@ -81,6 +81,16 @@ export class D1ExecutionStore {
       receipt:secret.receipt,verifiedAt:row.verified_at};
   }
 
+  async getApprovalState({approvalId,actorId}) {
+    required([approvalId,actorId],"APPROVAL_STATE_LOOKUP_INCOMPLETE");
+    const row=await this.db.prepare(`SELECT a.status,a.consumed_attempt_id,e.status AS attempt_status,e.attempt_id
+      FROM mrai_action_approvals a LEFT JOIN mrai_execution_attempts e
+      ON e.attempt_id=a.consumed_attempt_id AND e.actor_id=a.actor_id
+      WHERE a.approval_id=? AND a.actor_id=?`).bind(approvalId,actorId).first();
+    if(!row)return null;
+    return {status:row.status,attemptId:row.attempt_id??null,attemptStatus:row.attempt_status??null};
+  }
+
   async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
     required([planId,actorId,approvalId,idempotencyKey], "EXECUTION_EVIDENCE_INCOMPLETE");
     const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")
