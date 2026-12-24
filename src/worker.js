@@ -64,10 +64,36 @@ function createRuntime(env) {
   const documentConsent=env.DOCUMENT_CONSENT_PEPPER&&env.WHATSAPP_DOCUMENT_CONSENT_FLOW_ID
     ?createDocumentConsentFlow({tasks,whatsapp,pepper:env.DOCUMENT_CONSENT_PEPPER,
       flowId:env.WHATSAPP_DOCUMENT_CONSENT_FLOW_ID,
-      sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})}):null;
+      sendReply:({recipient,text})=>whatsapp.sendText({recipient,text}),
+      onConsent:async ({event,task})=>{
+        const source=await tasks.readConsentedApplicationDocuments({taskId:task.id,actorId:event.actorId});
+        const extracted=[];
+        for(const document of source.documents) {
+          const converted=await extractModality({bytes:document.bytes,mimeType:document.mimeType,name:"consented-cv"});
+          extracted.push({content:converted.text.slice(0,30000)});
+        }
+        const profile=await aiInterpreter.extractApplicantProfile({documents:extracted});
+        const updated=await tasks.saveApplicantProfileProposal({taskId:task.id,actorId:event.actorId,
+          expectedVersion:source.task.stateVersion,profile});
+        const lines=[
+          "CV details extracted for your review (not yet approved):",
+          "Name: "+(profile.fullName||"Not found"),
+          "Email: "+(profile.email||"Not found"),
+          "Phone: "+(profile.phone||"Not found"),
+          "Location: "+(profile.location||"Not found"),
+          "Summary: "+(profile.professionalSummary||"Not found"),
+          "Experience: "+(profile.workExperience.join("; ")||"Not found"),
+          "Qualifications: "+(profile.qualifications.join("; ")||"Not found"),
+          "Skills: "+(profile.skills.join(", ")||"Not found"),
+          "",
+          "Please send corrections if anything is inaccurate. These details remain a proposal until you review them. Nothing has been submitted."
+        ];
+        return {task:updated,text:lines.join("\\n")};
+      }}):null;
   const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler,
     documentConsentHandler:documentConsent?.handle??null});
-  const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
+  const aiInterpreter=createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL});
+  const gateway=createInterpretationGateway({model:aiInterpreter});
   const transcribeVoice=createVoiceTranscriber({ai:env.AI,model:env.VOICE_TRANSCRIPTION_MODEL||"@cf/openai/whisper-large-v3-turbo"});
   const extractModality=createModalityExtractor({ai:env.AI});
   const corePorts={

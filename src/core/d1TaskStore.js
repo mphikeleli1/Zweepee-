@@ -383,6 +383,77 @@ export class D1TaskStore {
     throw new CoreError("DOCUMENT_CONSENT_CHALLENGE_INVALID_EXPIRED_OR_USED");
   }
 
+  async readConsentedApplicationDocuments({taskId,actorId}) {
+    const task=await this.get(taskId,actorId);
+    if(!task||task.status!=="NEEDS_INPUT"||
+      task.lastInterpretation?.documentReviewConsent!=="CONSENT"||
+      task.lastInterpretation?.applicationDraft?.status!=="PREPARATION_ONLY")
+      throw new CoreError("DOCUMENT_EXTRACTION_NOT_CONSENTED");
+    const refs=task.lastInterpretation.applicationDraft.applicantDocuments??[];
+    if(!refs.length)throw new CoreError("APPLICATION_DOCUMENT_NOT_FOUND");
+    const documents=[];
+    for(const ref of refs) {
+      if(typeof ref?.vaultObjectId!=="string")throw new CoreError("APPLICATION_DOCUMENT_REFERENCE_INVALID");
+      const stored=await this.vault.read({actorId,objectId:ref.vaultObjectId});
+      documents.push({bytes:stored.data,mimeType:ref.contentType});
+    }
+    return {task,documents};
+  }
+
+  async saveApplicantProfileProposal({taskId,actorId,expectedVersion,profile}) {
+    if(!taskId||!actorId||!Number.isInteger(expectedVersion)||!profile||typeof profile!=="object")
+      throw new CoreError("APPLICANT_PROFILE_INPUT_INVALID");
+    const current=await this.get(taskId,actorId);
+    if(!current||current.status!=="NEEDS_INPUT"||current.stateVersion!==expectedVersion||
+      current.lastInterpretation?.documentReviewConsent!=="CONSENT"||
+      current.lastInterpretation?.applicationDraft?.status!=="PREPARATION_ONLY")
+      throw new CoreError("APPLICANT_PROFILE_TASK_STALE_OR_UNAUTHORISED");
+    if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+    const allowed=["fullName","email","phone","location","professionalSummary","workExperience","qualifications","skills"];
+    if(Object.keys(profile).some(key=>!allowed.includes(key)))throw new CoreError("APPLICANT_PROFILE_FIELDS_INVALID");
+    const clean={};
+    for(const key of allowed) {
+      const value=profile[key];
+      if(key==="workExperience"||key==="qualifications"||key==="skills") {
+        if(!Array.isArray(value)||value.length>30||value.some(item=>typeof item!=="string"||item.length>1000))
+          throw new CoreError("APPLICANT_PROFILE_LIST_INVALID");
+        clean[key]=value.map(item=>item.trim()).filter(Boolean);
+      } else {
+        if(value!==null&&value!==undefined&&(typeof value!=="string"||value.length>2000))
+          throw new CoreError("APPLICANT_PROFILE_VALUE_INVALID");
+        clean[key]=typeof value==="string"?value.trim():null;
+      }
+    }
+    const {contextVaultObjectId,...prior}=current.lastInterpretation;
+    const context={...prior,applicantProfile:clean,missingInformation:["applicantProfileReview"],
+      clarificationQuestion:"Please review the extracted applicant profile below. Correct anything inaccurate before it is used. Nothing has been submitted."};
+    const stored=await this.vault.store({actorId,taskId,contentType:"application/json",filename:"task-context.json",
+      data:new TextEncoder().encode(JSON.stringify(context)),
+      metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+    if(!stored?.objectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
+    const eventId=this.id(),now=this.clock();
+    const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
+      updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+      .bind(encode({contextVaultObjectId:stored.objectId}),now,eventId,taskId,actorId,expectedVersion);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'APPLICANT_PROFILE_PROPOSED',?,?,?,? WHERE EXISTS
+      (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)`)
+      .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
+        encode({profileEncrypted:true,source:"CONSENTED_DOCUMENT_EXTRACTION"}),now,
+        taskId,actorId,expectedVersion+1,eventId);
+    try {
+      const results=await this.db.batch([update,audit]);
+      if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)
+        throw new CoreError("APPLICANT_PROFILE_STATE_CONFLICT");
+    } catch(error) {
+      try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+      throw error;
+    }
+    if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+    return this.get(taskId,actorId);
+  }
+
   async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {
     if (![actorId,taskId,action,target,payloadHash,purpose,confirmationSource].every(Boolean)) {
       throw new CoreError("CONSENT_EVIDENCE_INCOMPLETE");
