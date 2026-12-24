@@ -121,7 +121,7 @@ test("layer boundaries prevent authority inversion and cross-layer imports",asyn
     const [layer]=relative.split("/");
     if(!layers.has(layer)||layer==="core")continue;
     const source=await readFile(file,"utf8");
-    const imports=[...source.matchAll(/(?:from\\s*|import\\s*)["']([^"']+)["']/g)].map(match=>match[1]);
+    const imports=[...source.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)].map(match=>match[1]);
     for(const specifier of imports) {
       const resolved=path.resolve(path.dirname(file),specifier);
       const target=path.relative(sourceRoot,resolved).split(path.sep).join("/");
@@ -133,11 +133,25 @@ test("layer boundaries prevent authority inversion and cross-layer imports",asyn
   const coreFiles=files.filter(file=>path.relative(sourceRoot,file).split(path.sep)[0]==="core");
   for(const file of coreFiles) {
     const source=await readFile(file,"utf8");
-    const imports=[...source.matchAll(/(?:from\\s*|import\\s*)["']([^"']+)["']/g)].map(match=>match[1]);
+    const imports=[...source.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)].map(match=>match[1]);
     for(const specifier of imports) {
       const target=path.resolve(path.dirname(file),specifier);
       assert.equal(path.relative(sourceRoot,target).split(path.sep)[0],"core",
         `Core authority cannot depend on outer layer: ${path.relative(sourceRoot,file)} -> ${specifier}`);
     }
+  }
+});
+
+test("provider execution is reachable only through the shared Core execution module",async()=>{
+  const files=await sourceFiles();
+  for(const file of files) {
+    const relative=path.relative(sourceRoot,file).split(path.sep).join("/");
+    const source=await readFile(file,"utf8");
+    if(relative==="core/execution.js") {
+      assert.match(source,/adapter\.execute\(/);
+      continue;
+    }
+    assert.equal(/(?:adapter|provider)\.execute\s*\(/.test(source),false,
+      `provider execution bypasses shared Core in ${relative}`);
   }
 });
