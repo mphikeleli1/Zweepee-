@@ -8,12 +8,14 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
   if (adapter.providerKey !== plan.providerKey) throw new CoreError("PROVIDER_PLAN_MISMATCH");
   const attempt=await store.beginExecution({planId:plan.planId,actorId:plan.actorId,approvalId,idempotencyKey,
     expectedProviderKey:plan.providerKey});
-  if(!attempt||attempt.providerKey!==adapter.providerKey||!attempt.action||
-    typeof attempt.target!=="string"||!attempt.payload||typeof attempt.payload!=="object")
-    {
-      await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,failureCode:"EXECUTION_PLAN_BINDING_INVALID"});
-      return {status:"RECONCILING",attemptId:attempt.attemptId};
-    }
+  if(!attempt?.attemptId)throw new CoreError("EXECUTION_ATTEMPT_MISSING");
+  if(attempt.providerKey!==adapter.providerKey||!attempt.action||
+    typeof attempt.target!=="string"||!attempt.payload||typeof attempt.payload!=="object"||
+    Array.isArray(attempt.payload)) {
+    await store.markUncertain({attemptId:attempt.attemptId,actorId:plan.actorId,
+      failureCode:"EXECUTION_PLAN_BINDING_INVALID"});
+    return {status:"RECONCILING",attemptId:attempt.attemptId};
+  }
   const authoritativePlan={...attempt,planId:attempt.planId??plan.planId,actorId:plan.actorId,
     taskId:plan.taskId,payloadHash:attempt.payloadHash,stateVersion:attempt.stateVersion,
     providerKey:attempt.providerKey};

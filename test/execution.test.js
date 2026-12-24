@@ -83,3 +83,13 @@ test("execution uses only the plan material returned by Core, not caller-supplie
   assert.deepEqual(observed[0].payload,{items:[{sku:"A",quantity:1}]});
   assert.equal(calls.find(([name])=>name==="begin")[1].expectedProviderKey,"merchant-api");
 });
+
+test("Core rejects an execution attempt with no authoritative plan material",async()=>{
+  const {store,calls}=harness();
+  store.beginExecution=async()=>({attemptId:"attempt-1",providerKey:"merchant-api"});
+  const result=await executeApprovedAction({store,plan,approvalId:"approval-1",idempotencyKey:"idem-invalid",
+    adapter:{providerKey:"merchant-api",async execute(){throw new Error("must not execute");},
+      async verifyReceipt(){throw new Error("must not verify");},async reconcile(){return {status:"unknown"};}}});
+  assert.equal(result.status,"RECONCILING");
+  assert.equal(calls.filter(([name])=>name==="uncertain").length,1);
+});
