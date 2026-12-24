@@ -155,9 +155,10 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     if(plan.operation_class!=="GENERAL" && plan.operation_class!=="APPLICATION_SUBMISSION")
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
-    const currentOperation=await this.db.prepare("SELECT operation_class FROM mrai_provider_capabilities WHERE capability_key=? AND action_key=? AND provider_key=?")
-      .bind((await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
-        .bind(plan.task_id,actorId).first())?.capability,plan.action,plan.provider_key).first();
+    const currentOperation=await this.db.prepare(`SELECT c.operation_class FROM mrai_provider_capabilities c
+      JOIN mrai_tasks t ON t.capability=c.capability_key
+      WHERE t.task_id=? AND t.actor_id=? AND c.action_key=? AND c.provider_key=?`)
+      .bind(plan.task_id,actorId,plan.action,plan.provider_key).first();
     if(!currentOperation || currentOperation.operation_class!==plan.operation_class)
       throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
     await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,
