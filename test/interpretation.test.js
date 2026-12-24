@@ -4,7 +4,7 @@ import { createInterpretationGateway, validateInterpretation } from "../src/core
 
 test("interpretation is bound to trusted task id and state version",async()=>{
   const gateway=createInterpretationGateway({model:{async interpretStructured(){return {
-    intent:"find accommodation",requestedCapability:"ACCOMMODATION",requestedAction:"SEARCH",
+    intent:"find accommodation",taskDisposition:"CONTINUE",requestedCapability:"ACCOMMODATION",requestedAction:"SEARCH",
     entities:{city:"Durban"},missingInformation:["dates"],clarificationQuestion:"What dates do you need?"
   };}}});
   const result=await gateway({event:{kind:"FREEFORM_TEXT",actorId:"a1",text:"Find me a place in Durban"},
@@ -14,30 +14,30 @@ test("interpretation is bound to trusted task id and state version",async()=>{
 });
 
 test("interpretation rejects model-generated approval or execution fields",()=>{
-  assert.throws(()=>validateInterpretation({intent:"buy",entities:{},missingInformation:[],
+  assert.throws(()=>validateInterpretation({intent:"buy",taskDisposition:"CONTINUE",entities:{},missingInformation:[],
     clarificationQuestion:null,approved:true},{taskId:"t1",stateVersion:1}),{code:"INTERPRETATION_EXTRA_FIELDS"});
 });
 
 test("interpretation rejects malformed capability/action labels",()=>{
-  assert.throws(()=>validateInterpretation({intent:"buy",requestedCapability:"food delivery",
+  assert.throws(()=>validateInterpretation({intent:"buy",taskDisposition:"CONTINUE",requestedCapability:"food delivery",
     requestedAction:"ORDER",entities:{},missingInformation:[],clarificationQuestion:null},
     {taskId:"t1",stateVersion:1}),{code:"INTERPRETATION_CAPABILITY_INVALID"});
 });
 
 test("interpretation requires capability and action together",()=>{
-  assert.throws(()=>validateInterpretation({intent:"buy",requestedCapability:"FOOD_DELIVERY",
+  assert.throws(()=>validateInterpretation({intent:"buy",taskDisposition:"CONTINUE",requestedCapability:"FOOD_DELIVERY",
     entities:{},missingInformation:[],clarificationQuestion:null},{taskId:"t1",stateVersion:1}),
     {code:"INTERPRETATION_CAPABILITY_ACTION_PAIR_REQUIRED"});
 });
 
 test("interpretation rejects missing clarification question",()=>{
-  assert.throws(()=>validateInterpretation({intent:"find job",entities:{},missingInformation:["location"],
+  assert.throws(()=>validateInterpretation({intent:"find job",taskDisposition:"CONTINUE",entities:{},missingInformation:["location"],
     clarificationQuestion:null},{taskId:"t1",stateVersion:1}),{code:"INTERPRETATION_QUESTION_REQUIRED"});
 });
 
 test("interpretation rejects cross-task identity from the event",async()=>{
   const gateway=createInterpretationGateway({model:{async interpretStructured(){return {
-    intent:"help",entities:{},missingInformation:[],clarificationQuestion:null
+    intent:"help",taskDisposition:"CONTINUE",entities:{},missingInformation:[],clarificationQuestion:null
   };}}});
   await assert.rejects(()=>gateway({event:{kind:"FREEFORM_TEXT",actorId:"other",text:"help"},
     task:{id:"t1",actorId:"a1",stateVersion:1}}),{code:"INTERPRETATION_ACTOR_OR_TASK_MISMATCH"});

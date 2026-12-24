@@ -56,7 +56,8 @@ export function validateInterpretation(raw,{taskId,stateVersion}) {
   if(Object.keys(raw).some(key=>!allowed.has(key))) throw new CoreError("INTERPRETATION_EXTRA_FIELDS");
   if(typeof raw.intent!=="string"||!raw.intent.trim()||raw.intent.length>500)
     throw new CoreError("INTERPRETATION_INTENT_INVALID");
-  const taskDisposition=raw.taskDisposition??"CONTINUE";
+  if(raw.taskDisposition===undefined)throw new CoreError("INTERPRETATION_TASK_DISPOSITION_REQUIRED");
+  const taskDisposition=raw.taskDisposition;
   if(!["CONTINUE","NEW_TASK"].includes(taskDisposition))throw new CoreError("INTERPRETATION_TASK_DISPOSITION_INVALID");
   const requestedCapability=validateKey(raw.requestedCapability,"INTERPRETATION_CAPABILITY_INVALID");
   const requestedAction=validateKey(raw.requestedAction,"INTERPRETATION_ACTION_INVALID");
@@ -88,7 +89,7 @@ export function createInterpretationGateway({model}) {
       pendingQuestion:task.pendingQuestion,lastInterpretation:task.lastInterpretation},
       profile:profile??{},context:context??{}};
     const raw=await model.interpretStructured({system:SYSTEM_INSTRUCTIONS,input:untrusted,
-      responseSchema:{type:"object",additionalProperties:false,required:["intent","entities","missingInformation","clarificationQuestion"],
+      responseSchema:{type:"object",additionalProperties:false,required:["intent","taskDisposition","entities","missingInformation","clarificationQuestion"],
         properties:{intent:{type:"string"},taskDisposition:{type:"string",enum:["CONTINUE","NEW_TASK"]},requestedCapability:{type:["string","null"]},requestedAction:{type:["string","null"]},
           entities:{type:"object"},missingInformation:{type:"array",items:{type:"string"}},
           clarificationQuestion:{type:["string","null"]}}}});

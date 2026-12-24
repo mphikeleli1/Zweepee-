@@ -51,7 +51,7 @@ function createRuntime(env) {
       const proposal=await gateway({event,task});
       let workingTask=task;
       let boundProposal=proposal;
-      if(proposal.taskDisposition==="NEW_TASK") {
+      if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
         workingTask=await conversations.startNewTask({actorId:event.actorId,identityId:event.identityId,
           expectedTaskId:task.id,capability:proposal.requestedCapability??"PERSONAL_ASSISTANCE"});
         boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
