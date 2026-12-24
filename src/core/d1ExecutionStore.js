@@ -81,7 +81,7 @@ export class D1ExecutionStore {
       try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
       throw error;
     }
-    return { planId,actorId,taskId,action,targetHash,payloadHash,stateVersion,providerKey };
+    return { planId,actorId,taskId,action,targetHash,payloadHash,stateVersion,providerKey,operationClass };
   }
 
   async getPlan(planId,actorId) {
