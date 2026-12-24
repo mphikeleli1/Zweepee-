@@ -10,11 +10,11 @@ This branch is a fresh implementation. The previous Worker is a frozen reference
 - One active task pointer per conversation; distinct requests switch that pointer while preserving prior task history. No service-specific orchestration engines, parallel task lifecycles, phrase routers or legacy fallbacks.
 - Providers are thin adapters. Direct APIs and official portal workflows take priority over third parties.
 - Uncertain provider outcomes are reconciled; completion requires a verified receipt.
-- User documents are encrypted before Vault storage. Task records contain references, not document bytes or public media URLs.
+- Raw user media is processed in memory and not persisted by the modality handlers. Interpreted entities, action payloads and receipts are encrypted in the actor-scoped Vault; D1 task records contain encrypted-object references, not extracted personal values.
 - Preserve all existing production data. No cutover or production mutation is part of this rebuild.
 
 ## Current state
 
 The branch contains the clean Core, D1 schema, WhatsApp webhook/Worker composition, PIN-gated identity/session foundation, structured interpretation gateway, WhatsApp voice-note transcription through the same gateway, generic capability resolution and provider-preparation pipeline, immutable hashed review plans, actor-scoped encrypted Vault wired for task entities, action payloads and receipts, provider capability registry and execution/recovery boundary.
 
-The SQL migrations and critical approval/consent, inbound-lease and completion statements have been checked locally against SQLite. Cloudflare D1 behaviour, Node test suite, published PIN and action-approval Flow setup, AI model binding, live two-way voice, image/document extraction and service-provider integrations are not yet verified. The exact approval callback is implemented, but no provider adapters are registered, so there is no end-to-end service execution yet. This is not production-ready.
+The SQL migrations and critical approval/consent, inbound-lease and completion statements have been checked locally against SQLite. Cloudflare D1 behaviour, Node test suite, published PIN and action-approval Flow setup, AI model binding, live two-way voice and service-provider integrations are not yet verified. Image/document extraction is implemented but not runtime-tested. The exact approval callback is implemented, but no provider adapters are registered, so there is no end-to-end service execution yet. This is not production-ready.

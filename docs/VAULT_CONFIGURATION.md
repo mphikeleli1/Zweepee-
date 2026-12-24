@@ -1,9 +1,9 @@
 # Vault configuration
 
-The clean Worker uses one actor-scoped encrypted Vault for interpreted entities, action-plan payloads and verified provider receipts. Raw WhatsApp audio/image/document bytes are processed in memory and are not persisted by the modality handlers.
+The clean Worker uses one actor-scoped encrypted Vault for interpreted entities, action-plan payloads and verified provider receipts. Raw WhatsApp audio, image and document bytes are processed in memory and are not persisted by the modality handlers.
 
 Required Cloudflare bindings/secrets:
-- `DB`: the clean rebuild D1 database, with migrations through `0004_vault.sql` and later schema migrations applied.
+- `DB`: the clean rebuild D1 database, with the Vault schema migration applied.
 - `VAULT_BUCKET`: an R2 bucket binding used only for encrypted objects.
 - `VAULT_KEYRING_JSON`: a secret containing a JSON object whose keys are integer key versions and whose values are base64-encoded key material.
 - `VAULT_KEY_VERSION`: the integer version used for new objects. Keep older versions in the keyring while objects encrypted with them remain.
