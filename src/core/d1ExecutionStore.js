@@ -13,17 +13,14 @@ export class D1ExecutionStore {
     this.db = db; this.clock = clock; this.id = id; this.vault = vault;
   }
 
-  async assertApplicationProfileConfirmed({actorId,taskId,action,capability,payload}) {
-    const actionKey=String(action??"").toUpperCase();
-    const isApplicationSubmission=capability==="EMPLOYMENT" &&
-      (actionKey.includes("APPLICATION") || actionKey.includes("APPLY"));
-    if(!isApplicationSubmission)return;
+  async assertApplicationProfileConfirmed({actorId,taskId,operationClass,payload}) {
+    if(operationClass!=="APPLICATION_SUBMISSION")return;
     const row=await this.db.prepare("SELECT interpretation_json FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(taskId,actorId).first();
-    if(!row?.interpretation_json)throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
+    if(!row || !row.interpretation_json)throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
     let reference;
     try{reference=JSON.parse(row.interpretation_json);}catch{throw new CoreError("APPLICATION_PROFILE_CONTEXT_INVALID");}
-    if(typeof reference?.contextVaultObjectId!=="string"||!this.vault)
+    if(typeof reference.contextVaultObjectId!=="string" || !this.vault)
       throw new CoreError("APPLICATION_PROFILE_CONTEXT_UNAVAILABLE");
     let stored;
     try{stored=await this.vault.read({actorId,objectId:reference.contextVaultObjectId});}
@@ -31,21 +28,19 @@ export class D1ExecutionStore {
     let context;
     try{context=JSON.parse(new TextDecoder().decode(stored.data));}
     catch{throw new CoreError("APPLICATION_PROFILE_CONTEXT_INVALID");}
-    const vacancyId=context?.applicationDraft?.vacancy?.id;
-    const profile=context?.applicantProfile;
-    const profileForHash=profile&&Object.fromEntries(Object.entries(profile)
-      .filter(([key])=>!["reviewStatus","confirmedForVacancyId","confirmedProfileHash"].includes(key)));
-    const profileHash=profileForHash?await hashActionPayload(profileForHash):null;
-    const payloadVacancyId=payload?.vacancyId??payload?.vacancy?.id??payload?.selectedVacancyId;
-    if(profile?.reviewStatus!=="CONFIRMED" ||
-      !vacancyId || profile.confirmedForVacancyId!==vacancyId ||
-      profile.confirmedProfileHash!==profileHash ||
-      payloadVacancyId!==vacancyId ||
-      payload?.applicantProfileHash!==profileHash ||
-      context?.applicationDraft?.status!=="PREPARATION_ONLY")
+    const vacancyId=context && context.applicationDraft && context.applicationDraft.vacancy && context.applicationDraft.vacancy.id;
+    const profile=context && context.applicantProfile;
+    const profileForHash=profile && Object.fromEntries(Object.entries(profile).filter(function(entry){
+      return !["reviewStatus","confirmedForVacancyId","confirmedProfileHash"].includes(entry[0]);
+    }));
+    const profileHash=profileForHash ? await hashActionPayload(profileForHash) : null;
+    const payloadVacancyId=payload && (payload.vacancyId || (payload.vacancy && payload.vacancy.id) || payload.selectedVacancyId);
+    if(!profile || profile.reviewStatus!=="CONFIRMED" || !vacancyId ||
+      profile.confirmedForVacancyId!==vacancyId || profile.confirmedProfileHash!==profileHash ||
+      payloadVacancyId!==vacancyId || payload.applicantProfileHash!==profileHash ||
+      context.applicationDraft.status!=="PREPARATION_ONLY")
       throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
   }
-
   async savePlan({ actorId, taskId, action, target, payload, payloadHash, stateVersion, providerKey }) {
     required([actorId,taskId,action,target,payload,payloadHash,providerKey], "ACTION_PLAN_INCOMPLETE");
     if(typeof action!=="string"||!action.trim()||action.length>128||
@@ -60,7 +55,12 @@ export class D1ExecutionStore {
     if (!task || task.state_version !== stateVersion || task.status !== "READY_FOR_VALIDATION") {
       throw new CoreError("ACTION_PLAN_TASK_NOT_READY");
     }
-    await this.assertApplicationProfileConfirmed({actorId,taskId,action,capability:task.capability,payload});
+    const configured=await this.db.prepare("SELECT operation_class FROM mrai_provider_capabilities WHERE capability_key=? AND action_key=? AND provider_key=?")
+      .bind(task.capability,action,providerKey).first();
+    if(!configured || (configured.operation_class!=="GENERAL" && configured.operation_class!=="APPLICATION_SUBMISSION"))
+      throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
+    const operationClass=configured.operation_class;
+    await this.assertApplicationProfileConfirmed({actorId,taskId,operationClass,payload});
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
     const targetHash=await hashActionPayload({target});
     let stored;
@@ -74,9 +74,9 @@ export class D1ExecutionStore {
     const planId=this.id(), now=this.clock();
     try {
       await this.db.prepare(`INSERT INTO mrai_action_plans
-        (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,targetHash,
-          json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,now).run();
+        (plan_id,actor_id,task_id,action,target,payload_json,payload_hash,state_version,provider_key,operation_class,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(planId,actorId,taskId,action,targetHash,
+          json({contextVaultObjectId:stored.objectId}),payloadHash,stateVersion,providerKey,operationClass,now).run();
     } catch(error) {
       try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
       throw error;
@@ -155,8 +155,10 @@ export class D1ExecutionStore {
       await hashActionPayload(secret.payload)!==plan.payload_hash||
       await hashActionPayload({target:secret.target})!==plan.target)
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
-    await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,action:plan.action,
-      capability:taskCapability?.capability,payload:secret.payload});
+    if(plan.operation_class!=="GENERAL" && plan.operation_class!=="APPLICATION_SUBMISSION")
+      throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
+    await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,
+      operationClass:plan.operation_class,payload:secret.payload});
     const now=this.clock(), attemptId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
@@ -189,7 +191,7 @@ export class D1ExecutionStore {
     const now=this.clock();
     const rows=await this.db.prepare(`SELECT e.attempt_id,e.actor_id,e.task_id,e.plan_id,e.idempotency_key,
       e.provider_key,e.provider_reference,e.recovery_attempt_count,p.action,p.target,p.payload_json,
-      p.payload_hash,p.state_version,t.capability FROM mrai_execution_attempts e
+      p.payload_hash,p.state_version,p.operation_class FROM mrai_execution_attempts e
       JOIN mrai_action_plans p ON p.plan_id=e.plan_id
       JOIN mrai_tasks t ON t.task_id=e.task_id AND t.actor_id=e.actor_id
       WHERE e.status IN ('UNCERTAIN','RECONCILING')
@@ -220,8 +222,10 @@ export class D1ExecutionStore {
         if(await hashActionPayload(secret.payload)!==row.payload_hash||
           await hashActionPayload({target:secret.target})!==row.target)
           throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
+        if(row.operation_class!=="GENERAL" && row.operation_class!=="APPLICATION_SUBMISSION")
+          throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
         await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
-          action:row.action,capability:row.capability,payload:secret.payload});
+          operationClass:row.operation_class,payload:secret.payload});
         claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
           idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
           action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,

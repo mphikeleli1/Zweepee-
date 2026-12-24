@@ -10,7 +10,7 @@ export class D1CapabilityRegistry {
     if(!capability||!action)throw new CoreError("CAPABILITY_LOOKUP_INCOMPLETE");
     const rows=await this.db.prepare(`SELECT capability_key,action_key,provider_key,readiness,
       integration_type,authority_source,requires_human,execution_mode,verified_at,verification_expires_at,
-      configuration_version,metadata_json FROM mrai_provider_capabilities
+      configuration_version,metadata_json,operation_class FROM mrai_provider_capabilities
       WHERE capability_key=? AND action_key=? AND readiness<>'RETIRED'
       ORDER BY CASE integration_type WHEN 'DIRECT_API' THEN 0 WHEN 'OFFICIAL_PORTAL' THEN 1
       WHEN 'THIRD_PARTY' THEN 2 ELSE 3 END,
