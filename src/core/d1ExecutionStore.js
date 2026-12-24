@@ -188,24 +188,36 @@ export class D1ExecutionStore {
           AND (recovery_lease_expires_at IS NULL OR recovery_lease_expires_at<=?)`)
         .bind(leaseToken,now+leaseMs,now,row.attempt_id,now).run();
       if(result.meta?.changes!==1)continue;
-      const payloadReference=JSON.parse(row.payload_json);
-      if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("RECOVERY_PAYLOAD_VAULT_UNAVAILABLE");
-      let stored;
-      try{stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});}
-      catch{throw new CoreError("RECOVERY_PAYLOAD_VAULT_READ_FAILED");}
-      let secret;
-      try{secret=JSON.parse(new TextDecoder().decode(stored.data));}
-      catch{throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");}
-      if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");
-      if(await hashActionPayload(secret.payload)!==row.payload_hash||
-        await hashActionPayload({target:secret.target})!==row.target)
-        throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
-      await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
-        action:row.action,capability:row.capability,payload:secret.payload});
-      claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
-        idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
-        action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
+      try {
+        const payloadReference=JSON.parse(row.payload_json);
+        if(typeof payloadReference?.contextVaultObjectId!=="string"||!this.vault)
+          throw new CoreError("RECOVERY_PAYLOAD_VAULT_UNAVAILABLE");
+        let stored;
+        try{stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});}
+        catch{throw new CoreError("RECOVERY_PAYLOAD_VAULT_READ_FAILED");}
+        let secret;
+        try{secret=JSON.parse(new TextDecoder().decode(stored.data));}
+        catch{throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");}
+        if(typeof secret?.target!=="string"||!secret.payload)
+          throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");
+        if(await hashActionPayload(secret.payload)!==row.payload_hash||
+          await hashActionPayload({target:secret.target})!==row.target)
+          throw new CoreError("RECOVERY_PLAN_INTEGRITY_CHECK_FAILED");
+        await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
+          action:row.action,capability:row.capability,payload:secret.payload});
+        claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
+          idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
+          action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
         stateVersion:row.state_version,recoveryAttemptCount:(row.recovery_attempt_count??0)+1,leaseToken});
+      } catch(error) {
+        try {
+          await this.db.prepare(`UPDATE mrai_execution_attempts
+            SET recovery_lease_token=NULL,recovery_lease_expires_at=NULL,updated_at=?
+            WHERE attempt_id=? AND actor_id=? AND status='RECONCILING' AND recovery_lease_token=?`)
+            .bind(this.clock(),row.attempt_id,row.actor_id,leaseToken).run();
+        } catch {}
+        throw error;
+      }
     }
     return claimed;
   }
