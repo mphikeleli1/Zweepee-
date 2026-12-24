@@ -38,23 +38,28 @@ export class D1TaskStore {
       .bind(taskId,actorId).first();
     if (!row) return null;
     const storedInterpretation=decode(row.interpretation_json);
-    let lastInterpretation=storedInterpretation;
-    if(storedInterpretation?.entitiesVaultObjectId) {
+    let lastInterpretation=null;
+    if(storedInterpretation) {
+      if(!storedInterpretation.contextVaultObjectId)
+        throw new CoreError("TASK_CONTEXT_UNENCRYPTED");
       if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
       let encrypted;
-      try{encrypted=await this.vault.read({actorId,objectId:storedInterpretation.entitiesVaultObjectId});}
+      try{encrypted=await this.vault.read({actorId,objectId:storedInterpretation.contextVaultObjectId});}
       catch{throw new CoreError("TASK_CONTEXT_VAULT_READ_FAILED");}
-      const entities=JSON.parse(new TextDecoder().decode(encrypted.data));
-      lastInterpretation={...storedInterpretation,entities};
-    } else if(storedInterpretation) {
-      if(Object.hasOwn(storedInterpretation,"entities"))
-        throw new CoreError("TASK_CONTEXT_UNENCRYPTED");
-      lastInterpretation={...storedInterpretation,entities:{}};
+      try {
+        lastInterpretation=JSON.parse(new TextDecoder().decode(encrypted.data));
+      } catch {
+        throw new CoreError("TASK_CONTEXT_VAULT_CONTENT_INVALID");
+      }
+      if(!lastInterpretation||typeof lastInterpretation!=="object"||
+        !Array.isArray(lastInterpretation.missingInformation)||!lastInterpretation.entities||
+        typeof lastInterpretation.entities!=="object")
+        throw new CoreError("TASK_CONTEXT_VAULT_CONTENT_INVALID");
     }
     return {
       id: row.task_id, actorId: row.actor_id, capability: row.capability,
       status: row.status, stateVersion: row.state_version,
-      pendingQuestion: row.pending_question, lastInterpretation,
+      pendingQuestion: lastInterpretation?.clarificationQuestion??null, lastInterpretation,
       createdAt: row.created_at, updatedAt: row.updated_at
     };
   }
@@ -104,31 +109,30 @@ export class D1TaskStore {
 
     const missing = Array.isArray(proposal.missingInformation) ? proposal.missingInformation : [];
     const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
-    const entities=proposal.entities??{};
-    let entitiesVaultObjectId=null;
-    if(Object.keys(entities).length) {
-      if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
-      let stored;
-      try {
-        stored=await this.vault.store({actorId,taskId,contentType:"application/json",
-          filename:"task-entities.json",data:new TextEncoder().encode(JSON.stringify(entities)),
-          metadata:{purpose:"task-interpreted-entities",schemaVersion:1}});
-      } catch {
-        throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
-      }
-      entitiesVaultObjectId=stored.objectId;
+    if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+    const interpretation = {
+      intent:proposal.intent,taskDisposition:proposal.taskDisposition,
+      requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,
+      entities:proposal.entities??{},missingInformation:missing,
+      clarificationQuestion:missing.length?(proposal.clarificationQuestion??"What information is missing so I can continue?"):null
+    };
+    let contextVaultObjectId;
+    try {
+      const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+        filename:"task-context.json",data:new TextEncoder().encode(JSON.stringify(interpretation)),
+        metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      contextVaultObjectId=stored.objectId;
+    } catch {
+      throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
     }
-    const interpretation = { intent: proposal.intent, taskDisposition: proposal.taskDisposition,
-      requestedCapability: proposal.requestedCapability ?? null, requestedAction: proposal.requestedAction ?? null,
-      entitiesVaultObjectId, missingInformation: missing };
+    const storedReference={contextVaultObjectId};
     const now = this.clock(), eventId = this.id();
     const update = this.db.prepare(`UPDATE mrai_tasks SET capability=COALESCE(?,capability),status=?,state_version=state_version+1,
-      pending_question=?,interpretation_json=?,updated_at=?,last_event_id=?
+      pending_question=NULL,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=?
       AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
       .bind(proposal.requestedCapability ?? null,status,
-        missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
-        encode(interpretation),now,eventId,taskId,actorId,expectedVersion);
+        encode(storedReference),now,eventId,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
       SELECT ?,?,?, 'INTERPRETATION_APPLIED',?,?,?,?
@@ -136,21 +140,21 @@ export class D1TaskStore {
         AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
         encode({taskDisposition:proposal.taskDisposition,requestedCapability:proposal.requestedCapability??null,
-          requestedAction:proposal.requestedAction??null,entitiesEncrypted:!!entitiesVaultObjectId}),now,
+          requestedAction:proposal.requestedAction??null,contextEncrypted:!!contextVaultObjectId}),now,
         taskId,actorId,expectedVersion+1,eventId,eventId);
     let results;
     try { results=await this.db.batch([update,audit]); }
     catch(error) {
-      if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
+      if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
       throw error;
     }
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
       if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
       throw new CoreError("TASK_STATE_CONFLICT");
     }
-    const previousVaultObjectId=current.lastInterpretation?.entitiesVaultObjectId;
-    if(previousVaultObjectId&&previousVaultObjectId!==entitiesVaultObjectId)
-      try{await this.vault?.delete({actorId,objectId:previousVaultObjectId});}catch{}
+    const previousVaultObjectId=current.lastInterpretation?.contextVaultObjectId??null;
+    if(previousVaultObjectId&&previousVaultObjectId!==contextVaultObjectId)
+      try{await this.vault.delete({actorId,objectId:previousVaultObjectId});}catch{}
     return this.get(taskId,actorId);
   }
 
