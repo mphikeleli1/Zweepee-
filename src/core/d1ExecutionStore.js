@@ -13,8 +13,8 @@ export class D1ExecutionStore {
     this.db = db; this.clock = clock; this.id = id; this.vault = vault;
   }
 
-  async assertApplicationProfileConfirmed({actorId,taskId,operationClass,payload}) {
-    if(operationClass!=="APPLICATION_SUBMISSION")return;
+  async assertApplicationProfileConfirmed({actorId,taskId,capability,operationClass,payload}) {
+    if(operationClass!=="APPLICATION_SUBMISSION" || capability!=="EMPLOYMENT")return;
     const row=await this.db.prepare("SELECT interpretation_json FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(taskId,actorId).first();
     if(!row || !row.interpretation_json)throw new CoreError("APPLICATION_PROFILE_REVIEW_REQUIRED");
@@ -60,7 +60,7 @@ export class D1ExecutionStore {
     if(!configured || (configured.operation_class!=="GENERAL" && configured.operation_class!=="APPLICATION_SUBMISSION"))
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
     const operationClass=configured.operation_class;
-    await this.assertApplicationProfileConfirmed({actorId,taskId,operationClass,payload});
+    await this.assertApplicationProfileConfirmed({actorId,taskId,capability:task.capability,operationClass,payload});
     if(!this.vault)throw new CoreError("ACTION_PLAN_VAULT_UNAVAILABLE");
     const targetHash=await hashActionPayload({target});
     let stored;
@@ -155,13 +155,13 @@ export class D1ExecutionStore {
       throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     if(plan.operation_class!=="GENERAL" && plan.operation_class!=="APPLICATION_SUBMISSION")
       throw new CoreError("ACTION_OPERATION_CLASS_UNCONFIGURED");
-    const currentOperation=await this.db.prepare(`SELECT c.operation_class FROM mrai_provider_capabilities c
+    const currentOperation=await this.db.prepare(`SELECT c.operation_class,t.capability FROM mrai_provider_capabilities c
       JOIN mrai_tasks t ON t.capability=c.capability_key
       WHERE t.task_id=? AND t.actor_id=? AND c.action_key=? AND c.provider_key=?`)
       .bind(plan.task_id,actorId,plan.action,plan.provider_key).first();
     if(!currentOperation || currentOperation.operation_class!==plan.operation_class)
       throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
-    await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,
+    await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,capability:currentOperation.capability,
       operationClass:plan.operation_class,payload:secret.payload});
     const now=this.clock(), attemptId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
@@ -195,7 +195,7 @@ export class D1ExecutionStore {
     const now=this.clock();
     const rows=await this.db.prepare(`SELECT e.attempt_id,e.actor_id,e.task_id,e.plan_id,e.idempotency_key,
       e.provider_key,e.provider_reference,e.recovery_attempt_count,p.action,p.target,p.payload_json,
-      p.payload_hash,p.state_version,p.operation_class FROM mrai_execution_attempts e
+      p.payload_hash,p.state_version,p.operation_class,t.capability FROM mrai_execution_attempts e
       JOIN mrai_action_plans p ON p.plan_id=e.plan_id
       JOIN mrai_tasks t ON t.task_id=e.task_id AND t.actor_id=e.actor_id
       WHERE e.status IN ('UNCERTAIN','RECONCILING')
@@ -235,7 +235,7 @@ export class D1ExecutionStore {
         if(!currentOperation || currentOperation.operation_class!==row.operation_class)
           throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
         await this.assertApplicationProfileConfirmed({actorId:row.actor_id,taskId:row.task_id,
-          operationClass:row.operation_class,payload:secret.payload});
+          capability:row.capability,operationClass:row.operation_class,payload:secret.payload});
         claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
           idempotencyKey:row.idempotency_key,providerKey:row.provider_key,providerReference:row.provider_reference,
           action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
