@@ -1,5 +1,5 @@
 import { CoreError } from "./index.js";
-import { hashActionPayload } from "./d1ExecutionStore.js";
+import { hashActionPayload } from "./canonicalHash.js";
 const encode = (value) => JSON.stringify(value ?? {});
 const decode = (value) => value == null ? null : JSON.parse(value);
 
@@ -520,7 +520,6 @@ export class D1TaskStore {
       if(!vacancy?.id||typeof vacancy.id!=="string")
         throw new CoreError("APPLICANT_PROFILE_VACANCY_BINDING_MISSING");
       const {contextVaultObjectId,...prior}=current.lastInterpretation;
-      const profileHash=await hashActionPayload(profile);
       const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED",
         confirmedForVacancyId:decision==="CONFIRM"?vacancy.id:null,
         confirmedProfileHash:decision==="CONFIRM"?profileHash:null};
