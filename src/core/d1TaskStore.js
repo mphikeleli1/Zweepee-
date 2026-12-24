@@ -99,10 +99,14 @@ export class D1TaskStore {
     if(result.meta?.changes!==1)throw new CoreError("INBOUND_LEASE_LOST");
   }
 
-  async applyInterpretation({ taskId, actorId, expectedVersion, proposal }) {
+  async applyInterpretation({ taskId, actorId, expectedVersion, proposal, validatedCapability=null }) {
     if (!taskId || !actorId || !Number.isInteger(expectedVersion) || !proposal?.intent) {
       throw new CoreError("INVALID_INTERPRETATION_INPUT");
     }
+    if(validatedCapability!==null &&
+      (typeof validatedCapability!=="string"||validatedCapability!==proposal.requestedCapability||
+        !proposal.requestedAction))
+      throw new CoreError("INTERPRETATION_CAPABILITY_NOT_CORE_VALIDATED");
     const current = await this.get(taskId,actorId);
     if (!current) throw new CoreError("TASK_NOT_FOUND");
     if (current.stateVersion !== expectedVersion) throw new CoreError("STALE_TASK_VERSION");
@@ -146,7 +150,7 @@ export class D1TaskStore {
       pending_question=NULL,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=?
       AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
-      .bind(proposal.requestedCapability ?? null,status,
+      .bind(validatedCapability,status,
         encode(storedReference),now,eventId,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
@@ -155,7 +159,8 @@ export class D1TaskStore {
         AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
         encode({taskDisposition:proposal.taskDisposition,requestedCapability:proposal.requestedCapability??null,
-          requestedAction:proposal.requestedAction??null,contextEncrypted:!!contextVaultObjectId}),now,
+          requestedAction:proposal.requestedAction??null,capabilityValidated:!!validatedCapability,
+          contextEncrypted:!!contextVaultObjectId}),now,
         taskId,actorId,expectedVersion+1,eventId,eventId);
     let results;
     try { results=await this.db.batch([update,audit]); }

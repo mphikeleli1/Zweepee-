@@ -143,6 +143,13 @@ function createRuntime(env) {
         throw error;
       }
       const proposal=await gateway({event,task});
+      let validatedCapability=null;
+      if(proposal.requestedCapability&&proposal.requestedAction) {
+        const registered=await capabilities.list({capability:proposal.requestedCapability,action:proposal.requestedAction});
+        if(registered.some(item=>item.capability_key===proposal.requestedCapability&&
+          item.action_key===proposal.requestedAction))
+          validatedCapability=proposal.requestedCapability;
+      }
       let workingTask=task;
       let boundProposal=proposal;
       if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
@@ -152,13 +159,13 @@ function createRuntime(env) {
           return {status:"TASK_SWITCH_BLOCKED_CURRENT_TASK_PROTECTED"};
         }
         workingTask=await conversations.startNewTask({actorId:event.actorId,identityId:event.identityId,
-          expectedTaskId:task.id,capability:proposal.requestedCapability??"PERSONAL_ASSISTANCE"});
+          expectedTaskId:task.id,capability:validatedCapability??"PERSONAL_ASSISTANCE"});
         boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
       }
       let updated;
       try {
         updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
-          expectedVersion:workingTask.stateVersion,proposal:boundProposal});
+          expectedVersion:workingTask.stateVersion,proposal:boundProposal,validatedCapability});
       } catch(error) {
         if(error?.code?.startsWith("TASK_CONTEXT_VAULT_")) {
           await whatsapp.sendText({recipient:event.from,
