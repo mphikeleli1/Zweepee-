@@ -22,7 +22,7 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 
 ## Interpretation contract
 
-The interpreter returns a proposal only: intent, an optional capability/action key pair, entities, missing information and a reference to the exact actor-owned task context supplied to it. Capability/action labels are lookup hints, not provider readiness or permission. The Core resolves the pair against the provider registry and may create an immutable, hashed review plan only after a provider's preparation adapter returns a valid proposal. It cannot call tools, write records, send messages or approve actions.
+The interpreter returns a proposal only: intent, CONTINUE/NEW_TASK disposition, an optional capability/action key pair, entities, missing information and a reference to the exact actor-owned task context supplied to it. A NEW_TASK classification switches the conversation's single active-task pointer with compare-and-swap and records the switch in audit history; the prior task remains preserved. Capability/action labels are lookup hints, not provider readiness or permission. The Core resolves the pair against the provider registry and may create an immutable, hashed review plan only after a provider's preparation adapter returns a valid proposal. It cannot call tools, write records, send messages or approve actions.
 
 Core rejects malformed, ungrounded, stale or mismatched proposals and asks a safe clarification.
 

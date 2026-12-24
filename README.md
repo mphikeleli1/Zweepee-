@@ -7,7 +7,7 @@ This branch is a fresh implementation. The previous Worker is a frozen reference
 - One Core owns actors, tasks, interpretation, permissions, approvals, execution, audit and recovery.
 - All free-form text and transcribed voice use one interpretation gateway. Authenticated structured protocol events use typed handlers under the same Core.
 - AI proposes intent, entities and clarification only. Deterministic Core validates ownership, task state, capability readiness, consent and exact approval before execution.
-- No service-specific orchestration engines, parallel task lifecycles, phrase routers or legacy fallbacks.
+- One active task pointer per conversation; distinct requests switch that pointer while preserving prior task history. No service-specific orchestration engines, parallel task lifecycles, phrase routers or legacy fallbacks.
 - Providers are thin adapters. Direct APIs and official portal workflows take priority over third parties.
 - Uncertain provider outcomes are reconciled; completion requires a verified receipt.
 - User documents are encrypted before Vault storage. Task records contain references, not document bytes or public media URLs.
