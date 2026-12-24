@@ -60,6 +60,19 @@ export class D1ExecutionStore {
       stateVersion:row.state_version,providerKey:row.provider_key};
   }
 
+  async getReceipt(receiptId,actorId) {
+    const row=await this.db.prepare(`SELECT * FROM mrai_execution_receipts
+      WHERE receipt_id=? AND actor_id=?`).bind(receiptId,actorId).first();
+    if(!row)return null;
+    const reference=JSON.parse(row.receipt_json);
+    if(!reference?.contextVaultObjectId||!this.vault)
+      throw new CoreError("EXECUTION_RECEIPT_VAULT_UNAVAILABLE");
+    const stored=await this.vault.read({actorId,objectId:reference.contextVaultObjectId});
+    return {receiptId:row.receipt_id,attemptId:row.attempt_id,taskId:row.task_id,
+      providerKey:row.provider_key,providerReference:row.provider_reference,
+      receipt:JSON.parse(new TextDecoder().decode(stored.data)),verifiedAt:row.verified_at};
+  }
+
   async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
     required([planId,actorId,approvalId,idempotencyKey], "EXECUTION_EVIDENCE_INCOMPLETE");
     const plan = await this.db.prepare("SELECT * FROM mrai_action_plans WHERE plan_id=? AND actor_id=?")
