@@ -7,7 +7,7 @@ const required = (values, code) => {
   if (values.some((value) => value === undefined || value === null || value === "")) throw new CoreError(code);
 };
 
-function assertExecutableProviderConfiguration(config,expectedOperationClass,now) {
+export function assertExecutableProviderConfiguration(config,expectedOperationClass,now) {
   if(!config || config.operation_class!==expectedOperationClass)
     throw new CoreError("ACTION_OPERATION_CLASS_CHANGED");
   if(config.readiness!=="VERIFIED" || config.execution_mode!=="CONSEQUENTIAL" ||
