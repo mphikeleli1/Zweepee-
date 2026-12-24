@@ -6,6 +6,7 @@ import { D1CapabilityRegistry } from "./core/d1CapabilityRegistry.js";
 import { prepareInterpretedAction } from "./core/actionPlanning.js";
 import { createInterpretationGateway } from "./core/interpretationGateway.js";
 import { createCloudflareAiInterpreter } from "./ai/cloudflareAiInterpreter.js";
+import { createVoiceTranscriber } from "./ai/voiceTranscriber.js";
 import { D1ChannelIdentityStore } from "./security/channelIdentityStore.js";
 import { D1PinStore } from "./security/pinService.js";
 import { D1PinFlowChallengeStore } from "./security/pinFlowChallengeStore.js";
@@ -43,6 +44,7 @@ function createRuntime(env) {
   }
   const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler});
   const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
+  const transcribeVoice=createVoiceTranscriber({ai:env.AI,model:env.VOICE_TRANSCRIPTION_MODEL||"@cf/openai/whisper-large-v3-turbo"});
   const corePorts={
     async interpret(event) {
       const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
@@ -83,7 +85,12 @@ function createRuntime(env) {
         return routeInbound({kind:"FREEFORM_TEXT",actorId:event.actorId,identityId:event.identityId,
           sourceEventId:event.sourceEventId,from:event.from,text},corePorts);
       }
-      if(event.kind==="VOICE_NOTE")throw new CoreError("VOICE_TRANSCRIPTION_NOT_CONFIGURED");
+      if(event.kind==="VOICE_NOTE") {
+        const media=await whatsapp.downloadMedia(event.media?.id);
+        const transcript=await transcribeVoice(media);
+        return routeInbound({kind:"VOICE_TRANSCRIPT",text:transcript,actorId:event.actorId,
+          identityId:event.identityId,from:event.from,sourceEventId:event.sourceEventId},corePorts);
+      }
       throw new CoreError("MEDIA_INTERPRETATION_NOT_CONFIGURED");
     },
     verifyProtocolEvent
