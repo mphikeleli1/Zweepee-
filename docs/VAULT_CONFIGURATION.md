@@ -1,6 +1,6 @@
 # Vault configuration
 
-The clean Worker uses one actor-scoped encrypted Vault for complete interpreted task context (intent, entities, missing-information fields and clarification text), action-plan payloads and verified provider receipts. Raw WhatsApp audio, image and document bytes are processed in memory and are not persisted by the modality handlers.
+The clean Worker uses one actor-scoped encrypted Vault for interpreted entities, action-plan payloads and verified provider receipts. Raw WhatsApp audio, image and document bytes are processed in memory and are not persisted by the modality handlers.
 
 Required Cloudflare bindings/secrets:
 - `DB`: the clean rebuild D1 database, with the Vault schema migration applied.
@@ -16,8 +16,8 @@ Example shape only (not a usable key):
 Never put real key material in source control, chat, logs or D1. Generate and configure it through Cloudflare secrets. Key rotation increments `VAULT_KEY_VERSION` while retaining older versions for decryption.
 
 Fail-closed behaviour:
-- If the Vault is not configured, free-form requests are blocked before interpretation. No task context is written to plaintext D1.
+- If a task interpretation contains entities and the Vault is not configured, the task update is rejected.
 - Action plans and provider receipts cannot be stored or completed without the Vault.
-- There is no plaintext fallback for any user-derived interpretation context.
+- There is no plaintext fallback for those values.
 
 This configuration has not been applied to a Cloudflare environment and has not been tested against Cloudflare R2/D1 in this rebuild.

@@ -39,6 +39,7 @@ export async function handleWhatsAppWebhook(request,env,ports) {
     for(const message of value.messages??[]) {
       const n=normalize(message,phoneNumberId);
       if(n.kind==="UNSUPPORTED") continue;
+      if(!env.WHATSAPP_PHONE_NUMBER_ID||n.phoneNumberId!==env.WHATSAPP_PHONE_NUMBER_ID)continue;
       const actor=await ports.resolveActor({provider:"whatsapp",senderId:message.from,providerAccountId:phoneNumberId});
       if(!actor?.actorId)continue;
       if(!actor.authenticated && n.kind!=="PROTOCOL") {
