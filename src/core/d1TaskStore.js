@@ -152,7 +152,7 @@ export class D1TaskStore {
       throw error;
     }
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
-      if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
+      if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
       throw new CoreError("TASK_STATE_CONFLICT");
     }
     const previousVaultObjectId=current.lastInterpretation?.contextVaultObjectId??null;
