@@ -73,9 +73,10 @@ export class D1ExecutionStore {
     if(!reference?.contextVaultObjectId||!this.vault)
       throw new CoreError("EXECUTION_RECEIPT_VAULT_UNAVAILABLE");
     const stored=await this.vault.read({actorId,objectId:reference.contextVaultObjectId});
+    const secret=JSON.parse(new TextDecoder().decode(stored.data));
     return {receiptId:row.receipt_id,attemptId:row.attempt_id,taskId:row.task_id,
-      providerKey:row.provider_key,providerReference:row.provider_reference,
-      receipt:JSON.parse(new TextDecoder().decode(stored.data)).receipt,verifiedAt:row.verified_at};
+      providerKey:row.provider_key,providerReference:secret.providerReference,
+      receipt:secret.receipt,verifiedAt:row.verified_at};
   }
 
   async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
@@ -189,6 +190,7 @@ export class D1ExecutionStore {
       .bind(attemptId,actorId).first();
     if (!attempt) throw new CoreError("EXECUTION_ATTEMPT_NOT_FOUND");
     if(!this.vault)throw new CoreError("EXECUTION_RECEIPT_VAULT_UNAVAILABLE");
+    const providerReferenceHash=await hashActionPayload({providerReference});
     let storedReceipt;
     try {
       storedReceipt=await this.vault.store({actorId,taskId:attempt.task_id,contentType:"application/json",
