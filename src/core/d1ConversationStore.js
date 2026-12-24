@@ -7,11 +7,13 @@ export class D1ConversationStore {
       throw new CoreError("CONVERSATION_TASK_SWITCH_INPUT_INVALID");
     const previous=await this.tasks.get(expectedTaskId,actorId);
     if(!previous)throw new CoreError("CONVERSATION_PREVIOUS_TASK_NOT_FOUND");
+    if(previous.status!=="NEEDS_INPUT")throw new CoreError("CONVERSATION_TASK_NOT_PARKABLE");
     const created=await this.tasks.create({actorId,capability});
     const now=Date.now(),eventId=crypto.randomUUID();
     const update=this.db.prepare(`UPDATE mrai_channel_conversations SET active_task_id=?,updated_at=?
-      WHERE identity_id=? AND actor_id=? AND active_task_id=?`)
-      .bind(created.id,now,identityId,actorId,expectedTaskId);
+      WHERE identity_id=? AND actor_id=? AND active_task_id=?
+      AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status='NEEDS_INPUT' AND state_version=?)`)
+      .bind(created.id,now,identityId,actorId,expectedTaskId,expectedTaskId,actorId,previous.stateVersion);
     const audit=this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
       SELECT ?,?,?, 'TASK_SWITCHED',?,?,?,?
