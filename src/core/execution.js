@@ -6,7 +6,7 @@ export async function executeApprovedAction({ store, plan, approvalId, idempoten
     throw new CoreError("EXECUTION_ADAPTER_CONTRACT_INVALID");
   }
   if (adapter.providerKey !== plan.providerKey) throw new CoreError("PROVIDER_PLAN_MISMATCH");
-  const attempt=await store.beginExecution({planId:plan.planId,actorId:attempt.actorId,approvalId,idempotencyKey,
+  const attempt=await store.beginExecution({planId:plan.planId,actorId:plan.actorId,approvalId,idempotencyKey,
     expectedProviderKey:plan.providerKey});
   if(!attempt?.attemptId)throw new CoreError("EXECUTION_ATTEMPT_MISSING");
   if(attempt.providerKey!==adapter.providerKey||!attempt.action||
