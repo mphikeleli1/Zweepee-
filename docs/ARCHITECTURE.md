@@ -26,6 +26,10 @@ The interpreter returns a proposal only: intent, CONTINUE/NEW_TASK disposition, 
 
 Core rejects malformed, ungrounded, stale or mismatched proposals and asks a safe clarification.
 
+## Read-only provider contract
+
+Read-only retrieval is explicitly classified as READ_ONLY in the provider capability registry. It uses a provider read port and returns source-backed results without creating an execution plan, consuming consent, or requesting approval. Consequential actions remain on the separate prepare/review/exact-approval/execute/verify path. A provider cannot change its execution mode at runtime.
+
 ## Consequential action contract
 
 Approval must bind actor, task, action, target, canonical payload hash, state version and expiry. Approval is single-use and atomically consumed. Generic YES is never sufficient. The clean branch now contains the generic secure action-approval Flow callback: a one-use token is bound to actor, identity, task, plan, action, target, payload hash, state version and expiry; approval plus consent are committed together only while the authenticated session and task version remain valid. The published Flow and its secret/configuration are still external setup requirements.
