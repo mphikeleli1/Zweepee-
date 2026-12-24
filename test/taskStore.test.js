@@ -49,3 +49,34 @@ test("task interpretation fails closed when Vault is unavailable",async()=>{
   assert.equal(db.row.state_version,1);
   assert.equal(db.row.interpretation_json,null);
 });
+
+
+test("provider-required clarification is persisted in Vault and returns task to NEEDS_INPUT",async()=>{
+  const row={task_id:"task-2",actor_id:"actor-1",capability:"EMPLOYMENT",
+    status:"READY_FOR_VALIDATION",state_version:2,pending_question:null,
+    interpretation_json:JSON.stringify({contextVaultObjectId:"old-context"}),
+    created_at:1,updated_at:2,last_event_id:null};
+  const oldContext={intent:"Find a job",taskDisposition:"CONTINUE",requestedCapability:"EMPLOYMENT",
+    requestedAction:"SEARCH",entities:{role:"drone pilot"},missingInformation:[],clarificationQuestion:null};
+  const objects={"old-context":new TextEncoder().encode(JSON.stringify(oldContext))};
+  const db={
+    prepare(sql){let args=[];return {bind(...v){args=v;return this;},
+      async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
+      async run(){return {meta:{changes:1};},sql,getArgs(){return args;}};},
+    async batch(statements){const q=statements[0],a=q.getArgs();row.status="NEEDS_INPUT";row.state_version++;
+      row.pending_question=null;row.interpretation_json=a[0];row.updated_at=a[1];row.last_event_id=a[2];
+      return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const vault={async read({objectId}){return {data:objects[objectId]};},
+    async store({data}){objects["new-context"]=new Uint8Array(data);return {objectId:"new-context"};},
+    async delete({objectId}){delete objects[objectId];return {deleted:true};}};
+  const store=new D1TaskStore(db,{vault,clock:()=>3,id:()=>"event-2"});
+  const waiting=await store.requestInput({taskId:"task-2",actorId:"actor-1",expectedVersion:2,
+    field:"location",question:"Which city or area should I search in?"});
+  assert.equal(waiting.status,"NEEDS_INPUT");
+  assert.equal(waiting.stateVersion,3);
+  assert.equal(waiting.pendingQuestion,"Which city or area should I search in?");
+  assert.deepEqual(waiting.lastInterpretation.missingInformation,["location"]);
+  assert.equal(row.pending_question,null);
+  assert.equal(JSON.stringify(row).includes("Which city"),false);
+});
