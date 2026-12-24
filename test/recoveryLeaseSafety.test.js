@@ -13,7 +13,7 @@ test("failed recovery payload read releases the exact lease it claimed", async (
           idempotency_key:"idem-1",provider_key:"provider-1",provider_reference:null,
           recovery_attempt_count:0,action:"SUBMIT",target:"target-hash",
           payload_json:JSON.stringify({contextVaultObjectId:"vault-ref"}),
-          payload_hash:"payload-hash",state_version:3,capability:"TEST"
+          payload_hash:"payload-hash",state_version:3,capability:"TEST",operation_class:"GENERAL"
         }]}},
         async run(){statements.push({sql:this.sql,values:this.values});return {meta:{changes:1}};}
       };
