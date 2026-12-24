@@ -7,6 +7,11 @@ const readyTask={...previousTask,stateVersion:4,status:"READY_FOR_VALIDATION"};
 const proposal={taskId:"t1",stateVersion:3,intent:"search accommodation",requestedCapability:"ACCOMMODATION",
   requestedAction:"SEARCH",entities:{city:"Durban"},missingInformation:[]};
 
+test("action planning refuses to create a plan without a bound WhatsApp identity",async()=>{
+  await assert.rejects(()=>prepareInterpretedAction({proposal,previousTask,readyTask,
+    registry:{},executionStore:{}}),{code:"ACTION_PLANNING_DEPENDENCY_MISSING"});
+});
+
 test("unconfigured capability is reported without creating a plan",async()=>{
   let saved=0;
   const result=await prepareInterpretedAction({proposal,previousTask,readyTask,identityId:"i1",
