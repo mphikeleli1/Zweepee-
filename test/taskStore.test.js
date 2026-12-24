@@ -62,7 +62,7 @@ test("provider-required clarification is persisted in Vault and returns task to 
   const db={
     prepare(sql){let args=[];return {bind(...v){args=v;return this;},
       async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
-      async run(){return {meta:{changes:1};},sql,getArgs(){return args;}};},
+      async run(){return {meta:{changes:1}};},sql,getArgs(){return args;}};},
     async batch(statements){const q=statements[0],a=q.getArgs();row.status="NEEDS_INPUT";row.state_version++;
       row.pending_question=null;row.interpretation_json=a[0];row.updated_at=a[1];row.last_event_id=a[2];
       return [{meta:{changes:1}},{meta:{changes:1}}];}
