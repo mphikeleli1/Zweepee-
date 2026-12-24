@@ -114,8 +114,10 @@ export class D1TaskStore {
     const interpretation = {
       ...(current.lastInterpretation?.searchResults?{
         searchResults:current.lastInterpretation.searchResults,
-        searchSourceEvidence:current.lastInterpretation.searchSourceEvidence??null,
-        ...(current.lastInterpretation.applicationDraft?{applicationDraft:current.lastInterpretation.applicationDraft}:{})
+        searchSourceEvidence:current.lastInterpretation.searchSourceEvidence??null
+      }:{}),
+      ...(current.lastInterpretation?.applicationDraft?{
+        applicationDraft:current.lastInterpretation.applicationDraft
       }:{}),
       intent:proposal.intent,taskDisposition:proposal.taskDisposition,
       requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,
@@ -286,6 +288,99 @@ export class D1TaskStore {
     if(current.lastInterpretation.contextVaultObjectId)
       try{await this.vault.delete({actorId,objectId:current.lastInterpretation.contextVaultObjectId});}catch{}
     return this.get(taskId,actorId);
+  }
+
+  async issueDocumentConsentChallenge({taskId,actorId,identityId,pepper,ttlMs=300000}) {
+    if(!taskId||!actorId||!identityId||!pepper)throw new CoreError("DOCUMENT_CONSENT_INPUT_INVALID");
+    const current=await this.get(taskId,actorId);
+    if(!current||current.status!=="NEEDS_INPUT"||
+      current.lastInterpretation?.applicationDraft?.status!=="PREPARATION_ONLY"||
+      !(current.lastInterpretation.missingInformation??[]).includes("documentReviewConsent")||
+      !current.lastInterpretation.applicationDraft.applicantDocuments?.length)
+      throw new CoreError("DOCUMENT_CONSENT_NOT_EXPECTED");
+    const token="doc_"+crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
+      {name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const hash=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token))))
+      .map(value=>value.toString(16).padStart(2,"0")).join("");
+    const {contextVaultObjectId,...prior}=current.lastInterpretation;
+    const now=this.clock();
+    const context={...prior,documentConsentChallenge:{tokenHash:hash,identityId,
+      expiresAt:now+ttlMs,issuedAtVersion:current.stateVersion+1},
+      clarificationQuestion:"Please use the secure form to allow or decline extraction of your CV details. Nothing will be submitted."};
+    const stored=await this.vault.store({actorId,taskId,contentType:"application/json",filename:"task-context.json",
+      data:new TextEncoder().encode(JSON.stringify(context)),metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+    if(!stored?.objectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
+    const eventId=this.id();
+    const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
+      updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+      .bind(encode({contextVaultObjectId:stored.objectId}),now,eventId,taskId,actorId,current.stateVersion);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'DOCUMENT_CONSENT_REQUESTED',?,?,?,? WHERE EXISTS
+      (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)`)
+      .bind(eventId,actorId,taskId,current.stateVersion,current.stateVersion+1,
+        encode({scope:"EXTRACT_CV_DETAILS_FOR_APPLICATION_PREPARATION",identityId,expiresAt:now+ttlMs}),now,
+        taskId,actorId,current.stateVersion+1,eventId);
+    try {
+      const results=await this.db.batch([update,audit]);
+      if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)throw new CoreError("TASK_STATE_CONFLICT");
+    } catch(error) {
+      try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+      throw error;
+    }
+    if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+    return {token,task:await this.get(taskId,actorId)};
+  }
+
+  async consumeDocumentConsentChallenge({token,actorId,identityId,pepper,decision}) {
+    if(!token||!actorId||!identityId||!pepper||!["CONSENT","DECLINE"].includes(decision))
+      throw new CoreError("DOCUMENT_CONSENT_RESPONSE_INVALID");
+    const prefix="doc_";
+    if(!token.startsWith(prefix))throw new CoreError("DOCUMENT_CONSENT_TOKEN_INVALID");
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
+      {name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const hash=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token))))
+      .map(value=>value.toString(16).padStart(2,"0")).join("");
+    const row=await this.db.prepare("SELECT task_id FROM mrai_tasks WHERE actor_id=? AND status='NEEDS_INPUT'")
+      .bind(actorId).all();
+    for(const item of row.results??[]) {
+      const current=await this.get(item.task_id,actorId);
+      const challenge=current?.lastInterpretation?.documentConsentChallenge;
+      if(!challenge||challenge.identityId!==identityId||challenge.tokenHash!==hash||
+        challenge.expiresAt<=this.clock()||challenge.issuedAtVersion!==current.stateVersion)continue;
+      const {contextVaultObjectId,...prior}=current.lastInterpretation;
+      const context={...prior,documentConsentChallenge:null,documentReviewConsent:decision,
+        missingInformation:(prior.missingInformation??[]).filter(field=>field!=="documentReviewConsent"),
+        clarificationQuestion:decision==="CONSENT"
+          ?"Consent recorded. Your CV details may now be extracted for review. Nothing will be submitted."
+          :"You declined CV extraction. Your document remains securely stored and no details have been extracted."};
+      const stored=await this.vault.store({actorId,taskId:current.id,contentType:"application/json",
+        filename:"task-context.json",data:new TextEncoder().encode(JSON.stringify(context)),
+        metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      if(!stored?.objectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
+      const now=this.clock(),eventId=this.id();
+      const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
+        updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+        .bind(encode({contextVaultObjectId:stored.objectId}),now,eventId,current.id,actorId,current.stateVersion);
+      const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+        (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+        SELECT ?,?,?, ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_tasks
+          WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)`)
+        .bind(eventId,actorId,current.id,decision==="CONSENT"?"DOCUMENT_EXTRACTION_CONSENT_GRANTED":"DOCUMENT_EXTRACTION_CONSENT_DECLINED",
+          current.stateVersion,current.stateVersion+1,encode({scope:"EXTRACT_CV_DETAILS_FOR_APPLICATION_PREPARATION",
+            confirmationSource:"WHATSAPP_DOCUMENT_CONSENT_FLOW"}),now,current.id,actorId,current.stateVersion+1,eventId);
+      try {
+        const results=await this.db.batch([update,audit]);
+        if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)throw new CoreError("DOCUMENT_CONSENT_REPLAYED_OR_STALE");
+      } catch(error) {
+        try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+        throw error;
+      }
+      if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+      return {decision,task:await this.get(current.id,actorId)};
+    }
+    throw new CoreError("DOCUMENT_CONSENT_CHALLENGE_INVALID_EXPIRED_OR_USED");
   }
 
   async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {

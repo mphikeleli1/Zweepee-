@@ -18,6 +18,7 @@ import { D1ActionApprovalFlowStore } from "./security/actionApprovalFlowStore.js
 import { createActionApprovalFlowPrompt } from "./security/actionApprovalFlowPrompt.js";
 import { createActionApprovalProtocolHandler } from "./security/actionApprovalProtocolHandler.js";
 import { createCoreProtocolVerifier } from "./security/coreProtocolVerifier.js";
+import { createDocumentConsentFlow } from "./security/documentConsentFlow.js";
 import { WhatsAppCloudApi } from "./providers/whatsappCloudApi.js";
 import { createJobBoardSearchAdapter } from "./providers/jobBoardSearchAdapter.js";
 import { handleWhatsAppWebhook } from "./transport/whatsappWebhook.js";
@@ -60,7 +61,12 @@ function createRuntime(env) {
     actionApprovalHandler=createActionApprovalProtocolHandler({challengeStore:approvalChallenges,
       executionStore:execution,adapters,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
   }
-  const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler});
+  const documentConsent=env.DOCUMENT_CONSENT_PEPPER&&env.WHATSAPP_DOCUMENT_CONSENT_FLOW_ID
+    ?createDocumentConsentFlow({tasks,whatsapp,pepper:env.DOCUMENT_CONSENT_PEPPER,
+      flowId:env.WHATSAPP_DOCUMENT_CONSENT_FLOW_ID,
+      sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})}):null;
+  const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler,
+    documentConsentHandler:documentConsent?.handle??null});
   const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
   const transcribeVoice=createVoiceTranscriber({ai:env.AI,model:env.VOICE_TRANSCRIPTION_MODEL||"@cf/openai/whisper-large-v3-turbo"});
   const extractModality=createModalityExtractor({ai:env.AI});
@@ -208,7 +214,13 @@ function createRuntime(env) {
             if(activeTask?.status==="NEEDS_INPUT"&&activeTask.lastInterpretation?.applicationDraft?.status==="PREPARATION_ONLY") {
               const attached=await tasks.attachApplicationDocument({taskId:activeTask.id,actorId:event.actorId,
                 expectedVersion:activeTask.stateVersion,bytes:media.bytes,mimeType:media.mimeType});
-              await whatsapp.sendText({recipient:event.from,text:attached.pendingQuestion});
+              if(!documentConsent) {
+                await whatsapp.sendText({recipient:event.from,
+                  text:"Your CV is securely attached, but the secure document-permission form is not configured. I will not extract its contents. Nothing has been submitted."});
+                return {status:"DOCUMENT_CONSENT_NOT_CONFIGURED",task:attached};
+              }
+              await documentConsent.request({actorId:event.actorId,identityId:event.identityId,
+                recipient:event.from,taskId:attached.id});
               return {status:"APPLICATION_DOCUMENT_SECURELY_ATTACHED",task:attached};
             }
           }

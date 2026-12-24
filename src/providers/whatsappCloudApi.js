@@ -93,6 +93,20 @@ export class WhatsAppCloudApi {
     if(!result?.messages?.[0]?.id)throw new CoreError("WHATSAPP_APPROVAL_FLOW_RECEIPT_MISSING");
     return {messageId:result.messages[0].id};
   }
+  async sendDocumentConsentFlow({recipient,flowId,flowToken}) {
+    const payload={messaging_product:"whatsapp",recipient_type:"individual",to:recipient,type:"interactive",
+      interactive:{type:"flow",body:{text:"Choose whether mrAI may extract relevant details from your uploaded document for this task. This does not submit anything."},
+        action:{name:"flow",parameters:{flow_message_version:"3",flow_id:flowId,
+          flow_cta:"Review document permission",flow_token:flowToken,flow_action:"navigate"}}}};
+    const response=await this.fetchImpl(`https://graph.facebook.com/${this.graphVersion}/${this.phoneNumberId}/messages`,{
+      method:"POST",headers:{authorization:`Bearer ${this.accessToken}`,"content-type":"application/json"},
+      body:JSON.stringify(payload)
+    });
+    if(!response.ok)throw new CoreError("WHATSAPP_DOCUMENT_CONSENT_FLOW_DELIVERY_FAILED");
+    const result=await response.json();
+    if(!result?.messages?.[0]?.id)throw new CoreError("WHATSAPP_DOCUMENT_CONSENT_FLOW_RECEIPT_MISSING");
+    return {messageId:result.messages[0].id};
+  }
   async sendText({recipient,text}) {
     const response=await this.fetchImpl(`https://graph.facebook.com/${this.graphVersion}/${this.phoneNumberId}/messages`,{
       method:"POST",headers:{authorization:`Bearer ${this.accessToken}`,"content-type":"application/json"},
