@@ -14,7 +14,7 @@ function normalize(message,phoneNumberId) {
   if(message.type==="text")return {...base,kind:"FREEFORM_TEXT",text:message.text?.body??""};
   if(message.type==="audio")return {...base,kind:"VOICE_NOTE",media:{id:message.audio?.id,mimeType:message.audio?.mime_type}};
   if(message.type==="image")return {...base,kind:"IMAGE",media:{id:message.image?.id},caption:message.image?.caption??""};
-  if(message.type==="document")return {...base,kind:"DOCUMENT",media:{id:message.document?.id},fileName:message.document?.filename};
+  if(message.type==="document")return {...base,kind:"DOCUMENT",media:{id:message.document?.id},fileName:message.document?.filename,caption:message.document?.caption??""};
   if(message.type==="location")return {...base,kind:"LOCATION",location:message.location};
   if(message.type==="interactive"||message.type==="button")return {...base,kind:"PROTOCOL",interaction:message.interactive??message.button};
   return {...base,kind:"UNSUPPORTED"};
