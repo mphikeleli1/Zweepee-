@@ -9,7 +9,7 @@ export class D1CapabilityRegistry {
   async list({capability,action}) {
     if(!capability||!action)throw new CoreError("CAPABILITY_LOOKUP_INCOMPLETE");
     const rows=await this.db.prepare(`SELECT capability_key,action_key,provider_key,readiness,
-      integration_type,authority_source,requires_human,verified_at,verification_expires_at,
+      integration_type,authority_source,requires_human,execution_mode,verified_at,verification_expires_at,
       configuration_version,metadata_json FROM mrai_provider_capabilities
       WHERE capability_key=? AND action_key=? AND readiness<>'RETIRED'
       ORDER BY CASE integration_type WHEN 'DIRECT_API' THEN 0 WHEN 'OFFICIAL_PORTAL' THEN 1
@@ -26,7 +26,7 @@ export class D1CapabilityRegistry {
     const viableDirect=direct.filter(c=>["VERIFIED","CONFIGURED","PREPARATION_ONLY"].includes(c.readiness));
     if(viableDirect.length) {
       const ready=viableDirect.find(c=>c.executable&&adapters?.[c.provider_key]);
-      if(ready)return {status:"READY",providerKey:ready.provider_key,capability:ready};
+      if(ready)return {status:"READY",providerKey:ready.provider_key,capability:ready,executionMode:ready.execution_mode};
       return {status:"PREPARATION_ONLY",candidates:viableDirect};
     }
     const thirdParty=candidates.filter(c=>c.integration_type==="THIRD_PARTY");
@@ -42,6 +42,15 @@ export async function prepareProviderAction({registry,adapters,capability,action
   const resolution=await registry.resolve({capability,action,adapters});
   if(resolution.status!=="READY")return resolution;
   const adapter=adapters[resolution.providerKey];
+  if(resolution.executionMode==="READ_ONLY") {
+    assertReadOnlyProviderAdapter(adapter,{providerKey:resolution.providerKey,capability,action});
+    const result=await adapter.read({capability,action,request});
+    if(!result||typeof result.summary!=="string"||!result.summary.trim()||result.summary.length>5000||
+      !Array.isArray(result.results)||result.results.length>20)
+      throw new CoreError("READ_ONLY_PROVIDER_RESULT_INVALID");
+    return {status:"READ_ONLY_RESULT",providerKey:resolution.providerKey,summary:result.summary.trim(),
+      results:result.results,sourceEvidence:result.sourceEvidence??null};
+  }
   assertProviderAdapter(adapter,{providerKey:resolution.providerKey,capability,action});
   const proposal=await adapter.prepare({capability,action,request});
   if(!proposal||proposal.capability!==capability||proposal.action!==action||

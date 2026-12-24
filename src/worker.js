@@ -115,7 +115,8 @@ function createRuntime(env) {
         }
       }
       let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
-      if(actionResult.status==="NOT_CONFIGURED")reply="I understand the request, but this service is not connected yet. Nothing has been started or submitted.";
+      if(actionResult.status==="READ_ONLY_RESULT")reply=actionResult.summary;
+      else if(actionResult.status==="NOT_CONFIGURED")reply="I understand the request, but this service is not connected yet. Nothing has been started or submitted.";
       else if(actionResult.status==="UNAVAILABLE")reply="That service is currently unavailable. Nothing has been started or submitted.";
       else if(actionResult.status==="VAULT_UNAVAILABLE")reply="I cannot safely prepare this action because secure storage is not configured. Nothing has been submitted.";
       else if(actionResult.status==="PREPARATION_ONLY")reply="I cannot prepare or submit this through a verified provider yet. Nothing has been prepared or submitted.";

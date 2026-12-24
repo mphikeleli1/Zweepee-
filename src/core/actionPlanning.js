@@ -14,6 +14,8 @@ export async function prepareInterpretedAction({proposal,previousTask,readyTask,
   const prepared=await prepareProviderAction({registry,adapters,capability:proposal.requestedCapability,
     action:proposal.requestedAction,request:{actorId:readyTask.actorId,taskId:readyTask.id,
       stateVersion:readyTask.stateVersion,entities:proposal.entities,intent:proposal.intent}});
+  if(prepared.status==="READ_ONLY_RESULT")return {status:prepared.status,capability:proposal.requestedCapability,
+    action:proposal.requestedAction,summary:prepared.summary,results:prepared.results,sourceEvidence:prepared.sourceEvidence};
   if(prepared.status!=="PREPARED")return {status:prepared.status,capability:proposal.requestedCapability,
     action:proposal.requestedAction};
   const payloadHash=await hashActionPayload(prepared.payload);
