@@ -66,6 +66,11 @@ function createRuntime(env) {
     async interpret(event) {
       const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
       const proposal=await gateway({event,task});
+      if(Object.keys(proposal.entities??{}).length&&!tasks.vault) {
+        await whatsapp.sendText({recipient:event.from,
+          text:"I cannot safely retain those details because secure storage is not configured. Nothing has been started. Please try again later."});
+        return {status:"BLOCKED_SECURE_STORAGE"};
+      }
       let workingTask=task;
       let boundProposal=proposal;
       if(proposal.taskDisposition==="NEW_TASK"&&task.lastInterpretation) {
@@ -73,16 +78,32 @@ function createRuntime(env) {
           expectedTaskId:task.id,capability:proposal.requestedCapability??"PERSONAL_ASSISTANCE"});
         boundProposal={...proposal,taskId:workingTask.id,stateVersion:workingTask.stateVersion};
       }
-      const updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
-        expectedVersion:workingTask.stateVersion,proposal:boundProposal});
+      let updated;
+      try {
+        updated=await tasks.applyInterpretation({taskId:workingTask.id,actorId:event.actorId,
+          expectedVersion:workingTask.stateVersion,proposal:boundProposal});
+      } catch(error) {
+        if(error?.code==="TASK_CONTEXT_VAULT_UNAVAILABLE") {
+          await whatsapp.sendText({recipient:event.from,
+            text:"I cannot safely retain those details because secure storage is unavailable. Nothing has been started."});
+          return {status:"BLOCKED_SECURE_STORAGE"};
+        }
+        throw error;
+      }
       let actionResult={status:"NO_ACTION_REQUESTED"};
       if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability&&boundProposal.requestedAction) {
-        actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
-          registry:capabilities,adapters,executionStore:execution});
+        try {
+          actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
+            registry:capabilities,adapters,executionStore:execution});
+        } catch(error) {
+          if(error?.code==="ACTION_PLAN_VAULT_UNAVAILABLE")actionResult={status:"VAULT_UNAVAILABLE"};
+          else throw error;
+        }
       }
       let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
       if(actionResult.status==="NOT_CONFIGURED")reply="I understand the request, but this service is not connected yet. Nothing has been started or submitted.";
       else if(actionResult.status==="UNAVAILABLE")reply="That service is currently unavailable. Nothing has been started or submitted.";
+      else if(actionResult.status==="VAULT_UNAVAILABLE")reply="I cannot safely prepare this action because secure storage is not configured. Nothing has been submitted.";
       else if(actionResult.status==="PREPARATION_ONLY")reply="I cannot prepare or submit this through a verified provider yet. Nothing has been prepared or submitted.";
       else if(actionResult.status==="REVIEW_REQUIRED") {
         reply=actionResult.summary;
