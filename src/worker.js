@@ -2,6 +2,8 @@ import { CoreError, routeInbound } from "./core/index.js";
 import { D1TaskStore } from "./core/d1TaskStore.js";
 import { D1ExecutionStore } from "./core/d1ExecutionStore.js";
 import { D1ConversationStore } from "./core/d1ConversationStore.js";
+import { D1CapabilityRegistry } from "./core/d1CapabilityRegistry.js";
+import { prepareInterpretedAction } from "./core/actionPlanning.js";
 import { createInterpretationGateway } from "./core/interpretationGateway.js";
 import { createCloudflareAiInterpreter } from "./ai/cloudflareAiInterpreter.js";
 import { D1ChannelIdentityStore } from "./security/channelIdentityStore.js";
@@ -17,6 +19,7 @@ import { runRecoverySweep } from "./core/recovery.js";
 function createRuntime(env) {
   if(!env.DB)throw new CoreError("CORE_D1_BINDING_MISSING");
   const tasks=new D1TaskStore(env.DB),execution=new D1ExecutionStore(env.DB);
+  const capabilities=new D1CapabilityRegistry(env.DB);
   const conversations=new D1ConversationStore(env.DB,tasks);
   const identities=new D1ChannelIdentityStore(env.DB,{identityPepper:env.IDENTITY_PEPPER});
   const pins=new D1PinStore(env.DB,{pepper:env.PIN_PEPPER});
@@ -28,15 +31,25 @@ function createRuntime(env) {
     requestPinFlow,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
   const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler});
   const gateway=createInterpretationGateway({model:createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL})});
+  const adapters={};
   const corePorts={
     async interpret(event) {
       const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
       const proposal=await gateway({event,task});
       const updated=await tasks.applyInterpretation({taskId:task.id,actorId:event.actorId,
         expectedVersion:task.stateVersion,proposal});
-      const reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
+      let actionResult={status:"NO_ACTION_REQUESTED"};
+      if(!proposal.missingInformation.length&&proposal.requestedCapability&&proposal.requestedAction) {
+        actionResult=await prepareInterpretedAction({proposal,previousTask:task,readyTask:updated,
+          registry:capabilities,adapters,executionStore:execution});
+      }
+      let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
+      if(actionResult.status==="NOT_CONFIGURED")reply="I understand the request, but this service is not connected yet. Nothing has been started or submitted.";
+      else if(actionResult.status==="UNAVAILABLE")reply="That service is currently unavailable. Nothing has been started or submitted.";
+      else if(actionResult.status==="PREPARATION_ONLY")reply="I can help prepare this request, but its provider is not verified for execution. Nothing has been submitted.";
+      else if(actionResult.status==="REVIEW_REQUIRED")reply="I've prepared a request for your review. No external action has been taken. A secure approval step is still required before anything can be submitted.";
       await whatsapp.sendText({recipient:event.from,text:reply});
-      return updated;
+      return {task:updated,actionResult};
     },
     async handleModality(event) {
       if(event.kind==="LOCATION") {
@@ -66,7 +79,7 @@ export default {
   async scheduled(controller,env,ctx) {
     if(!env.DB)return;
     const execution=new D1ExecutionStore(env.DB);
-    const adapters=env.PROVIDER_ADAPTERS??{};
+    const adapters={};
     ctx.waitUntil(runRecoverySweep({store:execution,adapters,limit:20}));
   }
 };

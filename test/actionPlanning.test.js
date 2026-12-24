@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { prepareInterpretedAction } from "../src/core/actionPlanning.js";
+
+const previousTask={id:"t1",actorId:"a1",stateVersion:3,status:"NEEDS_INPUT"};
+const readyTask={...previousTask,stateVersion:4,status:"READY_FOR_VALIDATION"};
+const proposal={taskId:"t1",stateVersion:3,intent:"search accommodation",requestedCapability:"ACCOMMODATION",
+  requestedAction:"SEARCH",entities:{city:"Durban"},missingInformation:[]};
+
+test("unconfigured capability is reported without creating a plan",async()=>{
+  let saved=0;
+  const result=await prepareInterpretedAction({proposal,previousTask,readyTask,
+    registry:{async resolve(){return {status:"NOT_CONFIGURED"};}},adapters:{},
+    executionStore:{async savePlan(){saved++;}}});
+  assert.equal(result.status,"NOT_CONFIGURED");assert.equal(saved,0);
+});
+
+test("prepared provider action becomes an immutable hashed review plan",async()=>{
+  let saved;
+  const adapter={providerKey:"provider-1",supports:()=>true,async prepare(){return {
+    capability:"ACCOMMODATION",action:"SEARCH",target:"provider-search",payload:{city:"Durban"}
+  };}};
+  const result=await prepareInterpretedAction({proposal,previousTask,readyTask,
+    registry:{async resolve(){return {status:"READY",providerKey:"provider-1"};}},adapters:{"provider-1":adapter},
+    executionStore:{async savePlan(value){saved=value;return {planId:"p1",...value};}}});
+  assert.equal(result.status,"REVIEW_REQUIRED");assert.equal(saved.payload.city,"Durban");
+  assert.match(saved.payloadHash,/^[a-f0-9]{64}$/);assert.equal(result.plan.payload,undefined);
+});
+
+test("stale proposal cannot prepare a provider action",async()=>{
+  await assert.rejects(()=>prepareInterpretedAction({proposal:{...proposal,stateVersion:2},previousTask,readyTask,
+    registry:{},executionStore:{}}),{code:"ACTION_PROPOSAL_TASK_BINDING_INVALID"});
+});
