@@ -1,4 +1,5 @@
 import { CoreError } from "./index.js";
+import { hashActionPayload } from "./d1ExecutionStore.js";
 const encode = (value) => JSON.stringify(value ?? {});
 const decode = (value) => value == null ? null : JSON.parse(value);
 
@@ -466,8 +467,7 @@ export class D1TaskStore {
       current.lastInterpretation.documentReviewConsent!=="CONSENT"||
       !current.lastInterpretation.missingInformation?.includes("applicantProfileReview")||
       profile.reviewStatus==="CONFIRMED")throw new CoreError("APPLICANT_PROFILE_REVIEW_NOT_EXPECTED");
-    const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
-      new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
+    const profileHash=await hashActionPayload(profile);
     const token="prf_"+crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
     const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
       {name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -514,15 +514,13 @@ export class D1TaskStore {
       if(!challenge||challenge.tokenHash!==tokenHash||challenge.identityId!==identityId||
         challenge.expiresAt<=this.clock()||challenge.issuedAtVersion!==current.stateVersion)continue;
       const profile=current.lastInterpretation.applicantProfile;
-      const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
-        new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
+      const profileHash=await hashActionPayload(profile);
       if(profileHash!==challenge.profileHash)throw new CoreError("APPLICANT_PROFILE_CHANGED_SINCE_REVIEW");
       const vacancy=current.lastInterpretation.applicationDraft?.vacancy;
       if(!vacancy?.id||typeof vacancy.id!=="string")
         throw new CoreError("APPLICANT_PROFILE_VACANCY_BINDING_MISSING");
       const {contextVaultObjectId,...prior}=current.lastInterpretation;
-      const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
-        new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
+      const profileHash=await hashActionPayload(profile);
       const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":"DECLINED",
         confirmedForVacancyId:decision==="CONFIRM"?vacancy.id:null,
         confirmedProfileHash:decision==="CONFIRM"?profileHash:null};

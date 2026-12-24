@@ -132,10 +132,20 @@ export class D1ExecutionStore {
     const taskCapability=await this.db.prepare("SELECT capability FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(plan.task_id,actorId).first();
     const payloadReference=JSON.parse(plan.payload_json);
-    const secret=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});
-    const planPayload=JSON.parse(new TextDecoder().decode(secret.data)).payload;
+    if(typeof payloadReference?.contextVaultObjectId!=="string"||!this.vault)
+      throw new CoreError("ACTION_PLAN_PAYLOAD_VAULT_UNAVAILABLE");
+    let storedPlan;
+    try{storedPlan=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});}
+    catch{throw new CoreError("ACTION_PLAN_VAULT_READ_FAILED");}
+    let secret;
+    try{secret=JSON.parse(new TextDecoder().decode(storedPlan.data));}
+    catch{throw new CoreError("ACTION_PLAN_SECRET_INVALID");}
+    if(typeof secret?.target!=="string"||!secret.payload||
+      await hashActionPayload(secret.payload)!==plan.payload_hash||
+      await hashActionPayload({target:secret.target})!==plan.target)
+      throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     await this.assertApplicationProfileConfirmed({actorId,taskId:plan.task_id,action:plan.action,
-      capability:taskCapability?.capability,payload:planPayload});
+      capability:taskCapability?.capability,payload:secret.payload});
     const now=this.clock(), attemptId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approvals SET status='CONSUMED',consumed_at=?,consumed_attempt_id=?
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
