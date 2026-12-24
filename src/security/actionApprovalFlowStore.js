@@ -30,25 +30,35 @@ export class D1ActionApprovalFlowStore {
   async inspect({token,actorId,identityId}) {
     if(!token||!actorId||!identityId)throw new CoreError("ACTION_APPROVAL_FLOW_INPUT_INVALID");
     const tokenHash=await digest(token,this.pepper),now=this.clock();
-    const row=await this.db.prepare(`SELECT plan_id FROM mrai_action_approval_challenges
-      WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?`)
-      .bind(tokenHash,actorId,identityId,now).first();
-    if(!row)throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
-    return {planId:row.plan_id};
+    const row=await this.db.prepare(`SELECT plan_id,consumed_at,expires_at,result_json FROM mrai_action_approval_challenges
+      WHERE token_hash=? AND actor_id=? AND identity_id=?`)
+      .bind(tokenHash,actorId,identityId).first();
+    if(!row||(!row.consumed_at&&row.expires_at<=now)||(row.consumed_at&&!row.result_json))
+      throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
+    return {planId:row.plan_id,replayed:!!row.consumed_at};
   }
   async consume({token,actorId,identityId,decision}) {
     if(!token||!actorId||!identityId||!["APPROVE","DECLINE"].includes(decision))
       throw new CoreError("ACTION_APPROVAL_RESPONSE_INVALID");
     const tokenHash=await digest(token,this.pepper),now=this.clock();
     const challenge=await this.db.prepare(`SELECT * FROM mrai_action_approval_challenges
-      WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?`)
-      .bind(tokenHash,actorId,identityId,now).first();
-    if(!challenge)throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
+      WHERE token_hash=? AND actor_id=? AND identity_id=?`)
+      .bind(tokenHash,actorId,identityId).first();
+    if(!challenge||(!challenge.consumed_at&&challenge.expires_at<=now))
+      throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
+    if(challenge.consumed_at) {
+      if(challenge.decision!==decision||!challenge.result_json)
+        throw new CoreError("ACTION_APPROVAL_CHALLENGE_REPLAYED");
+      let prior;
+      try{prior=JSON.parse(challenge.result_json);}catch{throw new CoreError("ACTION_APPROVAL_RESULT_INVALID");}
+      return {...prior,replayed:true};
+    }
     if(decision==="DECLINE") {
       const eventId=this.id();
-      const update=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?
+      const declineResult={status:"DECLINED",planId:challenge.plan_id};
+      const update=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?,decision='DECLINE',result_json=?
         WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?`)
-        .bind(now,tokenHash,actorId,identityId,now);
+        .bind(now,JSON.stringify(declineResult),tokenHash,actorId,identityId,now);
       const audit=this.db.prepare(`INSERT INTO mrai_audit_events
         (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
         SELECT ?,?,?, 'ACTION_APPROVAL_DECLINED',?,?,?,?
@@ -60,10 +70,11 @@ export class D1ActionApprovalFlowStore {
           tokenHash,actorId,identityId,now);
       const results=await this.db.batch([update,audit]);
       if(results.some(r=>r?.meta?.changes!==1))throw new CoreError("ACTION_APPROVAL_CHALLENGE_REPLAYED");
-      return {status:"DECLINED",planId:challenge.plan_id};
+      return declineResult;
     }
     const consentId=this.id(),approvalId=this.id(),eventId=this.id();
-    const consume=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?
+    const approvedResult={status:"APPROVED",approvalId,planId:challenge.plan_id,taskId:challenge.task_id};
+    const consume=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?,decision='APPROVE',result_json=?
       WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?
       AND EXISTS(SELECT 1 FROM mrai_channel_sessions s WHERE s.identity_id=? AND s.actor_id=?
         AND s.revoked_at IS NULL AND s.auth_expires_at>?)
@@ -71,7 +82,7 @@ export class D1ActionApprovalFlowStore {
         AND t.state_version=?)
       AND EXISTS(SELECT 1 FROM mrai_action_plans p WHERE p.plan_id=? AND p.actor_id=? AND p.task_id=?
         AND p.action=? AND p.target=? AND p.payload_hash=? AND p.state_version=?)`)
-      .bind(now,tokenHash,actorId,identityId,now,identityId,actorId,now,challenge.task_id,actorId,
+      .bind(now,JSON.stringify(approvedResult),tokenHash,actorId,identityId,now,identityId,actorId,now,challenge.task_id,actorId,
         challenge.state_version,challenge.plan_id,actorId,challenge.task_id,challenge.action,challenge.target,
         challenge.payload_hash,challenge.state_version);
     const consent=this.db.prepare(`INSERT INTO mrai_consent_evidence
@@ -108,6 +119,6 @@ export class D1ActionApprovalFlowStore {
         challenge.action,challenge.target,challenge.payload_hash);
     const results=await this.db.batch([consume,consent,approval,audit]);
     if(results.some(r=>r?.meta?.changes!==1))throw new CoreError("ACTION_APPROVAL_ATOMIC_COMMIT_FAILED");
-    return {status:"APPROVED",approvalId,planId:challenge.plan_id,taskId:challenge.task_id};
+    return approvedResult;
   }
 }
