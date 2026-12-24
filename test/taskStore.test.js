@@ -214,3 +214,40 @@ test("applicant profile review challenge rejects expiry and stale task versions"
   row.state_version++;
   await assert.rejects(store.consumeApplicantProfileReview({token:stale.token,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",decision:"DECLINE"}),error=>error.code==="APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
 });
+
+
+test("declining an applicant profile permanently marks it unusable for this application task",async()=>{
+  const row={task_id:"decline-task",actor_id:"decline-actor",capability:"EMPLOYMENT",status:"NEEDS_INPUT",
+    state_version:2,interpretation_json:JSON.stringify({contextVaultObjectId:"decline-ctx"}),
+    created_at:1,updated_at:2,last_event_id:null};
+  const objects={"decline-ctx":new TextEncoder().encode(JSON.stringify({
+    entities:{},missingInformation:["applicantProfileReview"],documentReviewConsent:"CONSENT",
+    applicationDraft:{status:"PREPARATION_ONLY"},
+    applicantProfile:{fullName:"Example Person",email:null,phone:null,location:null,
+      professionalSummary:null,workExperience:[],qualifications:[],skills:[]}
+  }))};
+  let n=0,now=100;
+  const vault={
+    async read({objectId}){return {data:objects[objectId]};},
+    async store({data}){const objectId="decline-ctx-"+(++n);objects[objectId]=new Uint8Array(data);return {objectId};},
+    async delete({objectId}){delete objects[objectId];}
+  };
+  const db={
+    prepare(sql){let args=[];return {bind(...values){args=values;return this;},
+      async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
+      async all(){return {results:sql.includes("SELECT task_id FROM mrai_tasks")?[{task_id:row.task_id}]:[]};},
+      async run(){return {meta:{changes:1};},getArgs(){return args;}};},
+    async batch(statements){const a=statements[0].getArgs();row.interpretation_json=a[0];
+      row.updated_at=a[1];row.last_event_id=a[2];row.state_version++;
+      return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const store=new D1TaskStore(db,{vault,clock:()=>now,id:()=> "decline-audit-"+(++n)});
+  const issued=await store.issueApplicantProfileReview({taskId:row.task_id,actorId:row.actor_id,
+    identityId:"identity-decline",pepper:"review-pepper"});
+  const declined=await store.consumeApplicantProfileReview({token:issued.token,actorId:row.actor_id,
+    identityId:"identity-decline",pepper:"review-pepper",decision:"DECLINE"});
+  assert.equal(declined.task.lastInterpretation.applicantProfile.reviewStatus,"DECLINED");
+  assert.equal(declined.task.lastInterpretation.missingInformation.length,0);
+  assert.match(declined.task.pendingQuestion,/will not be used/);
+  assert.equal(declined.task.lastInterpretation.applicantProfileReviewChallenge,null);
+});
