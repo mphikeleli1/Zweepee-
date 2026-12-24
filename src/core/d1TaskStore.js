@@ -191,6 +191,9 @@ export class D1TaskStore {
       throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
     }
     const eventId=this.id(),now=this.clock();
+    const auditEvidence={missingField:field,contextEncrypted:true};
+    if(Array.isArray(contextPatch.searchResults))auditEvidence.resultCount=contextPatch.searchResults.length;
+    if(contextPatch.searchSourceEvidence)auditEvidence.readOnlySearch=contextPatch.searchSourceEvidence;
     const update=this.db.prepare(`UPDATE mrai_tasks SET status='NEEDS_INPUT',state_version=state_version+1,
       pending_question=NULL,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
@@ -201,7 +204,7 @@ export class D1TaskStore {
       WHERE EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
       AND NOT EXISTS(SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
-        encode({missingField:field,contextEncrypted:true}),now,taskId,actorId,expectedVersion+1,eventId,eventId);
+        encode(auditEvidence),now,taskId,actorId,expectedVersion+1,eventId,eventId);
     let results;
     try{results=await this.db.batch([update,audit]);}
     catch(error){try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}throw error;}
