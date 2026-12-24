@@ -161,6 +161,53 @@ export class D1TaskStore {
     return this.get(taskId,actorId);
   }
 
+  async requestInput({taskId,actorId,expectedVersion,field,question}) {
+    if(!taskId||!actorId||!Number.isInteger(expectedVersion)||!field||!question)
+      throw new CoreError("TASK_INPUT_REQUEST_INVALID");
+    const current=await this.get(taskId,actorId);
+    if(!current)throw new CoreError("TASK_NOT_FOUND");
+    if(current.stateVersion!==expectedVersion)throw new CoreError("STALE_TASK_VERSION");
+    if(current.status!=="READY_FOR_VALIDATION"||!current.lastInterpretation)
+      throw new CoreError("TASK_NOT_READY_FOR_CLARIFICATION");
+    if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+    const missing=[...new Set([...(current.lastInterpretation.missingInformation??[]),field])];
+    const context={...current.lastInterpretation,missingInformation:missing,clarificationQuestion:question};
+    let contextVaultObjectId;
+    try {
+      const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+        filename:"task-context.json",data:new TextEncoder().encode(JSON.stringify(context)),
+        metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      if(typeof stored?.objectId!=="string"||!stored.objectId)
+        throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
+      contextVaultObjectId=stored.objectId;
+    } catch(error) {
+      if(error?.code==="TASK_CONTEXT_VAULT_WRITE_INVALID")throw error;
+      throw new CoreError("TASK_CONTEXT_VAULT_WRITE_FAILED");
+    }
+    const eventId=this.id(),now=this.clock();
+    const update=this.db.prepare(`UPDATE mrai_tasks SET status='NEEDS_INPUT',state_version=state_version+1,
+      pending_question=NULL,interpretation_json=?,updated_at=?,last_event_id=?
+      WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'`)
+      .bind(encode({contextVaultObjectId}),now,eventId,taskId,actorId,expectedVersion);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'INPUT_REQUIRED',?,?,?,?
+      WHERE EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
+      AND NOT EXISTS(SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
+      .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
+        encode({missingField:field,contextEncrypted:true}),now,taskId,actorId,expectedVersion+1,eventId,eventId);
+    let results;
+    try{results=await this.db.batch([update,audit]);}
+    catch(error){try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}throw error;}
+    if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1) {
+      try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+      throw new CoreError("TASK_STATE_CONFLICT");
+    }
+    const previousVaultObjectId=current.lastInterpretation.contextVaultObjectId;
+    if(previousVaultObjectId)try{await this.vault.delete({actorId,objectId:previousVaultObjectId});}catch{}
+    return this.get(taskId,actorId);
+  }
+
   async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {
     if (![actorId,taskId,action,target,payloadHash,purpose,confirmationSource].every(Boolean)) {
       throw new CoreError("CONSENT_EVIDENCE_INCOMPLETE");
