@@ -4,7 +4,7 @@
 
 The first end-to-end capability is employment search, beginning with drone-specialist roles. The universal interpretation gateway extracts a canonical `entities.role` and `entities.location`; if either is missing, it asks a focused question before the search adapter is called.
 
-The search adapter is read-only. It does not create an action plan, request approval, submit an application or change an external record. Search results are shown only when returned by a configured employer feed. An empty result is not represented as proof that no jobs exist elsewhere.
+The search adapter is read-only. It does not create an action plan, request approval, submit an application or change an external record. Its returned listings and source-check evidence are retained in the same task's encrypted Vault context, so the next WhatsApp reply can select an exact result without starting a parallel journey. A selected vacancy ID is resolved only against those stored results; invented IDs are rejected. Search results are shown only when returned by a configured employer feed. An empty result is not represented as proof that no jobs exist elsewhere.
 
 ## Direct source adapters
 
@@ -28,7 +28,7 @@ Migration 0015 seeds `EMPLOYMENT / SEARCH / sa-job-board-search` as `NOT_CONFIGU
 }
 ```
 
-Do not mark the capability `VERIFIED` until each configured employer feed has been checked and its source identity, listing fields and job URLs have been confirmed. The adapter is registered in code, but no employer source list is configured yet; therefore the capability remains unavailable for live searches.
+Do not mark the capability `VERIFIED` until each configured employer feed has been checked and its source identity, listing fields and job URLs have been confirmed. The adapter is registered in code, but no employer source list is configured yet; therefore the capability remains unavailable for live searches. The first employer-source increment must configure and verify real public feeds before any vacancy is shown.
 
 ## Applications
 
