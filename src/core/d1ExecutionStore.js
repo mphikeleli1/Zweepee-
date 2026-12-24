@@ -75,7 +75,7 @@ export class D1ExecutionStore {
     const stored=await this.vault.read({actorId,objectId:reference.contextVaultObjectId});
     return {receiptId:row.receipt_id,attemptId:row.attempt_id,taskId:row.task_id,
       providerKey:row.provider_key,providerReference:row.provider_reference,
-      receipt:JSON.parse(new TextDecoder().decode(stored.data)),verifiedAt:row.verified_at};
+      receipt:JSON.parse(new TextDecoder().decode(stored.data)).receipt,verifiedAt:row.verified_at};
   }
 
   async beginExecution({ planId, actorId, approvalId, idempotencyKey }) {
@@ -192,7 +192,7 @@ export class D1ExecutionStore {
     let storedReceipt;
     try {
       storedReceipt=await this.vault.store({actorId,taskId:attempt.task_id,contentType:"application/json",
-        filename:"provider-receipt.json",data:new TextEncoder().encode(json(receipt)),
+        filename:"provider-receipt.json",data:new TextEncoder().encode(json({providerReference,receipt})),
         metadata:{purpose:"verified-provider-receipt",schemaVersion:1,attemptId}});
     } catch {
       await this.markUncertain({attemptId,actorId,failureCode:"RECEIPT_VAULT_WRITE_FAILED"});
@@ -205,13 +205,13 @@ export class D1ExecutionStore {
         recovery_lease_token=NULL,recovery_lease_expires_at=NULL
         WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')
         AND (? IS NULL OR recovery_lease_token=?)`)
-        .bind(providerReference,now,attemptId,actorId,leaseToken,leaseToken),
+        .bind(providerReferenceHash,now,attemptId,actorId,leaseToken,leaseToken),
       this.db.prepare(`INSERT INTO mrai_execution_receipts
         (receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at)
         SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_execution_attempts
           WHERE attempt_id=? AND actor_id=? AND status='SUCCEEDED' AND provider_reference=?)`)
-        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReference,receiptReference,now,
-          attemptId,actorId,providerReference),
+        .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReferenceHash,receiptReference,now,
+          attemptId,actorId,providerReferenceHash),
       this.db.prepare(`UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=?
         WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?
         AND EXISTS(SELECT 1 FROM mrai_execution_receipts WHERE attempt_id=? AND actor_id=?)`)
