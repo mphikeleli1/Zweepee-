@@ -45,13 +45,24 @@ export class D1ActionApprovalFlowStore {
       .bind(tokenHash,actorId,identityId,now).first();
     if(!challenge)throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
     if(decision==="DECLINE") {
-      const declined=await this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?
+      const eventId=this.id();
+      const update=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?
         WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?`)
-        .bind(now,tokenHash,actorId,identityId,now).run();
-      if(declined.meta?.changes!==1)throw new CoreError("ACTION_APPROVAL_CHALLENGE_REPLAYED");
+        .bind(now,tokenHash,actorId,identityId,now);
+      const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+        (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+        SELECT ?,?,?, 'ACTION_APPROVAL_DECLINED',?,?,?,?
+        WHERE EXISTS(SELECT 1 FROM mrai_action_approval_challenges
+          WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at=?)`)
+        .bind(eventId,actorId,challenge.task_id,challenge.state_version,challenge.state_version,
+          JSON.stringify({planId:challenge.plan_id,action:challenge.action,target:challenge.target,
+            payloadHash:challenge.payload_hash,source:"WHATSAPP_APPROVAL_FLOW"}),now,
+          tokenHash,actorId,identityId,now);
+      const results=await this.db.batch([update,audit]);
+      if(results.some(r=>r?.meta?.changes!==1))throw new CoreError("ACTION_APPROVAL_CHALLENGE_REPLAYED");
       return {status:"DECLINED",planId:challenge.plan_id};
     }
-    const consentId=this.id(),approvalId=this.id();
+    const consentId=this.id(),approvalId=this.id(),eventId=this.id();
     const consume=this.db.prepare(`UPDATE mrai_action_approval_challenges SET consumed_at=?
       WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?
       AND EXISTS(SELECT 1 FROM mrai_channel_sessions s WHERE s.identity_id=? AND s.actor_id=?
@@ -84,7 +95,18 @@ export class D1ActionApprovalFlowStore {
         AND t.actor_id=? AND t.status='READY_FOR_VALIDATION' AND t.state_version=mrai_action_approval_challenges.state_version)`)
       .bind(approvalId,now+300000,now,tokenHash,actorId,identityId,now,consentId,actorId,challenge.task_id,
         challenge.action,challenge.target,challenge.payload_hash,now,actorId);
-    const results=await this.db.batch([consume,consent,approval]);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'ACTION_APPROVAL_GRANTED',?,?,?,?
+      WHERE EXISTS(SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND actor_id=? AND status='PENDING')
+      AND EXISTS(SELECT 1 FROM mrai_consent_evidence WHERE consent_id=? AND actor_id=? AND task_id=?
+        AND action=? AND target=? AND payload_hash=? AND confirmation_source='WHATSAPP_APPROVAL_FLOW')`)
+      .bind(eventId,actorId,challenge.task_id,challenge.state_version,challenge.state_version,
+        JSON.stringify({planId:challenge.plan_id,approvalId,consentId,identityId,
+          action:challenge.action,target:challenge.target,payloadHash:challenge.payload_hash,
+          source:"WHATSAPP_APPROVAL_FLOW"}),now,approvalId,actorId,consentId,actorId,challenge.task_id,
+        challenge.action,challenge.target,challenge.payload_hash);
+    const results=await this.db.batch([consume,consent,approval,audit]);
     if(results.some(r=>r?.meta?.changes!==1))throw new CoreError("ACTION_APPROVAL_ATOMIC_COMMIT_FAILED");
     return {status:"APPROVED",approvalId,planId:challenge.plan_id,taskId:challenge.task_id};
   }
