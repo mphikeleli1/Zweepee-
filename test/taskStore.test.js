@@ -178,3 +178,39 @@ test("application document cannot be attached when Core is not waiting for that 
     error=>error.code==="APPLICATION_DOCUMENT_NOT_REQUESTED");
   assert.equal(stores,0);
 });
+
+
+test("applicant profile review challenge is task and identity bound, expires, and is single use",async()=>{
+  const row={task_id:"review-task",actor_id:"review-actor",capability:"EMPLOYMENT",status:"NEEDS_INPUT",state_version:4,interpretation_json:JSON.stringify({contextVaultObjectId:"ctx-1"}),created_at:1,updated_at:4,last_event_id:null};
+  const objects={"ctx-1":new TextEncoder().encode(JSON.stringify({entities:{},missingInformation:["applicantProfileReview"],documentReviewConsent:"CONSENT",applicationDraft:{status:"PREPARATION_ONLY"},applicantProfile:{fullName:"Example Person",email:"person@example.com",phone:null,location:"Johannesburg",professionalSummary:"Pilot",workExperience:[],qualifications:[],skills:[]}}))};
+  let next=0;
+  const vault={async read({objectId}){if(!objects[objectId])throw new Error("missing object");return {data:objects[objectId]};},async store({data}){const objectId="ctx-"+(++next+1);objects[objectId]=new Uint8Array(data);return {objectId};},async delete({objectId}){delete objects[objectId];}};
+  const db={prepare(sql){let args=[];return {bind(...values){args=values;return this;},async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},async all(){return {results:sql.includes("SELECT task_id FROM mrai_tasks")?[{task_id:row.task_id}]:[]};},async run(){return {meta:{changes:1}};},getArgs(){return args;}};},async batch(statements){const args=statements[0].getArgs();row.interpretation_json=args[0];row.updated_at=args[1];row.last_event_id=args[2];row.state_version++;return [{meta:{changes:1}},{meta:{changes:1}}];}};
+  let now=1000;
+  const store=new D1TaskStore(db,{vault,clock:()=>now,id:()=>"audit-"+(++next)});
+  const issued=await store.issueApplicantProfileReview({taskId:row.task_id,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",ttlMs:5000});
+  assert.match(issued.token,/^prf_/);
+  assert.equal(issued.task.stateVersion,5);
+  await assert.rejects(store.consumeApplicantProfileReview({token:issued.token,actorId:row.actor_id,identityId:"identity-other",pepper:"review-pepper",decision:"CONFIRM"}),error=>error.code==="APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
+  const confirmed=await store.consumeApplicantProfileReview({token:issued.token,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",decision:"CONFIRM"});
+  assert.equal(confirmed.task.lastInterpretation.applicantProfile.reviewStatus,"CONFIRMED");
+  assert.equal(confirmed.task.stateVersion,6);
+  await assert.rejects(store.consumeApplicantProfileReview({token:issued.token,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",decision:"CONFIRM"}),error=>error.code==="APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
+});
+
+
+test("applicant profile review challenge rejects expiry and stale task versions",async()=>{
+  const row={task_id:"review-task",actor_id:"review-actor",capability:"EMPLOYMENT",status:"NEEDS_INPUT",state_version:4,interpretation_json:JSON.stringify({contextVaultObjectId:"ctx-1"}),created_at:1,updated_at:4,last_event_id:null};
+  const objects={"ctx-1":new TextEncoder().encode(JSON.stringify({entities:{},missingInformation:["applicantProfileReview"],documentReviewConsent:"CONSENT",applicationDraft:{status:"PREPARATION_ONLY"},applicantProfile:{fullName:"Example Person",workExperience:[],qualifications:[],skills:[]}}))};
+  let n=0,now=1000;
+  const vault={async read({objectId}){return {data:objects[objectId]};},async store({data}){const objectId="ctx-"+(++n+1);objects[objectId]=new Uint8Array(data);return {objectId};},async delete({objectId}){delete objects[objectId];}};
+  const db={prepare(sql){let args=[];return {bind(...values){args=values;return this;},async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},async all(){return {results:[{task_id:row.task_id}]};},async run(){return {meta:{changes:1}};},getArgs(){return args;}};},async batch(statements){const a=statements[0].getArgs();row.interpretation_json=a[0];row.updated_at=a[1];row.last_event_id=a[2];row.state_version++;return [{meta:{changes:1}},{meta:{changes:1}}];}};
+  const store=new D1TaskStore(db,{vault,clock:()=>now,id:()=>"audit-"+(++n)});
+  const expired=await store.issueApplicantProfileReview({taskId:row.task_id,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",ttlMs:10});
+  now=1010;
+  await assert.rejects(store.consumeApplicantProfileReview({token:expired.token,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",decision:"CONFIRM"}),error=>error.code==="APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
+  now=2000;
+  const stale=await store.issueApplicantProfileReview({taskId:row.task_id,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",ttlMs:1000});
+  row.state_version++;
+  await assert.rejects(store.consumeApplicantProfileReview({token:stale.token,actorId:row.actor_id,identityId:"identity-1",pepper:"review-pepper",decision:"DECLINE"}),error=>error.code==="APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
+});
