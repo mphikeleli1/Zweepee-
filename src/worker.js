@@ -90,7 +90,23 @@ function createRuntime(env) {
         ];
         return {task:updated,text:lines.join("\\n")};
       }}):null;
+  const profileReview=env.APPLICANT_PROFILE_REVIEW_PEPPER&&env.WHATSAPP_PROFILE_REVIEW_FLOW_ID
+    ?{
+      async request({actorId,identityId,recipient,taskId}) {
+        const challenge=await tasks.issueApplicantProfileReview({taskId,actorId,identityId,pepper:env.APPLICANT_PROFILE_REVIEW_PEPPER});
+        await whatsapp.sendApplicantProfileReviewFlow({recipient,flowId:env.WHATSAPP_PROFILE_REVIEW_FLOW_ID,flowToken:challenge.token});
+      },
+      async handle(event) {
+        const response=JSON.parse(event.payload?.interaction?.nfm_reply?.response_json??"{}");
+        const result=await tasks.consumeApplicantProfileReview({token:response.flow_token,actorId:event.actorId,
+          identityId:event.identityId,pepper:env.APPLICANT_PROFILE_REVIEW_PEPPER,decision:response.profile_decision});
+        const reply=result.task.pendingQuestion;
+        await whatsapp.sendText({recipient:event.payload?.from,text:reply});
+        return result;
+      }
+    }:null;
   const verifyProtocolEvent=createCoreProtocolVerifier({pinFlowHandler:pinHandler,actionApprovalHandler,
+    profileReviewHandler:profileReview?.handle??null,
     documentConsentHandler:documentConsent?.handle??null});
   const aiInterpreter=createCloudflareAiInterpreter({binding:env.AI,model:env.INTERPRETER_MODEL});
   const gateway=createInterpretationGateway({model:aiInterpreter});

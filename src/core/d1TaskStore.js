@@ -458,6 +458,98 @@ export class D1TaskStore {
     return this.get(taskId,actorId);
   }
 
+  async issueApplicantProfileReview({taskId,actorId,identityId,pepper,ttlMs=300000}) {
+    if(!taskId||!actorId||!identityId||!pepper)throw new CoreError("APPLICANT_PROFILE_REVIEW_INPUT_INVALID");
+    const current=await this.get(taskId,actorId);
+    const profile=current?.lastInterpretation?.applicantProfile;
+    if(!current||current.status!=="NEEDS_INPUT"||!profile||
+      current.lastInterpretation.documentReviewConsent!=="CONSENT"||
+      !current.lastInterpretation.missingInformation?.includes("applicantProfileReview")||
+      profile.reviewStatus==="CONFIRMED")throw new CoreError("APPLICANT_PROFILE_REVIEW_NOT_EXPECTED");
+    const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
+    const token="prf_"+crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
+      {name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token))))
+      .map(v=>v.toString(16).padStart(2,"0")).join("");
+    const {contextVaultObjectId,...prior}=current.lastInterpretation;
+    const context={...prior,applicantProfileReviewChallenge:{tokenHash,identityId,profileHash,
+      expiresAt:this.clock()+ttlMs,issuedAtVersion:current.stateVersion+1}};
+    const stored=await this.vault.store({actorId,taskId,contentType:"application/json",filename:"task-context.json",
+      data:new TextEncoder().encode(JSON.stringify(context)),metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+    const eventId=this.id(),now=this.clock();
+    const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
+      updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+      .bind(encode({contextVaultObjectId:stored.objectId}),now,eventId,taskId,actorId,current.stateVersion);
+    const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+      (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+      SELECT ?,?,?, 'APPLICANT_PROFILE_REVIEW_REQUESTED',?,?,?,? WHERE EXISTS
+      (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)`)
+      .bind(eventId,actorId,taskId,current.stateVersion,current.stateVersion+1,
+        encode({profileHash,identityId,expiresAt:now+ttlMs}),now,taskId,actorId,current.stateVersion+1,eventId);
+    try {
+      const results=await this.db.batch([update,audit]);
+      if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)throw new CoreError("APPLICANT_PROFILE_REVIEW_STATE_CONFLICT");
+    } catch(error) {
+      try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+      throw error;
+    }
+    if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+    return {token,task:await this.get(taskId,actorId)};
+  }
+
+  async consumeApplicantProfileReview({token,actorId,identityId,pepper,decision}) {
+    if(!token||!actorId||!identityId||!pepper||!["CONFIRM","CORRECT","DECLINE"].includes(decision))
+      throw new CoreError("APPLICANT_PROFILE_REVIEW_RESPONSE_INVALID");
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),
+      {name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const tokenHash=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token))))
+      .map(v=>v.toString(16).padStart(2,"0")).join("");
+    const rows=await this.db.prepare("SELECT task_id FROM mrai_tasks WHERE actor_id=? AND status='NEEDS_INPUT'").bind(actorId).all();
+    for(const row of rows.results??[]) {
+      const current=await this.get(row.task_id,actorId);
+      const challenge=current?.lastInterpretation?.applicantProfileReviewChallenge;
+      if(!challenge||challenge.tokenHash!==tokenHash||challenge.identityId!==identityId||
+        challenge.expiresAt<=this.clock()||challenge.issuedAtVersion!==current.stateVersion)continue;
+      const profile=current.lastInterpretation.applicantProfile;
+      const profileHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
+        new TextEncoder().encode(JSON.stringify(profile))))).map(v=>v.toString(16).padStart(2,"0")).join("");
+      if(profileHash!==challenge.profileHash)throw new CoreError("APPLICANT_PROFILE_CHANGED_SINCE_REVIEW");
+      const {contextVaultObjectId,...prior}=current.lastInterpretation;
+      const updatedProfile={...profile,reviewStatus:decision==="CONFIRM"?"CONFIRMED":decision==="DECLINE"?"DECLINED":"CORRECTION_REQUESTED"};
+      const context={...prior,applicantProfile:updatedProfile,applicantProfileReviewChallenge:null,
+        missingInformation:decision==="CONFIRM"?[]:decision==="DECLINE"?[]:["applicantProfileCorrections"],
+        clarificationQuestion:decision==="CONFIRM"
+          ?"Your applicant profile is confirmed for this task. It is still not an application approval or submission."
+          :decision==="DECLINE"?"You declined this extracted profile. It will not be used for an application."
+          :"Please send the corrections you want made. The profile remains unconfirmed until you review the revised version."};
+      const stored=await this.vault.store({actorId,taskId:current.id,contentType:"application/json",filename:"task-context.json",
+        data:new TextEncoder().encode(JSON.stringify(context)),metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      const eventId=this.id(),now=this.clock();
+      const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,interpretation_json=?,
+        updated_at=?,last_event_id=? WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+        .bind(encode({contextVaultObjectId:stored.objectId}),now,eventId,current.id,actorId,current.stateVersion);
+      const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+        (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+        SELECT ?,?,?, ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_tasks
+          WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)`)
+        .bind(eventId,actorId,current.id,"APPLICANT_PROFILE_"+decision,current.stateVersion,current.stateVersion+1,
+          encode({profileHash,identityId,source:"WHATSAPP_PROFILE_REVIEW_FLOW"}),now,
+          current.id,actorId,current.stateVersion+1,eventId);
+      try {
+        const results=await this.db.batch([update,audit]);
+        if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)throw new CoreError("APPLICANT_PROFILE_REVIEW_REPLAYED_OR_STALE");
+      } catch(error) {
+        try{await this.vault.delete({actorId,objectId:stored.objectId});}catch{}
+        throw error;
+      }
+      if(contextVaultObjectId)try{await this.vault.delete({actorId,objectId:contextVaultObjectId});}catch{}
+      return {decision,task:await this.get(current.id,actorId)};
+    }
+    throw new CoreError("APPLICANT_PROFILE_REVIEW_CHALLENGE_INVALID_EXPIRED_OR_USED");
+  }
+
   async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {
     if (![actorId,taskId,action,target,payloadHash,purpose,confirmationSource].every(Boolean)) {
       throw new CoreError("CONSENT_EVIDENCE_INCOMPLETE");
