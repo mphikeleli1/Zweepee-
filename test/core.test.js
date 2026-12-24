@@ -9,7 +9,10 @@ test("task state is actor-bound and interpretation must match exact task version
   assert.equal(next.status, "NEEDS_INPUT");
   assert.equal(next.stateVersion, 2);
   const routed = applyInterpretation(task, { taskId: task.id, stateVersion: 1, intent: "FIND_WORK", requestedCapability: "EMPLOYMENT", requestedAction: "SEARCH", missingInformation: ["location"] }, { actorId: "actor-1" });
-  assert.equal(routed.capability, "EMPLOYMENT");
+  assert.equal(routed.capability, "general");
+  const validated = applyInterpretation(task, { taskId: task.id, stateVersion: 1, intent: "FIND_WORK", requestedCapability: "EMPLOYMENT", requestedAction: "SEARCH", missingInformation: ["location"] }, { actorId: "actor-1", validatedCapability: "EMPLOYMENT" });
+  assert.equal(validated.capability, "EMPLOYMENT");
+  assert.throws(() => applyInterpretation(task, { taskId: task.id, stateVersion: 1, intent: "FIND_WORK", requestedCapability: "EMPLOYMENT", requestedAction: "SEARCH" }, { actorId: "actor-1", validatedCapability: "TRAVEL" }), { code: "INTERPRETATION_CAPABILITY_NOT_CORE_VALIDATED" });
   assert.throws(() => applyInterpretation(task, { taskId: task.id, stateVersion: 1, intent: "HELP" }, { actorId: "actor-1" }), { code: "STALE_OR_UNBOUND_INTERPRETATION" });
 });
 

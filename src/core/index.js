@@ -23,7 +23,7 @@ export function createTask({ actorId, capability, now = Date.now() }) {
   });
 }
 
-export function applyInterpretation(task, proposal, { actorId, now = Date.now() } = {}) {
+export function applyInterpretation(task, proposal, { actorId, validatedCapability = null, now = Date.now() } = {}) {
   if (!task || !proposal || !actorId) throw new CoreError("INVALID_INTERPRETATION_INPUT");
   if (task.actorId !== actorId) throw new CoreError("TASK_ACTOR_MISMATCH");
   if (TERMINAL.has(task.status)) throw new CoreError("TASK_TERMINAL");
@@ -34,9 +34,12 @@ export function applyInterpretation(task, proposal, { actorId, now = Date.now() 
     throw new CoreError("INVALID_INTERPRETATION");
   }
 
+  if(validatedCapability!==null &&
+    (typeof validatedCapability!=="string"||validatedCapability!==proposal.requestedCapability||
+      !proposal.requestedAction))throw new CoreError("INTERPRETATION_CAPABILITY_NOT_CORE_VALIDATED");
   const next = {
     ...task,
-    capability: proposal.requestedCapability ?? task.capability,
+    capability: validatedCapability ?? task.capability,
     status: proposal.missingInformation?.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION",
     stateVersion: task.stateVersion + 1,
     updatedAt: now,

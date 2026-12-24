@@ -31,7 +31,7 @@ Transport, interpretation models and provider adapters are untrusted ports. None
 
 ## Interpretation contract
 
-The interpreter returns a proposal only: intent, CONTINUE/NEW_TASK disposition, an optional capability/action key pair, entities, missing information and a reference to the exact actor-owned task context supplied to it. A NEW_TASK classification switches the conversation's single active-task pointer with compare-and-swap and records the switch in audit history; the prior task remains preserved. Capability/action labels are lookup hints, not provider readiness or permission. The Core resolves the pair against the provider registry and may create an immutable, hashed review plan only after a provider's preparation adapter returns a valid proposal. It cannot call tools, write records, send messages or approve actions.
+The interpreter returns a proposal only: intent, CONTINUE/NEW_TASK disposition, an optional capability/action key pair, entities, missing information and a reference to the exact actor-owned task context supplied to it. A NEW_TASK classification switches the conversation's single active-task pointer with compare-and-swap and records the switch in audit history; the prior task remains preserved. Capability/action labels are lookup hints, not provider readiness or permission. The pure task transition also refuses to change its capability from interpreter output unless the Core supplies an exact registry-validated capability; special service branches and provider preparation are unreachable without that validation. The Core resolves the pair against the provider registry and may create an immutable, hashed review plan only after a provider's preparation adapter returns a valid proposal. It cannot call tools, write records, send messages or approve actions.
 
 Core rejects malformed, ungrounded, stale or mismatched proposals and asks a safe clarification.
 
@@ -69,3 +69,11 @@ No secrets in source control. No raw document bytes or public media URLs in task
 8. Cut over only to the clean runtime after all release gates and explicit approval. Legacy execution paths are never imported, wrapped, bridged or delegated to at any stage.
 
 No production deploy, migration, cutover or deletion is authorised by this branch creation.
+
+## Architectural locks
+
+- Capability is authority-bearing routing state, not an AI-controlled field. Only a capability/action pair found in the Core registry may change the task capability. Unknown pairs remain untrusted interpretation context and cannot enter service-specific branches or provider preparation.
+- Layer direction is enforced: the Core may depend only on Core modules; AI, provider, security, transport and Vault adapters may depend on their own layer and the Core contracts, but may not import each other. The Worker is the sole composition root.
+- Runtime source imports must remain local, static and inside the clean source tree. Dynamic imports, external runtime packages and source-tree escape imports fail the architecture gate.
+- Every new runtime layer, service-specific branch, provider or protocol must extend the architecture tests before it can be considered accepted.
+- These are automated release gates, not a claim of absolute or unbreakable security. Production protection additionally requires reviewed configuration, secrets, D1 constraints, deployment controls and runtime validation.

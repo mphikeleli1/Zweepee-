@@ -186,8 +186,8 @@ function createRuntime(env) {
         throw error;
       }
       let actionResult={status:"NO_ACTION_REQUESTED"};
-      if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability==="EMPLOYMENT"&&
-        boundProposal.requestedAction==="PREPARE_APPLICATION") {
+      if(!boundProposal.missingInformation.length&&validatedCapability==="EMPLOYMENT"&&
+        boundProposal.requestedCapability==="EMPLOYMENT"&&boundProposal.requestedAction==="PREPARE_APPLICATION") {
         try {
           const preparation=createApplicationPreparation({task:workingTask,proposal:boundProposal});
           const waiting=await tasks.requestInput({taskId:updated.id,actorId:event.actorId,
@@ -201,7 +201,8 @@ function createRuntime(env) {
           return {status:"APPLICATION_PREPARATION_BLOCKED",code:error?.code??"UNKNOWN"};
         }
       }
-      if(!boundProposal.missingInformation.length&&boundProposal.requestedCapability&&boundProposal.requestedAction) {
+      if(!boundProposal.missingInformation.length&&validatedCapability&&
+        boundProposal.requestedCapability===validatedCapability&&boundProposal.requestedAction) {
         try {
           actionResult=await prepareInterpretedAction({proposal:boundProposal,previousTask:workingTask,readyTask:updated,
             registry:capabilities,adapters,executionStore:execution});
@@ -217,7 +218,9 @@ function createRuntime(env) {
           } else throw error;
         }
       }
-      let reply=updated.pendingQuestion??"I understand what you need. I haven't started anything yet.";
+      let reply=updated.pendingQuestion??(boundProposal.requestedCapability&&!validatedCapability
+        ?"I couldn't match that service request to an authorised capability. Nothing has been started."
+        :"I understand what you need. I haven't started anything yet.");
       if(actionResult.status==="READ_ONLY_RESULT") {
         const waiting=await tasks.requestInput({taskId:updated.id,actorId:event.actorId,
           expectedVersion:updated.stateVersion,field:"selectedVacancy",

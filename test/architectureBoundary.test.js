@@ -105,3 +105,39 @@ test("new-task switching has a guarded rollback when encrypted interpretation ca
   assert.match(worker,/rollbackNewTaskSwitch/);
   assert.match(worker,/Your previous request remains active/);
 });
+
+test("service-specific runtime branches require a registry-validated capability",async()=>{
+  const worker=await readFile(path.join(sourceRoot,"worker.js"),"utf8");
+  assert.match(worker,/validatedCapability==="EMPLOYMENT"[\s\S]*?requestedAction==="PREPARE_APPLICATION"/);
+  assert.match(worker,/if\(!boundProposal\.missingInformation\.length&&validatedCapability&&/);
+  assert.match(worker,/couldn't match that service request to an authorised capability/);
+});
+
+test("layer boundaries prevent authority inversion and cross-layer imports",async()=>{
+  const files=await sourceFiles();
+  const layers=new Set(["ai","core","providers","security","transport","vault"]);
+  for(const file of files) {
+    const relative=path.relative(sourceRoot,file).split(path.sep).join("/");
+    const [layer]=relative.split("/");
+    if(!layers.has(layer)||layer==="core")continue;
+    const source=await readFile(file,"utf8");
+    const imports=[...source.matchAll(/(?:from\\s*|import\\s*)["']([^"']+)["']/g)].map(match=>match[1]);
+    for(const specifier of imports) {
+      const resolved=path.resolve(path.dirname(file),specifier);
+      const target=path.relative(sourceRoot,resolved).split(path.sep).join("/");
+      const [targetLayer]=target.split("/");
+      assert.ok(targetLayer==="core"||targetLayer===layer,
+        `${relative} cannot import across authority boundary into ${target}`);
+    }
+  }
+  const coreFiles=files.filter(file=>path.relative(sourceRoot,file).split(path.sep)[0]==="core");
+  for(const file of coreFiles) {
+    const source=await readFile(file,"utf8");
+    const imports=[...source.matchAll(/(?:from\\s*|import\\s*)["']([^"']+)["']/g)].map(match=>match[1]);
+    for(const specifier of imports) {
+      const target=path.resolve(path.dirname(file),specifier);
+      assert.equal(path.relative(sourceRoot,target).split(path.sep)[0],"core",
+        `Core authority cannot depend on outer layer: ${path.relative(sourceRoot,file)} -> ${specifier}`);
+    }
+  }
+});
