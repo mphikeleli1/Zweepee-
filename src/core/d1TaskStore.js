@@ -9,11 +9,12 @@ function checkDb(db) {
 }
 
 export class D1TaskStore {
-  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID() } = {}) {
+  constructor(db, { clock = () => Date.now(), id = () => crypto.randomUUID(), vault = null } = {}) {
     checkDb(db);
     this.db = db;
     this.clock = clock;
     this.id = id;
+    this.vault = vault;
   }
 
   async ensureActor(actorId) {
@@ -36,10 +37,18 @@ export class D1TaskStore {
     const row = await this.db.prepare("SELECT * FROM mrai_tasks WHERE task_id=? AND actor_id=?")
       .bind(taskId,actorId).first();
     if (!row) return null;
+    const storedInterpretation=decode(row.interpretation_json);
+    let lastInterpretation=storedInterpretation;
+    if(storedInterpretation?.entitiesVaultObjectId) {
+      if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+      const encrypted=await this.vault.read({actorId,objectId:storedInterpretation.entitiesVaultObjectId});
+      const entities=JSON.parse(new TextDecoder().decode(encrypted.data));
+      lastInterpretation={...storedInterpretation,entities};
+    }
     return {
       id: row.task_id, actorId: row.actor_id, capability: row.capability,
       status: row.status, stateVersion: row.state_version,
-      pendingQuestion: row.pending_question, lastInterpretation: decode(row.interpretation_json),
+      pendingQuestion: row.pending_question, lastInterpretation,
       createdAt: row.created_at, updatedAt: row.updated_at
     };
   }
@@ -89,13 +98,25 @@ export class D1TaskStore {
 
     const missing = Array.isArray(proposal.missingInformation) ? proposal.missingInformation : [];
     const status = missing.length ? "NEEDS_INPUT" : "READY_FOR_VALIDATION";
+    const entities=proposal.entities??{};
+    let entitiesVaultObjectId=null;
+    if(Object.keys(entities).length) {
+      if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+      const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+        filename:"task-entities.json",data:new TextEncoder().encode(JSON.stringify(entities)),
+        metadata:{purpose:"task-interpreted-entities",schemaVersion:1}});
+      entitiesVaultObjectId=stored.objectId;
+    }
+    const interpretation = { intent: proposal.intent, taskDisposition: proposal.taskDisposition,
+      requestedCapability: proposal.requestedCapability ?? null, requestedAction: proposal.requestedAction ?? null,
+      entitiesVaultObjectId, missingInformation: missing };
     const now = this.clock(), eventId = this.id();
-    const interpretation = { intent: proposal.intent, taskDisposition: proposal.taskDisposition ?? "CONTINUE", requestedCapability: proposal.requestedCapability ?? null, requestedAction: proposal.requestedAction ?? null, entities: proposal.entities ?? {}, missingInformation: missing };
     const update = this.db.prepare(`UPDATE mrai_tasks SET capability=COALESCE(?,capability),status=?,state_version=state_version+1,
       pending_question=?,interpretation_json=?,updated_at=?,last_event_id=?
       WHERE task_id=? AND actor_id=? AND state_version=?
       AND status IN ('NEEDS_INPUT','READY_FOR_VALIDATION')`)
-      .bind(proposal.requestedCapability ?? null,status,missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
+      .bind(proposal.requestedCapability ?? null,status,
+        missing.length ? (proposal.clarificationQuestion ?? "What information is missing so I can continue?") : null,
         encode(interpretation),now,eventId,taskId,actorId,expectedVersion);
     const audit = this.db.prepare(`INSERT INTO mrai_audit_events
       (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
@@ -103,12 +124,22 @@ export class D1TaskStore {
       WHERE EXISTS (SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
         AND NOT EXISTS (SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
       .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
-        encode({intent:proposal.intent,taskDisposition:proposal.taskDisposition??"CONTINUE",requestedCapability:proposal.requestedCapability??null,requestedAction:proposal.requestedAction??null,missingInformation:missing}),now,
+        encode({taskDisposition:proposal.taskDisposition,requestedCapability:proposal.requestedCapability??null,
+          requestedAction:proposal.requestedAction??null,entitiesEncrypted:!!entitiesVaultObjectId}),now,
         taskId,actorId,expectedVersion+1,eventId,eventId);
-    const results = await this.db.batch([update,audit]);
+    let results;
+    try { results=await this.db.batch([update,audit]); }
+    catch(error) {
+      if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
+      throw error;
+    }
     if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
+      if(entitiesVaultObjectId)try{await this.vault.delete({actorId,objectId:entitiesVaultObjectId});}catch{}
       throw new CoreError("TASK_STATE_CONFLICT");
     }
+    const previousVaultObjectId=current.lastInterpretation?.entitiesVaultObjectId;
+    if(previousVaultObjectId&&previousVaultObjectId!==entitiesVaultObjectId)
+      try{await this.vault?.delete({actorId,objectId:previousVaultObjectId});}catch{}
     return this.get(taskId,actorId);
   }
 
