@@ -27,6 +27,15 @@ export class D1ActionApprovalFlowStore {
         row.target,row.payload_hash,row.state_version,now,now+ttlMs).run();
     return {token,expiresAt:now+ttlMs,planId};
   }
+  async inspect({token,actorId,identityId}) {
+    if(!token||!actorId||!identityId)throw new CoreError("ACTION_APPROVAL_FLOW_INPUT_INVALID");
+    const tokenHash=await digest(token,this.pepper),now=this.clock();
+    const row=await this.db.prepare(`SELECT plan_id FROM mrai_action_approval_challenges
+      WHERE token_hash=? AND actor_id=? AND identity_id=? AND consumed_at IS NULL AND expires_at>?`)
+      .bind(tokenHash,actorId,identityId,now).first();
+    if(!row)throw new CoreError("ACTION_APPROVAL_CHALLENGE_EXPIRED_USED_OR_MISMATCHED");
+    return {planId:row.plan_id};
+  }
   async consume({token,actorId,identityId,decision}) {
     if(!token||!actorId||!identityId||!["APPROVE","DECLINE"].includes(decision))
       throw new CoreError("ACTION_APPROVAL_RESPONSE_INVALID");
