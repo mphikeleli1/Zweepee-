@@ -31,7 +31,7 @@ export class D1CapabilityRegistry {
     }
     const thirdParty=candidates.filter(c=>c.integration_type==="THIRD_PARTY");
     const ready=thirdParty.find(c=>c.executable&&adapters?.[c.provider_key]);
-    if(ready)return {status:"READY",providerKey:ready.provider_key,capability:ready};
+    if(ready)return {status:"READY",providerKey:ready.provider_key,capability:ready,executionMode:ready.execution_mode};
     if(thirdParty.some(c=>["CONFIGURED","PREPARATION_ONLY"].includes(c.readiness)))
       return {status:"PREPARATION_ONLY",candidates:thirdParty};
     if(candidates.some(c=>c.readiness==="UNAVAILABLE"))return {status:"UNAVAILABLE",candidates};
