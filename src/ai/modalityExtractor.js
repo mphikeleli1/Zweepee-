@@ -1,5 +1,5 @@
 import { CoreError } from "../core/index.js";
-const TEXT_MIME_TYPES=new Set(["text/plain","text/csv","text/html","application/xml","text/xml","application/json"]);
+const TEXT_MIME_TYPES=new Set(["text/plain","text/xml","application/json"]);
 export function createModalityExtractor({ai,maxOutputChars=30000}={}) {
   return async function extract({bytes,mimeType,name="attachment"}) {
     if(!(bytes instanceof Uint8Array)||bytes.length===0||bytes.length>10*1024*1024)
