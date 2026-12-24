@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { D1ExecutionStore } from "../src/core/d1ExecutionStore.js";
+
+function makeStore(context) {
+  let reads=0;
+  const db={prepare(){return {bind(){return {async first(){reads++;return {
+    interpretation_json:JSON.stringify({contextVaultObjectId:"ctx-1"})
+  };}};}};}};
+  const vault={async read(){return {data:new TextEncoder().encode(JSON.stringify(context))};}};
+  const store=new D1ExecutionStore(db,{vault});
+  return {store,reads:()=>reads};
+}
+
+test("employment application submission requires a confirmed profile and prepared vacancy",async()=>{
+  const {store}=makeStore({applicantProfile:{reviewStatus:"CONFIRMED"},
+    applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
+  await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION"
+  }));
+});
+
+test("declined applicant profile blocks application submission",async()=>{
+  const {store}=makeStore({applicantProfile:{reviewStatus:"DECLINED"},
+    applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
+  await assert.rejects(()=>store.assertApplicationProfileConfirmed({
+    actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"SUBMIT_APPLICATION"
+  }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
+});
+
+test("unconfirmed or missing profile blocks application submission",async()=>{
+  for (const profile of [{reviewStatus:"PENDING"},null]) {
+    const {store}=makeStore({applicantProfile:profile,
+      applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"vacancy-1"}}});
+    await assert.rejects(()=>store.assertApplicationProfileConfirmed({
+      actorId:"actor-1",taskId:"task-1",capability:"EMPLOYMENT",action:"APPLY"
+    }),{code:"APPLICATION_PROFILE_REVIEW_REQUIRED"});
+  }
+});
+
+test("non-employment actions do not require an applicant profile",async()=>{
+  const {store,reads}=makeStore({});
+  await assert.doesNotReject(()=>store.assertApplicationProfileConfirmed({
+    actorId:"actor-1",taskId:"task-1",capability:"FOOD",action:"PLACE_ORDER"
+  }));
+  assert.equal(reads(),0);
+});
