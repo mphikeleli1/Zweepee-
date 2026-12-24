@@ -391,6 +391,7 @@ export class D1TaskStore {
       throw new CoreError("DOCUMENT_EXTRACTION_NOT_CONSENTED");
     const refs=task.lastInterpretation.applicationDraft.applicantDocuments??[];
     if(!refs.length)throw new CoreError("APPLICATION_DOCUMENT_NOT_FOUND");
+    if(refs.length>3)throw new CoreError("APPLICATION_DOCUMENT_COUNT_EXCEEDED");
     const documents=[];
     for(const ref of refs) {
       if(typeof ref?.vaultObjectId!=="string")throw new CoreError("APPLICATION_DOCUMENT_REFERENCE_INVALID");
