@@ -41,7 +41,9 @@ export class D1TaskStore {
     let lastInterpretation=storedInterpretation;
     if(storedInterpretation?.entitiesVaultObjectId) {
       if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
-      const encrypted=await this.vault.read({actorId,objectId:storedInterpretation.entitiesVaultObjectId});
+      let encrypted;
+      try{encrypted=await this.vault.read({actorId,objectId:storedInterpretation.entitiesVaultObjectId});}
+      catch{throw new CoreError("TASK_CONTEXT_VAULT_READ_FAILED");}
       const entities=JSON.parse(new TextDecoder().decode(encrypted.data));
       lastInterpretation={...storedInterpretation,entities};
     } else if(storedInterpretation) {

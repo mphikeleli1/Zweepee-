@@ -64,7 +64,16 @@ function createRuntime(env) {
   const extractModality=createModalityExtractor({ai:env.AI});
   const corePorts={
     async interpret(event) {
-      const task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
+      let task;
+      try{task=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});}
+      catch(error) {
+        if(error?.code?.startsWith("TASK_CONTEXT_VAULT_")) {
+          await whatsapp.sendText({recipient:event.from,
+            text:"Secure memory is temporarily unavailable. I have not started or changed your request."});
+          return {status:"BLOCKED_SECURE_MEMORY"};
+        }
+        throw error;
+      }
       const proposal=await gateway({event,task});
       if(Object.keys(proposal.entities??{}).length&&!tasks.vault) {
         await whatsapp.sendText({recipient:event.from,

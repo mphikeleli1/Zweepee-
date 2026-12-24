@@ -57,7 +57,9 @@ export class D1ExecutionStore {
     if(!row)return null;
     const payloadReference=JSON.parse(row.payload_json);
     if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("ACTION_PLAN_PAYLOAD_VAULT_UNAVAILABLE");
-    const stored=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});
+    let stored;
+    try{stored=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});}
+    catch{throw new CoreError("ACTION_PLAN_VAULT_READ_FAILED");}
     const secret=JSON.parse(new TextDecoder().decode(stored.data));
     if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("ACTION_PLAN_SECRET_INVALID");
     return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
@@ -131,7 +133,9 @@ export class D1ExecutionStore {
       if(result.meta?.changes!==1)continue;
       const payloadReference=JSON.parse(row.payload_json);
       if(!payloadReference?.contextVaultObjectId||!this.vault)throw new CoreError("RECOVERY_PAYLOAD_VAULT_UNAVAILABLE");
-      const stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});
+      let stored;
+      try{stored=await this.vault.read({actorId:row.actor_id,objectId:payloadReference.contextVaultObjectId});}
+      catch{throw new CoreError("RECOVERY_PAYLOAD_VAULT_READ_FAILED");}
       const secret=JSON.parse(new TextDecoder().decode(stored.data));
       if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("RECOVERY_PLAN_SECRET_INVALID");
       claimed.push({attemptId:row.attempt_id,actorId:row.actor_id,taskId:row.task_id,planId:row.plan_id,
