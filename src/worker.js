@@ -18,6 +18,7 @@ import { createActionApprovalFlowPrompt } from "./security/actionApprovalFlowPro
 import { createActionApprovalProtocolHandler } from "./security/actionApprovalProtocolHandler.js";
 import { createCoreProtocolVerifier } from "./security/coreProtocolVerifier.js";
 import { WhatsAppCloudApi } from "./providers/whatsappCloudApi.js";
+import { createJobBoardSearchAdapter } from "./providers/jobBoardSearchAdapter.js";
 import { handleWhatsAppWebhook } from "./transport/whatsappWebhook.js";
 import { runRecoverySweep } from "./core/recovery.js";
 import { D1VaultMetadataStore } from "./vault/d1VaultMetadataStore.js";
@@ -49,7 +50,7 @@ function createRuntime(env) {
   const requestPinFlow=createPinFlowPrompt({challengeStore:pinChallenges,pinStore:pins,whatsapp,flowId:env.WHATSAPP_PIN_FLOW_ID});
   const pinHandler=createPinFlowProtocolHandler({challengeStore:pinChallenges,pinStore:pins,identityStore:identities,
     requestPinFlow,sendReply:({recipient,text})=>whatsapp.sendText({recipient,text})});
-  const adapters={};
+  const adapters={"sa-job-board-search":createJobBoardSearchAdapter()};
   let requestActionApproval=null,actionApprovalHandler=null;
   if(env.ACTION_APPROVAL_PEPPER&&env.WHATSAPP_ACTION_APPROVAL_FLOW_ID) {
     const approvalChallenges=new D1ActionApprovalFlowStore(env.DB,{pepper:env.ACTION_APPROVAL_PEPPER});

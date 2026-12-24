@@ -44,7 +44,7 @@ export async function prepareProviderAction({registry,adapters,capability,action
   const adapter=adapters[resolution.providerKey];
   if(resolution.executionMode==="READ_ONLY") {
     assertReadOnlyProviderAdapter(adapter,{providerKey:resolution.providerKey,capability,action});
-    const result=await adapter.read({capability,action,request});
+    const result=await adapter.read({capability,action,request,configuration:resolution.capability.metadata??{}});
     if(!result||typeof result.summary!=="string"||!result.summary.trim()||result.summary.length>5000||
       !Array.isArray(result.results)||result.results.length>20)
       throw new CoreError("READ_ONLY_PROVIDER_RESULT_INVALID");
