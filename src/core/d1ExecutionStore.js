@@ -177,10 +177,12 @@ export class D1ExecutionStore {
       WHERE approval_id=? AND actor_id=? AND task_id=? AND action=? AND target=? AND payload_hash=?
       AND state_version=? AND status='PENDING' AND expires_at>?
       AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION')
+      AND EXISTS(SELECT 1 FROM mrai_channel_conversations c WHERE c.actor_id=? AND c.active_task_id=?)
       AND EXISTS(SELECT 1 FROM mrai_consent_evidence WHERE actor_id=? AND task_id=? AND action=?
         AND target=? AND payload_hash=? AND revoked_at IS NULL AND expires_at>? AND granted_at<=?)`)
       .bind(now,attemptId,approvalId,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,plan.state_version,now,
-        plan.task_id,actorId,plan.state_version,actorId,plan.task_id,plan.action,plan.target,plan.payload_hash,now,now);
+        plan.task_id,actorId,plan.state_version,actorId,plan.task_id,actorId,plan.task_id,
+        plan.action,plan.target,plan.payload_hash,now,now);
     const moveTask=this.db.prepare(`UPDATE mrai_tasks SET status='EXECUTING',state_version=state_version+1,active_plan_id=?,updated_at=?
       WHERE task_id=? AND actor_id=? AND state_version=? AND status='READY_FOR_VALIDATION'
       AND EXISTS(SELECT 1 FROM mrai_action_approvals WHERE approval_id=? AND status='CONSUMED'
