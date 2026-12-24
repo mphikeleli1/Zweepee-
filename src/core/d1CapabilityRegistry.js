@@ -1,5 +1,5 @@
 import { CoreError } from "./index.js";
-import { assertProviderAdapter } from "./providerContracts.js";
+import { assertProviderAdapter, assertReadOnlyProviderAdapter } from "./providerContracts.js";
 const EXECUTABLE=new Set(["VERIFIED"]);
 export class D1CapabilityRegistry {
   constructor(db,{clock=()=>Date.now()}={}) {
