@@ -164,8 +164,8 @@ export class D1ExecutionStore {
     const results=await this.db.batch([
       this.db.prepare("UPDATE mrai_execution_attempts SET status='UNCERTAIN',failure_code=?,updated_at=? WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','RECONCILING')")
         .bind(failureCode,now,attemptId,actorId),
-      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?")
-        .bind(now,attempt.task_id,actorId,attempt.plan_id)
+      this.db.prepare("UPDATE mrai_tasks SET status='RECONCILING',state_version=state_version+1,updated_at=? WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=? AND EXISTS(SELECT 1 FROM mrai_execution_attempts WHERE attempt_id=? AND actor_id=? AND status='UNCERTAIN')")
+        .bind(now,attempt.task_id,actorId,attempt.plan_id,attemptId,actorId)
     ]);
     if (results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1) throw new CoreError("RECOVERY_STATE_CONFLICT");
     return { status:"RECONCILING" };
@@ -210,14 +210,16 @@ export class D1ExecutionStore {
       this.db.prepare(`UPDATE mrai_execution_attempts SET status='SUCCEEDED',provider_reference=?,updated_at=?,
         recovery_lease_token=NULL,recovery_lease_expires_at=NULL
         WHERE attempt_id=? AND actor_id=? AND status IN ('STARTED','UNCERTAIN','RECONCILING')
-        AND (? IS NULL OR recovery_lease_token=?)`)
-        .bind(providerReferenceHash,now,attemptId,actorId,leaseToken,leaseToken),
+        AND (? IS NULL OR recovery_lease_token=?)
+        AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?)`)
+        .bind(providerReferenceHash,now,attemptId,actorId,leaseToken,leaseToken,attempt.task_id,actorId,attempt.plan_id),
       this.db.prepare(`INSERT INTO mrai_execution_receipts
         (receipt_id,attempt_id,actor_id,task_id,provider_key,provider_reference,receipt_json,verified_at)
         SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mrai_execution_attempts
-          WHERE attempt_id=? AND actor_id=? AND status='SUCCEEDED' AND provider_reference=?)`)
+          WHERE attempt_id=? AND actor_id=? AND status='SUCCEEDED' AND provider_reference=?
+          AND EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?))`)
         .bind(receiptId,attemptId,actorId,attempt.task_id,attempt.provider_key,providerReferenceHash,receiptReference,now,
-          attemptId,actorId,providerReferenceHash),
+          attemptId,actorId,providerReferenceHash,attempt.task_id,actorId,attempt.plan_id),
       this.db.prepare(`UPDATE mrai_tasks SET status='COMPLETED',state_version=state_version+1,updated_at=?
         WHERE task_id=? AND actor_id=? AND status IN ('EXECUTING','RECONCILING') AND active_plan_id=?
         AND EXISTS(SELECT 1 FROM mrai_execution_receipts WHERE attempt_id=? AND actor_id=?)`)
