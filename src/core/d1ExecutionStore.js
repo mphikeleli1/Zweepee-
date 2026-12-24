@@ -94,8 +94,15 @@ export class D1ExecutionStore {
     let stored;
     try{stored=await this.vault.read({actorId,objectId:payloadReference.contextVaultObjectId});}
     catch{throw new CoreError("ACTION_PLAN_VAULT_READ_FAILED");}
-    const secret=JSON.parse(new TextDecoder().decode(stored.data));
-    if(typeof secret?.target!=="string"||!secret.payload)throw new CoreError("ACTION_PLAN_SECRET_INVALID");
+    let secret;
+    try{secret=JSON.parse(new TextDecoder().decode(stored.data));}
+    catch{throw new CoreError("ACTION_PLAN_SECRET_INVALID");}
+    if(typeof secret?.target!=="string"||!secret.target.trim()||secret.target.length>2048||
+      !secret.payload||typeof secret.payload!=="object"||Array.isArray(secret.payload))
+      throw new CoreError("ACTION_PLAN_SECRET_INVALID");
+    if(await hashActionPayload(secret.payload)!==row.payload_hash||
+      await hashActionPayload({target:secret.target})!==row.target)
+      throw new CoreError("ACTION_PLAN_INTEGRITY_CHECK_FAILED");
     return {planId:row.plan_id,actorId:row.actor_id,taskId:row.task_id,capability:row.capability,
       action:row.action,target:secret.target,payload:secret.payload,payloadHash:row.payload_hash,
       stateVersion:row.state_version,providerKey:row.provider_key};
