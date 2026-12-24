@@ -254,18 +254,24 @@ test("declining an applicant profile permanently marks it unusable for this appl
 });
 
 test("an interpreter cannot persist an unregistered capability as task authority",async()=>{
-  const {store,row}=makeStore();
+  const db=makeDb();
+  const vault={async store(){return {objectId:"context"};},async read(){return {data:new TextEncoder().encode(JSON.stringify({
+    intent:"Find travel",taskDisposition:"CONTINUE",requestedCapability:"TRAVEL",requestedAction:"SEARCH_BUSES",
+    entities:{},missingInformation:[],clarificationQuestion:null}))};},async delete(){}};
+  const store=new D1TaskStore(db,{vault});
   const proposal={intent:"Find travel",taskDisposition:"CONTINUE",requestedCapability:"TRAVEL",
     requestedAction:"SEARCH_BUSES",entities:{},missingInformation:[],clarificationQuestion:null};
   const updated=await store.applyInterpretation({taskId:"task-1",actorId:"actor-1",
     expectedVersion:1,proposal,validatedCapability:null});
   assert.equal(updated.capability,"PERSONAL_ASSISTANCE");
   assert.equal(updated.lastInterpretation.requestedCapability,"TRAVEL");
-  assert.equal(row.capability,"PERSONAL_ASSISTANCE");
+  assert.equal(db.row.capability,"PERSONAL_ASSISTANCE");
 });
 
 test("Core rejects a mismatched capability validation result",async()=>{
-  const {store}=makeStore();
+  const db=makeDb();
+  const vault={async store(){return {objectId:"context"};},async read(){return {data:new TextEncoder().encode("{}")};},async delete(){}};
+  const store=new D1TaskStore(db,{vault});
   const proposal={intent:"Find travel",taskDisposition:"CONTINUE",requestedCapability:"TRAVEL",
     requestedAction:"SEARCH_BUSES",entities:{},missingInformation:[],clarificationQuestion:null};
   await assert.rejects(store.applyInterpretation({taskId:"task-1",actorId:"actor-1",
