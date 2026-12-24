@@ -218,6 +218,66 @@ export class D1TaskStore {
     return this.get(taskId,actorId);
   }
 
+  async attachApplicationDocument({taskId,actorId,expectedVersion,bytes,mimeType}) {
+    if(!taskId||!actorId||!Number.isInteger(expectedVersion)||!(bytes instanceof Uint8Array)||
+      !bytes.byteLength||bytes.byteLength>10*1024*1024||typeof mimeType!=="string"||!mimeType)
+      throw new CoreError("APPLICATION_DOCUMENT_INPUT_INVALID");
+    const current=await this.get(taskId,actorId);
+    if(!current)throw new CoreError("TASK_NOT_FOUND");
+    if(current.stateVersion!==expectedVersion)throw new CoreError("STALE_TASK_VERSION");
+    if(current.status!=="NEEDS_INPUT"||!current.lastInterpretation?.applicationDraft||
+      current.lastInterpretation.applicationDraft.status!=="PREPARATION_ONLY")
+      throw new CoreError("APPLICATION_DOCUMENT_NOT_EXPECTED");
+    if(!this.vault)throw new CoreError("TASK_CONTEXT_VAULT_UNAVAILABLE");
+    const allowed=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
+    if(!allowed.has(mimeType.toLowerCase().split(";")[0].trim()))
+      throw new CoreError("APPLICATION_DOCUMENT_TYPE_UNSUPPORTED");
+    let documentObjectId=null,contextObjectId=null,committed=false;
+    try {
+      const document=await this.vault.store({actorId,taskId,contentType:mimeType,
+        filename:"applicant-document",data:bytes,metadata:{purpose:"application-document",schemaVersion:1}});
+      documentObjectId=document?.objectId;
+      if(typeof documentObjectId!=="string"||!documentObjectId)
+        throw new CoreError("APPLICATION_DOCUMENT_VAULT_WRITE_INVALID");
+      const {contextVaultObjectId,...prior}=current.lastInterpretation;
+      const applicationDraft={...prior.applicationDraft,
+        applicantDocuments:[...(prior.applicationDraft.applicantDocuments??[]),{
+          vaultObjectId:documentObjectId,contentType:mimeType,byteLength:bytes.byteLength,
+          uploadedAt:new Date(this.clock()).toISOString()
+        }]};
+      const context={...prior,applicationDraft,missingInformation:["documentReviewConsent"],
+        clarificationQuestion:"Your CV is securely attached to this application task. May I extract its relevant details to prepare your application? Nothing will be submitted."};
+      const stored=await this.vault.store({actorId,taskId,contentType:"application/json",
+        filename:"task-context.json",data:new TextEncoder().encode(JSON.stringify(context)),
+        metadata:{purpose:"complete-task-interpretation",schemaVersion:1}});
+      contextObjectId=stored?.objectId;
+      if(typeof contextObjectId!=="string"||!contextObjectId)throw new CoreError("TASK_CONTEXT_VAULT_WRITE_INVALID");
+      const eventId=this.id(),now=this.clock();
+      const update=this.db.prepare(`UPDATE mrai_tasks SET state_version=state_version+1,
+        interpretation_json=?,updated_at=?,last_event_id=?
+        WHERE task_id=? AND actor_id=? AND state_version=? AND status='NEEDS_INPUT'`)
+        .bind(encode({contextVaultObjectId:contextObjectId}),now,eventId,taskId,actorId,expectedVersion);
+      const audit=this.db.prepare(`INSERT INTO mrai_audit_events
+        (event_id,actor_id,task_id,event_type,from_version,to_version,evidence_json,created_at)
+        SELECT ?,?,?, 'APPLICATION_DOCUMENT_ATTACHED',?,?,?,?
+        WHERE EXISTS(SELECT 1 FROM mrai_tasks WHERE task_id=? AND actor_id=? AND state_version=? AND last_event_id=?)
+        AND NOT EXISTS(SELECT 1 FROM mrai_audit_events WHERE event_id=?)`)
+        .bind(eventId,actorId,taskId,expectedVersion,expectedVersion+1,
+          encode({contentType:mimeType,byteLength:bytes.byteLength,encrypted:true}),now,
+          taskId,actorId,expectedVersion+1,eventId,eventId);
+      const results=await this.db.batch([update,audit]);
+      if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1)throw new CoreError("TASK_STATE_CONFLICT");
+      committed=true;
+    } catch(error) {
+      if(!committed&&contextObjectId)try{await this.vault.delete({actorId,objectId:contextObjectId});}catch{}
+      if(!committed&&documentObjectId)try{await this.vault.delete({actorId,objectId:documentObjectId});}catch{}
+      throw error;
+    }
+    if(current.lastInterpretation.contextVaultObjectId)
+      try{await this.vault.delete({actorId,objectId:current.lastInterpretation.contextVaultObjectId});}catch{}
+    return this.get(taskId,actorId);
+  }
+
   async recordConsent({ actorId,taskId,action,target,payloadHash,purpose,confirmationSource,ttlMs=900000 }) {
     if (![actorId,taskId,action,target,payloadHash,purpose,confirmationSource].every(Boolean)) {
       throw new CoreError("CONSENT_EVIDENCE_INCOMPLETE");

@@ -88,3 +88,53 @@ test("provider-required clarification is persisted in Vault and returns task to 
   assert.equal(JSON.stringify(row).includes("Which city"),false);
   assert.equal(JSON.stringify(row).includes("GREENHOUSE:Employer:123"),false);
 });
+
+
+test("application CV is encrypted in Vault and only its reference is retained in D1",async()=>{
+  const context={intent:"Prepare application",taskDisposition:"CONTINUE",requestedCapability:"EMPLOYMENT",
+    requestedAction:"PREPARE_APPLICATION",entities:{},missingInformation:["applicationDocuments"],
+    clarificationQuestion:"Upload your CV.",applicationDraft:{status:"PREPARATION_ONLY",vacancy:{id:"GREENHOUSE:Employer:123"},
+      applicantDocuments:[]}};
+  const row={task_id:"task-app",actor_id:"actor-1",capability:"EMPLOYMENT",status:"NEEDS_INPUT",
+    state_version:4,interpretation_json:JSON.stringify({contextVaultObjectId:"old-context"}),
+    created_at:1,updated_at:4,last_event_id:null};
+  const objects={"old-context":new TextEncoder().encode(JSON.stringify(context))};
+  const db={
+    prepare(sql){let args=[];return {bind(...v){args=v;return this;},
+      async first(){return sql.includes("SELECT * FROM mrai_tasks")?{...row}:null;},
+      async run(){return {meta:{changes:1}};},sql,getArgs(){return args;}};},
+    async batch(statements){const a=statements[0].getArgs();row.state_version++;
+      row.interpretation_json=a[0];row.updated_at=a[1];row.last_event_id=a[2];
+      return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  let n=0;
+  const vault={async read({objectId}){return {data:objects[objectId]};},
+    async store({data}){const objectId="new-"+(++n);objects[objectId]=new Uint8Array(data);return {objectId};},
+    async delete({objectId}){delete objects[objectId];return {deleted:true};}};
+  const store=new D1TaskStore(db,{vault,clock:()=>100,id:()=>"audit-event"});
+  const cv=new Uint8Array([37,80,68,70,45,49,46,55]);
+  const updated=await store.attachApplicationDocument({taskId:"task-app",actorId:"actor-1",
+    expectedVersion:4,bytes:cv,mimeType:"application/pdf"});
+  assert.equal(updated.stateVersion,5);
+  assert.match(updated.pendingQuestion,/May I extract its relevant details/);
+  const attached=updated.lastInterpretation.applicationDraft.applicantDocuments[0];
+  assert.equal(attached.byteLength,cv.length);
+  assert.equal(attached.contentType,"application/pdf");
+  assert.deepEqual(Array.from(objects[attached.vaultObjectId]),Array.from(cv));
+  assert.equal(JSON.stringify(row).includes("application/pdf"),false);
+  assert.equal(objects["old-context"],undefined);
+});
+
+test("application CV attachment rejects unsupported formats without storing data",async()=>{
+  const db=makeDb();let stores=0;
+  const vault={async read(){return {data:new TextEncoder().encode(JSON.stringify({missingInformation:[],
+    entities:{},applicationDraft:{status:"PREPARATION_ONLY",applicantDocuments:[]}}))};},
+    async store(){stores++;return {objectId:"x"};},async delete(){}};
+  db.row.status="NEEDS_INPUT";db.row.state_version=1;
+  db.row.interpretation_json=JSON.stringify({contextVaultObjectId:"context"});
+  const store=new D1TaskStore(db,{vault});
+  await assert.rejects(store.attachApplicationDocument({taskId:"task-1",actorId:"actor-1",
+    expectedVersion:1,bytes:new Uint8Array([1]),mimeType:"text/plain"}),
+    error=>error.code==="APPLICATION_DOCUMENT_TYPE_UNSUPPORTED");
+  assert.equal(stores,0);
+});

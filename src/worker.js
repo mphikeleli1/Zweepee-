@@ -203,6 +203,15 @@ function createRuntime(env) {
           const media=await whatsapp.downloadMedia(event.media?.id,{
             maxBytes:isImage?5*1024*1024:10*1024*1024,allowedMimeTypes
           });
+          if(!isImage) {
+            const activeTask=await conversations.getActiveTask({actorId:event.actorId,identityId:event.identityId});
+            if(activeTask?.status==="NEEDS_INPUT"&&activeTask.lastInterpretation?.applicationDraft?.status==="PREPARATION_ONLY") {
+              const attached=await tasks.attachApplicationDocument({taskId:activeTask.id,actorId:event.actorId,
+                expectedVersion:activeTask.stateVersion,bytes:media.bytes,mimeType:media.mimeType});
+              await whatsapp.sendText({recipient:event.from,text:attached.pendingQuestion});
+              return {status:"APPLICATION_DOCUMENT_SECURELY_ATTACHED",task:attached};
+            }
+          }
           extracted=await extractModality({bytes:media.bytes,mimeType:media.mimeType,
             name:event.fileName||(isImage?"image-upload":"document-upload")});
         } catch {
